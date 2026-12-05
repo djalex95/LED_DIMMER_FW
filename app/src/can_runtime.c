@@ -1,0 +1,142 @@
+#include "can_runtime.h"
+#include "can_config.h"
+#include "can_bridge.h"
+#include "storage_service.h"
+#include "n2k_stm32_hal2.h"
+#include "mx_fdcan1.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
+#include <string.h>
+#include <stdio.h>
+static n2k_node node;
+static can_bridge bridge;
+static hal_fdcan_handle_t *can;
+static StaticTask_t tcb;
+static StackType_t stack[2048];
+static StaticQueue_t rx_tcb;
+static uint8_t rx_memory[DIMMER_CAN_RX_DEPTH*sizeof(n2k_frame)];
+static QueueHandle_t rx;
+static volatile bool failed=true;
+static volatile uint32_t last_activity;
+static volatile bool activity_seen;
+volatile uint32_t dimmer_can_rx_dropped, dimmer_can_hw_lost, dimmer_can_bus_offs, dimmer_can_reply_mismatch;
+static uint32_t request_id;
+static uint32_t now_ms(void) { return (uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS); }
+static bool send_frame(void *ctx,const n2k_frame *f) {
+    (void)ctx;bool ok=n2k_hal2_send(can,f);
+    if(ok){last_activity=now_ms();activity_seen=true;}return ok;
+}
+static bool cancel(void *ctx) { (void)ctx;return n2k_hal2_cancel(can); }
+static void state(void *ctx,dimmer_channel out[DIMMER_CHANNELS]) { (void)ctx;dimmer_runtime_get_state(out); }
+static dimmer_result execute(void *ctx,const dimmer_command *command) {
+    (void)ctx;dimmer_command c=*command;c.request_id=++request_id;
+    if(!dimmer_runtime_submit(&c))return DIMMER_NOT_READY;
+    /* CAN is currently the sole reply consumer. Do not time out an accepted
+       request: otherwise it could execute later after a negative CAN ACK. */
+    for(;;) {
+        dimmer_reply r;
+        if(dimmer_runtime_reply(&r)) {
+            if(r.request_id==c.request_id)return r.result;
+            dimmer_can_reply_mismatch++; /* Ownership violation: latched below, never cleared. */
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+}
+void FDCAN1_IT0_IRQHandler(void) { HAL_FDCAN_Line0_IRQHandler(can); }
+void HAL_FDCAN_RxFifo0Callback(hal_fdcan_handle_t *h,uint32_t flags) {
+    if(h!=can || !rx)return;
+    if(flags&HAL_FDCAN_IT_RX_FIFO_0_MSG_LOST)dimmer_can_hw_lost++;
+    BaseType_t wake=pdFALSE;n2k_frame f;
+    for(unsigned i=0;i<32 && n2k_hal2_receive(h,&f);i++)
+        if(xQueueSendFromISR(rx,&f,&wake)!=pdPASS)dimmer_can_rx_dropped++;
+    portYIELD_FROM_ISR(wake);
+}
+static bool enable_can(void) {
+    if(HAL_FDCAN_SetInterruptGroupsToLine(can,HAL_FDCAN_IT_GROUP_RX_FIFO_0,HAL_FDCAN_IT_LINE_0)!=HAL_OK ||
+       HAL_FDCAN_EnableInterrupts(can,HAL_FDCAN_IT_RX_FIFO_0_NEW_MSG|HAL_FDCAN_IT_RX_FIFO_0_MSG_LOST)!=HAL_OK ||
+       HAL_FDCAN_EnableInterruptLines(can,HAL_FDCAN_IT_LINE_0)!=HAL_OK ||
+       HAL_FDCAN_Start(can)!=HAL_OK)return false;
+    NVIC_SetPriority(FDCAN1_IT0_IRQn,configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY);
+    NVIC_ClearPendingIRQ(FDCAN1_IT0_IRQn);NVIC_EnableIRQ(FDCAN1_IT0_IRQn);
+    GPIOB->BSRR=1u<<(14+16); /* CAN_STBY low: normal operation. */
+    return true;
+}
+static void run(void *arg) {
+    (void)arg;
+    n2k_settings settings={0};settings.address=DIMMER_CAN_PREFERRED_ADDRESS;
+    strcpy(settings.description1,"LED Dimmer");strcpy(settings.description2,"4 channels");
+    store_result loaded;
+    do {loaded=storage_n2k_load(&settings);if(loaded==STORE_NOT_READY)vTaskDelay(pdMS_TO_TICKS(5));}
+    while(loaded==STORE_NOT_READY);
+    if(loaded!=STORE_OK && loaded!=STORE_EMPTY && loaded!=STORE_NOT_FOUND)vTaskSuspend(NULL);
+    n2k_identity identity={0};identity.manufacturer=DIMMER_CAN_MANUFACTURER;
+    identity.unique_number=DIMMER_CAN_UNIQUE_NUMBER;
+    uint32_t uid[3]={*(volatile uint32_t *)(UID_BASE),*(volatile uint32_t *)(UID_BASE+4u),*(volatile uint32_t *)(UID_BASE+8u)};
+    if(identity.unique_number==0) {
+        uint32_t hash=2166136261u;
+        for(unsigned i=0;i<3;i++)for(unsigned j=0;j<4;j++)hash=(hash^((uid[i]>>(j*8))&255u))*16777619u;
+        identity.unique_number=hash&0x1fffffu; /* Lab fallback only; collision detection still applies. */
+    }
+    (void)snprintf(identity.serial,sizeof identity.serial,"%08lX%08lX%08lX",(unsigned long)uid[0],(unsigned long)uid[1],(unsigned long)uid[2]);
+    identity.product_code=1;
+    identity.device_class=30;identity.device_function=140;identity.industry=4;
+    identity.channels=DIMMER_CHANNELS;identity.dimmable_mask=15;
+    identity.heartbeat_ms=60000;identity.report_ms=1000;
+    strcpy(identity.model,"CAN LED Dimmer");strcpy(identity.software,"0.2.0-dev");
+    strcpy(identity.model_version,"STM32C552RET6");
+    bridge=(can_bridge){&node,NULL,execute,state};
+    n2k_callbacks cb={&bridge,send_frame,can_bridge_output,can_bridge_message,cancel};
+    if(!n2k_init(&node,&identity,&settings,&cb,now_ms()) || !enable_can())vTaskSuspend(NULL);
+    uint32_t seen_revision=0,changed=now_ms(),attempt=0;
+    bool recovering=false;uint32_t recovery_at=0;
+    store_result persisted=STORE_OK;
+    /* Frame loss is reported as ERR for 10 s after the last observed loss, not forever. */
+    uint32_t seen_drops=0,last_drop=0;bool drop_seen=false;
+    for(;;) {
+        uint32_t now=now_ms();hal_fdcan_protocol_status_t status;
+        if(HAL_FDCAN_GetProtocolStatus(can,&status)!=HAL_OK){failed=true;vTaskDelay(pdMS_TO_TICKS(10));continue;}
+        if(status.bus_off==HAL_FDCAN_BUS_OFF_FLAG_SET && !recovering) {
+            dimmer_can_bus_offs++;recovering=true;recovery_at=now;
+            NVIC_DisableIRQ(FDCAN1_IT0_IRQn);GPIOB->BSRR=1u<<14;
+            if(HAL_FDCAN_Stop(can)!=HAL_OK){failed=true;vTaskSuspend(NULL);}
+            xQueueReset(rx);
+            /* Reset hardware as well: Stop alone does not discard old TX frames. */
+            mx_fdcan1_deinit();can=mx_fdcan1_init();
+            if(!can){failed=true;vTaskSuspend(NULL);}
+            n2k_restart_claim(&node);
+        }
+        if(recovering) {
+            failed=true;
+            if((uint32_t)(now-recovery_at)>=1000u) {
+                if(enable_can())recovering=false;else recovery_at=now;
+            }
+            vTaskDelay(pdMS_TO_TICKS(5));continue;
+        }
+        for(unsigned i=0;i<16;i++) {
+            n2k_frame f;if(xQueueReceive(rx,&f,0)!=pdPASS)break;
+            last_activity=now_ms();activity_seen=true;
+            can_bridge_publish(&bridge);
+            n2k_receive(&node,&f,now_ms());
+            can_bridge_publish(&bridge);
+        }
+        can_bridge_publish(&bridge);n2k_poll(&node,now_ms());
+        (void)storage_n2k_poll(&node,&persisted);
+        if(node.revision!=seen_revision){seen_revision=node.revision;changed=now;}
+        if(node.settings_dirty && (uint32_t)(now-changed)>=10000u && (uint32_t)(now-attempt)>=1000u) {
+            attempt=now;(void)storage_n2k_submit(&node);
+        }
+        uint32_t drops=dimmer_can_rx_dropped+dimmer_can_hw_lost;
+        if(drops!=seen_drops){seen_drops=drops;last_drop=now;drop_seen=true;}
+        failed=node.state==N2K_CANNOT_CLAIM || node.state==N2K_DUPLICATE_NAME || persisted!=STORE_OK ||
+            dimmer_can_reply_mismatch!=0 || (drop_seen && (uint32_t)(now-last_drop)<10000u);
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+}
+bool can_runtime_error(void) {return failed;}
+bool can_runtime_activity(uint32_t now) {return activity_seen && (uint32_t)(now-last_activity)<80u;}
+bool can_runtime_start(void) {
+    can=mx_fdcan1_gethandle();GPIOB->BSRR=1u<<14;
+    rx=xQueueCreateStatic(DIMMER_CAN_RX_DEPTH,sizeof(n2k_frame),rx_memory,&rx_tcb);
+    return rx && xTaskCreateStatic(run,"CAN",2048,NULL,3,stack,&tcb)!=NULL;
+}

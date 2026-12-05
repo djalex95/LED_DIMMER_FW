@@ -1,0 +1,620 @@
+{
+  "date": "2026-12-05",
+  "library_base": "13cd33cf8ec7542585aaf495f9f582a899739f8a",
+  "firmware_git_repository": false,
+  "note": "Source snapshot; build folders and old integrate_freertos.py intentionally excluded.",
+  "files": {
+    "LED_DIMMER_FW/.gitignore": {
+      "sha256": "d47e21476d5013ea6688a4cae931f91924b4dbcc5b91ad7fd46cdb149a56efda",
+      "bytes": 143
+    },
+    "LED_DIMMER_FW/app/include/can_bridge.h": {
+      "sha256": "556b1d11f7761be505b1c6ebfe52239d8d01a8d26d06a26aa8fad939409c283c",
+      "bytes": 646
+    },
+    "LED_DIMMER_FW/app/include/can_config.h": {
+      "sha256": "95cf39e659ba9ba97d2913d4c1923d72e57eacfd54aa9a9d087b76d43e9f3624",
+      "bytes": 575
+    },
+    "LED_DIMMER_FW/app/include/can_runtime.h": {
+      "sha256": "bf0a9cd95e573b56b4e7856825c49645f4ffff9af3645dadfeba26d217b01d02",
+      "bytes": 201
+    },
+    "LED_DIMMER_FW/app/include/current_average.h": {
+      "sha256": "1b24b9a4809e38c17ea083856b5e28452cafed21dc7b4d020deba5511f4ffdcc",
+      "bytes": 934
+    },
+    "LED_DIMMER_FW/app/include/dimmer.h": {
+      "sha256": "b376970d7576e2f8a0ad14b1916b4f73867efb0d675fd5c4b6b7f440b4946608",
+      "bytes": 2388
+    },
+    "LED_DIMMER_FW/app/include/dimmer_config.h": {
+      "sha256": "79a3cf784c85fcfcff285e11434d468dc2b28c1e0c863162342841de63d202fb",
+      "bytes": 395
+    },
+    "LED_DIMMER_FW/app/include/dimmer_runtime.h": {
+      "sha256": "3145df22c78440329fb4ed017f498140133d9bd37445004115dc8b328d2cd337",
+      "bytes": 926
+    },
+    "LED_DIMMER_FW/app/include/dimmer_storage.h": {
+      "sha256": "a6cc47d11089602aacc294430c17e228ac95593a13c579a8439f4bb8fc503498",
+      "bytes": 252
+    },
+    "LED_DIMMER_FW/app/include/settings_store.h": {
+      "sha256": "94af692ca4b1bf06c1379f0ed06746bf5cd2c6170c593fe4c06cf655eec6c727",
+      "bytes": 1300
+    },
+    "LED_DIMMER_FW/app/include/storage_service.h": {
+      "sha256": "c64d2fc2bea0325f5785d1c4771300a44998375cb99fe23fc42c544b1578f122",
+      "bytes": 825
+    },
+    "LED_DIMMER_FW/app/src/can_bridge.c": {
+      "sha256": "0aa9066d0b30cfe38f9cc2859a43c01054d441a1622af555e48b9b485b499612",
+      "bytes": 2626
+    },
+    "LED_DIMMER_FW/app/src/can_runtime.c": {
+      "sha256": "2f4c080cd897136159e34f64b639bd8c7c92ffe03363919eeb6e13e7b4931e95",
+      "bytes": 7520
+    },
+    "LED_DIMMER_FW/app/src/current_average.c": {
+      "sha256": "c9931485822ad4a700924e870f8bb5623a629db349980fe4caa798a3aaee206a",
+      "bytes": 1510
+    },
+    "LED_DIMMER_FW/app/src/dimmer.c": {
+      "sha256": "e03eb7350e4188201ad5a54eca4e7237ce52de9827051c8cbbd2b554937c8d2b",
+      "bytes": 8853
+    },
+    "LED_DIMMER_FW/app/src/dimmer_runtime.c": {
+      "sha256": "1f4d8d12593e80ae26ed87f604240af5b059a1c976345b3ff20467ab0c664f1c",
+      "bytes": 6615
+    },
+    "LED_DIMMER_FW/app/src/dimmer_storage.c": {
+      "sha256": "6b93ed53a0213eecdb4c7dcd037af53df55ac8aaad6ce848eb4f9df590a39141",
+      "bytes": 1303
+    },
+    "LED_DIMMER_FW/app/src/settings_store.c": {
+      "sha256": "20e04cb8df63ca14467e1d4e2b9f09b1d60f05cc1866d813995116ba881d3eba",
+      "bytes": 5884
+    },
+    "LED_DIMMER_FW/app/src/storage_service.c": {
+      "sha256": "57df52030932e11d59a673cbf20cba4795edb39e8912c19560610b8f006e3d12",
+      "bytes": 6399
+    },
+    "LED_DIMMER_FW/bootloader/arm-toolchain.cmake": {
+      "sha256": "e6aa1147204dad788a0eb4d535ba4ae30b605fba70d4da0fdbfcc523145e59a9",
+      "bytes": 200
+    },
+    "LED_DIMMER_FW/bootloader/bootloader.ld": {
+      "sha256": "ed934d2e60bd5ba884856b8efa6d18e814cdb3f0ebd5fddb622389c3dc5b1fb3",
+      "bytes": 3492
+    },
+    "LED_DIMMER_FW/bootloader/CMakeLists.txt": {
+      "sha256": "69ff1187b0f6bcf87b13838d888c63ff761b64f31f0f31df9305b5df2ccb1e6b",
+      "bytes": 1264
+    },
+    "LED_DIMMER_FW/bootloader/include/boot_image.h": {
+      "sha256": "c1eeef21a9f10f8876f16244a53d46438233f9fe6da4f420788d2889ea42eb6f",
+      "bytes": 1627
+    },
+    "LED_DIMMER_FW/bootloader/README.md": {
+      "sha256": "454f9ca5fefaaddc9fe8685aaaec3f85b9ef281fb00c60a719944c98f1e6004f",
+      "bytes": 7469
+    },
+    "LED_DIMMER_FW/bootloader/src/boot_image.c": {
+      "sha256": "3a3682c1bdb59fbc0ef56e23af386b123ce415f21e55d309d4c3ba0d484f6776",
+      "bytes": 4899
+    },
+    "LED_DIMMER_FW/bootloader/src/boot_main.c": {
+      "sha256": "38ba6d90c758e6fd8de176dcb2780c009cf367132cfdd9a5e903ad7d5a47a70f",
+      "bytes": 3708
+    },
+    "LED_DIMMER_FW/bootloader/tests/test_boot.c": {
+      "sha256": "83544435de4866fc9628e80465d87225c053f9b11cfc87ce3a06b4c7b6cb73d0",
+      "bytes": 5078
+    },
+    "LED_DIMMER_FW/bootloader/tests/test_package.py": {
+      "sha256": "5270f5326468d7a08e426ab56c7ed4212a1137219e75e0fa3765ffcb25a67cb6",
+      "bytes": 1341
+    },
+    "LED_DIMMER_FW/bootloader/tools/package_image.py": {
+      "sha256": "e666a7582781c4d5dfd3a83d9781bb9e731d7c591d7bf1608bc0d00559424c60",
+      "bytes": 1427
+    },
+    "LED_DIMMER_FW/docs/BESTUECKUNGSAENDERUNGEN_2026-12-04.md": {
+      "sha256": "d499919bf0bb70575e8ea1eee3d98fa240962711ada897f6ed2f8a36b500adf9",
+      "bytes": 1116
+    },
+    "LED_DIMMER_FW/docs/CAN_INTEGRATION.md": {
+      "sha256": "a06c1bb3e729f1f609d276ad07c737ea1a1be25934dac613e000edf4baa4c6bf",
+      "bytes": 9290
+    },
+    "LED_DIMMER_FW/docs/STORAGE_AND_STARTUP.md": {
+      "sha256": "814a7f8ba780994894dfb63eb309cb9aea3ae4e2668f855d784ce75eafe14fe2",
+      "bytes": 7676
+    },
+    "LED_DIMMER_FW/docs/VALIDATION_2026-12-05.json": {
+      "sha256": "78268d0f482c287140f3763f679a40708b2b801f28e5b03dbe0d08b125f79564",
+      "bytes": 2263
+    },
+    "LED_DIMMER_FW/docs/VALIDATION_CAN_2026-12-05.json": {
+      "sha256": "4d0048a056df62abb26e46531b8042abe4a97bb7e1c65f57da0d1c2024a0231e",
+      "bytes": 3248
+    },
+    "LED_DIMMER_FW/firmware.cmake": {
+      "sha256": "9c9911097e81b2fd52e0b225cc5b9da8485538d511ab7980120fec59fdc5c97d",
+      "bytes": 1695
+    },
+    "LED_DIMMER_FW/generated/.settings/exported-files.json": {
+      "sha256": "21fe90d61f26edeb4269f1631a5b46d6c30d4d7acf3eb1f621136ddcdccb6229",
+      "bytes": 14896
+    },
+    "LED_DIMMER_FW/generated/cmake/components.cmake": {
+      "sha256": "e2b613697db3bc737d411d73b298f6d8d49b930ff39623140a4365c6bdc1e5a5",
+      "bytes": 8566
+    },
+    "LED_DIMMER_FW/generated/cmake/files.cmake": {
+      "sha256": "7b0a4d59dfad647917b6a3daa7f15e5ba474b36b5aa6e8d4e8ca6457a1f7e442",
+      "bytes": 147
+    },
+    "LED_DIMMER_FW/generated/cmake/flags.cmake": {
+      "sha256": "e5edad5d520274ca9d3fa3ad4b302ed251524b84ee61fdfd561669a7404da458",
+      "bytes": 1668
+    },
+    "LED_DIMMER_FW/generated/cmake/GCC.14.3.1.cmake": {
+      "sha256": "4dd88fc36774ef644dd867b2363cd1f8e52e8e0320c67c1deef0c3bb0bd2eb24",
+      "bytes": 4583
+    },
+    "LED_DIMMER_FW/generated/cmake/target.cmake": {
+      "sha256": "9c8322ce827d8c84370a7c1b2377ac6ae640539eb3900df484bb9af927b2aab2",
+      "bytes": 685
+    },
+    "LED_DIMMER_FW/generated/CMakeLists.txt": {
+      "sha256": "2e84bc5ce953bc3e85b3c41af6717b0af93f0d27ee8141724ec87f13cf25e58f",
+      "bytes": 1303
+    },
+    "LED_DIMMER_FW/generated/CMakePresets.json": {
+      "sha256": "9a7a36f7e8cfb7441de8264862c6761823089615d82c52428b0b6eb3dc9ffa57",
+      "bytes": 756
+    },
+    "LED_DIMMER_FW/generated/generated/hal/CMakeLists.txt": {
+      "sha256": "4339511c653fa6f96a6f491a1ac5805387852315dfc39b47340be50660bdc60f",
+      "bytes": 145
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_adc1.c": {
+      "sha256": "a3ff017442dd72880d2f4bc0f0671a131fe16a525b151d19909c6038f9e0b671",
+      "bytes": 5128
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_adc1.h": {
+      "sha256": "ff1733636e92d09a359654d9a387eb195fde987d023fd14bb203c4cc7b01bc73",
+      "bytes": 2713
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_cortex_mpu.c": {
+      "sha256": "97a833fd993bd72185051b2f244dbf071411cc3ecf78f18f1a621c1f75aa583b",
+      "bytes": 4863
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_cortex_mpu.h": {
+      "sha256": "65d162d868eea137adfae7e63527378e3f900c72b2f654b6510eb9396dea6807",
+      "bytes": 2032
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_cortex_nvic.c": {
+      "sha256": "3f5f5aa1bf097e7cecbd74d3a298f0d7fec9f1d7db06718394155dc7838456c3",
+      "bytes": 2013
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_cortex_nvic.h": {
+      "sha256": "a3996ff55da85400c43af0456f059f667411944890fbeafd3f3be6e46fdf4177",
+      "bytes": 1944
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_def.h": {
+      "sha256": "2b1985fcb767187ef1ef4646c1ceb1841db19ab6d54841c910e6244653bc1d04",
+      "bytes": 2319
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_fdcan1.c": {
+      "sha256": "66d09e96285af28a2c2cb834bc4d62bb73afed23e5f2a50feb7cea00dc4ebe73",
+      "bytes": 5329
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_fdcan1.h": {
+      "sha256": "3c889a2359f2964fc0df97181ceded9bdcedffff159b0c83f9a43671dee81b7f",
+      "bytes": 2108
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_gpio_default.c": {
+      "sha256": "63c3057540c71387a90653137952afe8bc4cad1fa4b07180415920321ebd77ad",
+      "bytes": 7185
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_gpio_default.h": {
+      "sha256": "71d26087f492b3db1b2dc8b9e5483ddd364036c1f74329a16ed81add5610afcd",
+      "bytes": 9894
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_hal_def.h": {
+      "sha256": "f945e5bf6847b05219ac2064fb6db163ede3eaab0ac2597834fd2997c5677a7f",
+      "bytes": 13002
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_i2c1.c": {
+      "sha256": "678023387120ba309f27595eceedd016598ae2498ad35360b5e6476829f8b1f1",
+      "bytes": 3598
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_i2c1.h": {
+      "sha256": "9382f0d30c1c1a3c54d29a3c5abe2baf8c3905454b7c0f51b7e090a05fc97234",
+      "bytes": 2093
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_icache.c": {
+      "sha256": "fa33c80eec1f4f5c7d9838536b2c08ab5e7efa271546853178106e84128c6922",
+      "bytes": 1877
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_icache.h": {
+      "sha256": "7f48d50e1012f5314960435efd87b0512dab6373c65ba2936a4fe99b8303f029",
+      "bytes": 2097
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_pwr.c": {
+      "sha256": "62252212229841b1616b23468840945ead9b175879192b1d522055df4c8b20ba",
+      "bytes": 1522
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_pwr.h": {
+      "sha256": "fa8dc92d487d441e21eea35539cb82933c1756af05c75862b6c2c7ab673549b7",
+      "bytes": 1958
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_rcc.c": {
+      "sha256": "7f25770ab574f35913149c13ed874481061fc7962f716e1813fbf14032abc820",
+      "bytes": 3971
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_rcc.h": {
+      "sha256": "32875f5dd444e62d2194432736c134d6ac81a28eae921b3be53081e0443586c9",
+      "bytes": 1708
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_stm32c5xx_hal_drivers_license.md": {
+      "sha256": "c16d1d625a67401bbb77f0fcad77cae560c05a104073909f3b30af6c98f727aa",
+      "bytes": 1533
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_system.c": {
+      "sha256": "32ca960d6c541a3ec9447927f7328500397d4015f302cb53306e62d3551e8928",
+      "bytes": 4521
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_system.h": {
+      "sha256": "55d83666843cdf7d1f892618a4c7d51549af42cbdd25fccd2e0e81ff987c8835",
+      "bytes": 1572
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_tim6.c": {
+      "sha256": "212d0bf3a7246e38343f77563b0afa00616651d81a9d368f9a8a57e86356f2d0",
+      "bytes": 2620
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_tim6.h": {
+      "sha256": "69266bd6c888ef6da2497457eeeb4457bee6c2b65eb73fcca2941c438c8329c8",
+      "bytes": 2379
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_tim8.c": {
+      "sha256": "aee486daff1e3fddc172324f9e25408b43fb286b2119a001af60701cda152b48",
+      "bytes": 6122
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_tim8.h": {
+      "sha256": "a6a18ea8c8623398a3497467e1010c6fea74dc32b29b27e474c948463721d105",
+      "bytes": 2107
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_usart1.c": {
+      "sha256": "bd794e5e38c68fdd8c5ea02000c8609a9013c6ea4213e04cb19350a070573fb4",
+      "bytes": 3622
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_usart1.h": {
+      "sha256": "a6e0e17087b3864d78e28d813bbb8c99de35715d0dff7aa7a85855222db72d7a",
+      "bytes": 2166
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_usart2.c": {
+      "sha256": "f002c226f38ecd16fbd5b6a679f14e8d32413b6455add90a4d77bb7abbaf5cfc",
+      "bytes": 3473
+    },
+    "LED_DIMMER_FW/generated/generated/hal/mx_usart2.h": {
+      "sha256": "41278c9e177e95ae962fc6bc11fa0a249df8c9b3085f92824abb57c15c3f8e4e",
+      "bytes": 2166
+    },
+    "LED_DIMMER_FW/generated/generated/hal/Pre_Include_Global.h": {
+      "sha256": "c6f3ec0b61bfbe0530fb28abd0c9e4af4ecadf52bb4351abdfa2e8ef46cd2714",
+      "bytes": 488
+    },
+    "LED_DIMMER_FW/generated/generated/hal/stm32_external_env.h": {
+      "sha256": "6072e18fb87dea99f0886e56574c761f8b11591bbd78a87d0cbe0fc8a2dabfe7",
+      "bytes": 2145
+    },
+    "LED_DIMMER_FW/generated/generated/hal/STM32_HAL_Driver_codegen.cmake": {
+      "sha256": "26e95a8c0ff8a261d629d77c3bb52c9a5af23cbf6d426cf62261d0483ed81c2b",
+      "bytes": 156177
+    },
+    "LED_DIMMER_FW/generated/generated/hal/stm32_hal_timebase.h": {
+      "sha256": "d7d9edc71757f2535ff59a35b51f0c04679af673bb6fdce6b0a73573fa5a1a4a",
+      "bytes": 1820
+    },
+    "LED_DIMMER_FW/generated/generated/hal/stm32c5xx_hal_conf.h": {
+      "sha256": "790d74d842853b9c4ba900edd68cb7b514bcdde3eb4e4e7efa0c0f4f11e89b3e",
+      "bytes": 23172
+    },
+    "LED_DIMMER_FW/generated/generated/middleware/CMakeLists.txt": {
+      "sha256": "76a388d98e46ab95cf1dcc9e1eddfcc074b69de31a512bcef083de6d3d2b7e74",
+      "bytes": 135
+    },
+    "LED_DIMMER_FW/generated/generated/middleware/FreeRTOSConfig.h": {
+      "sha256": "5edd7fc0058783d4eb1bcb770416925ddf3a06464368fcececf4f134ba8623fc",
+      "bytes": 8357
+    },
+    "LED_DIMMER_FW/generated/generated/middleware/mx_freertos_app.c": {
+      "sha256": "0502197550c4b850ffbc41202eeaf357be59252090265df3b57d72a3daa81140",
+      "bytes": 4639
+    },
+    "LED_DIMMER_FW/generated/generated/middleware/mx_freertos_app.h": {
+      "sha256": "70a1f91a07a326354e08be5590badb4c24d734a58b095208bc923c08680809fc",
+      "bytes": 2115
+    },
+    "LED_DIMMER_FW/generated/generated/middleware/mx_freertos_license.md": {
+      "sha256": "761a83e418945ce0ae84a651aa6e3a4c0e78ff73e6b8b60b9316c2e29505ae0a",
+      "bytes": 1098
+    },
+    "LED_DIMMER_FW/generated/generated/middleware/STMicroelectronics.freertos.cmake": {
+      "sha256": "cb75497e6d6c8aab38a04c871911189e8967b49a829370d415b8dbf4fb0adabf",
+      "bytes": 8161
+    },
+    "LED_DIMMER_FW/generated/generated/utilities/CMakeLists.txt": {
+      "sha256": "98fa5a267933e124c4a494f79e4a7cecedb00010510852ca35b037d42a5d8432",
+      "bytes": 135
+    },
+    "LED_DIMMER_FW/generated/generated/utilities/mx_syscalls_license.md": {
+      "sha256": "4c55823755465daec4e30d95b3d02d2c3141b5cb262ca89583f4029d0e2db636",
+      "bytes": 1505
+    },
+    "LED_DIMMER_FW/generated/generated/utilities/STMicroelectronics.syscalls.cmake": {
+      "sha256": "14d0a664fb7120086aa988f3697e8af0e2128f191410e690154ce39e1088dd29",
+      "bytes": 3516
+    },
+    "LED_DIMMER_FW/generated/main.c": {
+      "sha256": "0cf49bddb9e189ac812c438a571a9fc4710c02de9d5ef3befab22f9baf0bf63e",
+      "bytes": 1927
+    },
+    "LED_DIMMER_FW/generated/main.h": {
+      "sha256": "36b0951f773375f65a05aae8a8e24187e8ccae7ce6a053539612f1c012f2dcc9",
+      "bytes": 1380
+    },
+    "LED_DIMMER_FW/generated/user_modifiable/_debug_GCC_STM32C552RET6/Pre_Include_Global.h": {
+      "sha256": "9340dc91f9903fb7876fb48af8c619598b1709e103cb90f1756f304435963829",
+      "bytes": 367
+    },
+    "LED_DIMMER_FW/generated/user_modifiable/_debug_GCC_STM32C552RET6/RTE_Components.h": {
+      "sha256": "435f7fe54f7a3c1a469fd530aa7db36f5f39e21b1b0b7d721de4eec6009bc90f",
+      "bytes": 473
+    },
+    "LED_DIMMER_FW/generated/user_modifiable/Device/STM32C552RET6/startup_stm32c552xx.c": {
+      "sha256": "5c4ee77a6f18f5d086d272504e805cc8e36e09b7bb94281dc0f42356203b8dd8",
+      "bytes": 13969
+    },
+    "LED_DIMMER_FW/generated/user_modifiable/Device/STM32C552RET6/stm32c552xe_flash.ld": {
+      "sha256": "3353ff3cfb4592fde5bba5e2c3fde7fec7ca86c785ab0f060e52bd8606bb74be",
+      "bytes": 3571
+    },
+    "LED_DIMMER_FW/generated/user_modifiable/Device/STM32C552RET6/system_stm32c5xx.c": {
+      "sha256": "3756864b21d695eeeebdbf5b569570b783b4627f42bc7494b96fe5f217a1e12b",
+      "bytes": 9043
+    },
+    "LED_DIMMER_FW/LED_Dimmer.ioc2": {
+      "sha256": "e08a081acadae763d8518d39d6fba050827fa64dce136f3bf44711b5b2f8f945",
+      "bytes": 228442
+    },
+    "LED_DIMMER_FW/README.md": {
+      "sha256": "436dd4de6ab8e8304513f22905da000ec8b5f04eb9eb8c27c18c300089c1e31f",
+      "bytes": 8087
+    },
+    "LED_DIMMER_FW/review/make_bundle.py": {
+      "sha256": "a405693009bda21d140bad3ade2a198a484f72cc198349003100384c65516614",
+      "bytes": 3982
+    },
+    "LED_DIMMER_FW/review/REVIEW_AUFTRAG.md": {
+      "sha256": "6979a330fa6863e14313ac09c9e7e747fa8d74ca5e8f4fdca72760105b8bb3be",
+      "bytes": 7448
+    },
+    "LED_DIMMER_FW/review/verify.ps1": {
+      "sha256": "542c70caf6196857fcb6319296ead6e3cb5ad15402541e19f2e9fe10d60cf052",
+      "bytes": 3685
+    },
+    "LED_DIMMER_FW/REVIEW_ANFORDERUNGEN_2026-12-04.md": {
+      "sha256": "e1a0e8515fb5b5712f7cf46a7e0f76f579ea318ac1ea44c4a669d19d97b8bc80",
+      "bytes": 24846
+    },
+    "LED_DIMMER_FW/REVIEW_STROMMESSUNG_2026-12-04.md": {
+      "sha256": "a4c4c9b68cce0cac5ab13446a1ebaffc635aa708109e7e2facc2a3c305aa9752",
+      "bytes": 12275
+    },
+    "LED_DIMMER_FW/tests/CMakeLists.txt": {
+      "sha256": "b20bf59349ec9779c9e25a87d5b20c47d126ccf8e66b1bee96338358330b6b90",
+      "bytes": 2361
+    },
+    "LED_DIMMER_FW/tests/test_can_bridge.c": {
+      "sha256": "1082a00af61192efe4fdcbcdce56e9680761ff1c65ccaba00ef407d9930a5173",
+      "bytes": 5299
+    },
+    "LED_DIMMER_FW/tests/test_current_average.c": {
+      "sha256": "dfa369a7d2ce40202f283fdc01a4b78dff000fb87c756ea6e22d52b006ced472",
+      "bytes": 2360
+    },
+    "LED_DIMMER_FW/tests/test_dimmer.c": {
+      "sha256": "6fed2672737dff3c4efda3197ee2db78365590017fc131ca516fa6da618596d5",
+      "bytes": 6518
+    },
+    "LED_DIMMER_FW/tests/test_settings.c": {
+      "sha256": "4362f5037bbe5ffb96451e397761d794ba34d045b2191e34d17dff839eb1a319",
+      "bytes": 11247
+    },
+    "NMEA2000-STM32/.gitattributes": {
+      "sha256": "91f0408718365a8f96a79a94112835caa2529a2b588c914699ea2c6b45bf5910",
+      "bytes": 241
+    },
+    "NMEA2000-STM32/.github/workflows/test.yml": {
+      "sha256": "9b735ec52423b6e40c893659f280c9c4229343107a66e9db66551bb49a19c27d",
+      "bytes": 788
+    },
+    "NMEA2000-STM32/.gitignore": {
+      "sha256": "45544e4997ce1c63cb703724a8096071779729de551308e3cd3f04540e1e5bd1",
+      "bytes": 53
+    },
+    "NMEA2000-STM32/CHANGELOG.md": {
+      "sha256": "bf1c88d2ff664492a41411b5e459a3ad51ab32c26e9380fe9af5602d11df178c",
+      "bytes": 747
+    },
+    "NMEA2000-STM32/CMakeLists.txt": {
+      "sha256": "16f2dc01a9c7d8e071f8dac4540e7a65669f5ca0598f6f2024d220992ef4e9b7",
+      "bytes": 1276
+    },
+    "NMEA2000-STM32/docs/INTEGRATION.md": {
+      "sha256": "0ae258ddbfac9c7c245d9f8f064de4b98f8ac19b49086b9259fc2648c81b13f3",
+      "bytes": 5898
+    },
+    "NMEA2000-STM32/docs/PROTOCOL.md": {
+      "sha256": "c4fdcb85b928e1ce09a839cb1b3a5d95d30743b5c57f5bd54ee6d6b9ee81c4cd",
+      "bytes": 4640
+    },
+    "NMEA2000-STM32/docs/PROVENANCE.md": {
+      "sha256": "d938637d569be15d5a4486131f1648aaf1a30587a9499dbda189d4e8f4c73e8b",
+      "bytes": 1251
+    },
+    "NMEA2000-STM32/docs/REQUIREMENTS_STORAGE_SERVICE.md": {
+      "sha256": "385db1aab3bcf067830e00f920ab43461d17ac57544dc9789fb4e8de90d7f4c8",
+      "bytes": 7102
+    },
+    "NMEA2000-STM32/docs/SHARED_STORAGE.md": {
+      "sha256": "ee1e5a63a61f411885a6a34b3647d6b1c395a3f66422f531e6ff95ae0d9e4c73",
+      "bytes": 2271
+    },
+    "NMEA2000-STM32/docs/VALIDATION.md": {
+      "sha256": "10873bc714d8af1422358295a27be3a194930f51530f80bc68b433f2dc8c7282",
+      "bytes": 2378
+    },
+    "NMEA2000-STM32/examples/stm32c552_freertos.c": {
+      "sha256": "1948217b9c77ec7bd1294778789fd147ed1829e9d6742a767d57f63205d026cf",
+      "bytes": 4128
+    },
+    "NMEA2000-STM32/include/n2k.h": {
+      "sha256": "6aa146a8d087eb15c4f8cb8a8b328a2eabf3072a5bf022a4f7117c5812477d1f",
+      "bytes": 4740
+    },
+    "NMEA2000-STM32/include/n2k_m24c04.h": {
+      "sha256": "b1c9da249759419e1de9cfce06d755ffcf0df2d5c4eb20fbd91e9df7a09dfcbd",
+      "bytes": 861
+    },
+    "NMEA2000-STM32/include/n2k_persistence.h": {
+      "sha256": "a3ddfe4e666c9e604b10eb8b7551d595ae0979a1fd9219c838dc870e65442752",
+      "bytes": 775
+    },
+    "NMEA2000-STM32/include/n2k_storage.h": {
+      "sha256": "17ca68121f601649f3e0f0d78460781d316220854ab61b6d1104890481cb4e43",
+      "bytes": 741
+    },
+    "NMEA2000-STM32/integrations/cerbo/config": {
+      "sha256": "62c67123c5699a33b91d75eadc523fc2545dfdaef6d7b5c774e8e5fe7524070a",
+      "bytes": 1766
+    },
+    "NMEA2000-STM32/integrations/cerbo/dbus_n2k_dimmer.py": {
+      "sha256": "18339cccab7a72c5cdbfb4f332a70b2cb89404c295ae1c1b3af08bbc095eb912",
+      "bytes": 42453
+    },
+    "NMEA2000-STM32/integrations/cerbo/DEVELOPMENT.md": {
+      "sha256": "55dbab3f92c843d2c8aac4dd334e1f6d677def76bfe3a5a625761d4449760900",
+      "bytes": 2283
+    },
+    "NMEA2000-STM32/integrations/cerbo/INSTALL.md": {
+      "sha256": "fc1d72828048cfd53cb03a18a155d002b1d49d976ab9cf8650d0b70694c05f86",
+      "bytes": 4519
+    },
+    "NMEA2000-STM32/integrations/cerbo/install.sh": {
+      "sha256": "42792eb246adbd3b9e466c2ef4615e247bc194f97e93b58eaa5e792eaf6a5a1a",
+      "bytes": 5493
+    },
+    "NMEA2000-STM32/integrations/cerbo/n2k_can.py": {
+      "sha256": "fc6d4a218c78b595c7e6d96d788953335e5481a9c9f6bc0535ac5f482e74d4bd",
+      "bytes": 16961
+    },
+    "NMEA2000-STM32/integrations/cerbo/README.md": {
+      "sha256": "f39558e35c6cd47d5d6e870ed0d0cf8d014c8658e77a4b319262d5c5dc3a5850",
+      "bytes": 17936
+    },
+    "NMEA2000-STM32/integrations/cerbo/service/log/run": {
+      "sha256": "0a779daa697bfa7a716c2f9bc3286916e5152c0f23737df8c34c6c25114724eb",
+      "bytes": 61
+    },
+    "NMEA2000-STM32/integrations/cerbo/service/run": {
+      "sha256": "8e12ffa15dbefe2aa5e8876381703ab4bee0f3adaa27f86a4226fc7c65dfab1a",
+      "bytes": 1090
+    },
+    "NMEA2000-STM32/integrations/cerbo/test_driver.py": {
+      "sha256": "59ac4cba30cc4f323b35ac048c3c67979314614600b815ef2b1283f876079c07",
+      "bytes": 32195
+    },
+    "NMEA2000-STM32/integrations/cerbo/test_n2k_can.py": {
+      "sha256": "228b2eb09ae7e4cf87c9dad6536cdfb81e62fdd7da30fbe07e200ec5c1a4c5cd",
+      "bytes": 8249
+    },
+    "NMEA2000-STM32/integrations/cerbo/uninstall.sh": {
+      "sha256": "b10f1407c9192fea4a7edc8a8b4b95df6d634e745941688353eddfac951e12a7",
+      "bytes": 3043
+    },
+    "NMEA2000-STM32/LICENSE": {
+      "sha256": "be16af0696d4d8116b98f353956487093aebc9a637b3431052e948d03bdda9b4",
+      "bytes": 1082
+    },
+    "NMEA2000-STM32/ports/freertos/n2k_freertos.c": {
+      "sha256": "c42c4547b94e4a46aad321a46d2b3fdff0c2727ba36f92b876cec3d0d4c3d32b",
+      "bytes": 2924
+    },
+    "NMEA2000-STM32/ports/freertos/n2k_freertos.h": {
+      "sha256": "21358859ab5d5ff8fbaed4633270a3a81c734acee58c78021eb20284ba2244ab",
+      "bytes": 1649
+    },
+    "NMEA2000-STM32/ports/stm32/n2k_stm32_hal1.c": {
+      "sha256": "b24e7502eedbaa2b27988669530f74c2fd8c2fcf00bfeeb15cf54a37cf1b850e",
+      "bytes": 2593
+    },
+    "NMEA2000-STM32/ports/stm32/n2k_stm32_hal1.h": {
+      "sha256": "1de86c5bb4c643674c5261f91b5e8ef7aceeed25741d1151857b08af4cb42fbb",
+      "bytes": 546
+    },
+    "NMEA2000-STM32/ports/stm32/n2k_stm32_hal2.c": {
+      "sha256": "0a3265827ef475bfa714b333f2c06bad51eabbb64a16fe96930ae1e278b82979",
+      "bytes": 1851
+    },
+    "NMEA2000-STM32/ports/stm32/n2k_stm32_hal2.h": {
+      "sha256": "3df00b0a89b7587ae134782d9f0bfd0696a7edd1a06bb99894a6035eca4fe746",
+      "bytes": 765
+    },
+    "NMEA2000-STM32/README.md": {
+      "sha256": "95fc12eef2365b03041db7977a069f8d86da5613fe78a35555bbb1773d77cec9",
+      "bytes": 7233
+    },
+    "NMEA2000-STM32/src/n2k.c": {
+      "sha256": "49be86e41ddf53c7251d22123a2e344e953b6437ad3c2ee7f9e4ff0a7866a93a",
+      "bytes": 21626
+    },
+    "NMEA2000-STM32/src/n2k_m24c04.c": {
+      "sha256": "10e057e6c9ed9f64a19f0ac781db88b672788918762ed535474cd7ec1cd35df1",
+      "bytes": 1379
+    },
+    "NMEA2000-STM32/src/n2k_persistence.c": {
+      "sha256": "9b803138c61be13318f62064222cf2a1d543697a68698fd19e4e7ed16a91bf1b",
+      "bytes": 1165
+    },
+    "NMEA2000-STM32/src/n2k_storage.c": {
+      "sha256": "9c2f88a8ab9cb443b88381ed4f193f1678141200169979a707ebb06f71d2f6cc",
+      "bytes": 3324
+    },
+    "NMEA2000-STM32/tests/n2k_vectors.c": {
+      "sha256": "7e9e8e5012df81c9de10c26559693dcdd1dfbba746eb6676f5e1651a88ea711d",
+      "bytes": 1313
+    },
+    "NMEA2000-STM32/tests/test_interop.py": {
+      "sha256": "7e55fa725735053bcca070489cc3ba495f60acf93d287706e5b2d3abdd9311ba",
+      "bytes": 2015
+    },
+    "NMEA2000-STM32/tests/test_n2k.c": {
+      "sha256": "187d8a7e2200a64695cc2eda6923395173c7926eabda9696b05c922c98dc0db6",
+      "bytes": 14226
+    },
+    "NMEA2000-STM32/tools/check_hal1.py": {
+      "sha256": "318597a3f340480d1f73ad8e77b7d4a95811711121f86d967fad51f5584cc5c9",
+      "bytes": 1505
+    },
+    "NMEA2000-STM32/tools/check_stm32.py": {
+      "sha256": "ca840b7a6206265f2b563fb62a45901b63df06cd0e49d029deaf8b034886fcfb",
+      "bytes": 1687
+    }
+  }
+}

@@ -1,0 +1,15 @@
+generated/build/
+__pycache__/
+build-host/
+build-target/
+*-target.log
+build-bootloader/
+build-app-slot/
+review/artifacts/
+review/*.zip
+
+# Logs und lokale Hilfsdateien
+*.log
+build-*/
+_transfer/
+*.pyc

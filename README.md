@@ -1,0 +1,82 @@
+# Firmware-Entwicklung: geprüfter Entwicklungsstand
+
+Stand 05.12.2026. Entwicklung auf dem sauberen CubeMX2-Export. Das alte integrate_freertos.py wird nicht verwendet; es darf für diesen Code nicht ausgeführt werden.
+
+## Implementiert
+
+- Gemeinsamer C11-Kanalcontroller für vier Kanäle: Ein/Aus, letzte Nichtnull-Helligkeit, validierte Werte und Hardware-Rückmeldung. Einheit intern 0,01 %, zulässiger Einschaltbereich zunächst 1..100 %.
+- Entprellte Taster mit Einzel-/Doppeldruck, Low-Light aus AUS, Halterampe aus EIN, Richtungswechsel, Grenzen und Unterdrückung konkurrierender Halteaktionen nach externem SET.
+- Fehlerverriegelung: OFF wird auch bei bereits ausgeschaltetem Sollzustand erneut versucht. Normales ON umgeht die Verriegelung nicht. Expliziter Reset bleibt ausgeschaltet. Hardwarefehler verriegeln, NOT_READY ist keine vorgetäuschte erfolgreiche Schaltung.
+- Persistenz-Vorbereitung: 10-s-Ruhefrist, unveränderlicher Snapshot und Revisionsbestätigung. Veraltete Speicherbestätigung löscht neuere Änderungen nicht. Gemeinsamer EEPROM-Dienst und Boot-Wiederherstellung sind jetzt angebunden; Details in [STORAGE_AND_STARTUP.md](docs/STORAGE_AND_STARTUP.md).
+- Reine Messwert-Mittelung: getrennte Blockinstanzen je Kanal, gleichabständige Stromsamples, erwartete Samplezahl und Qualitätsstatus. Keine Duty- oder Vollaststrom-Eingabe. Fehlende/zusätzliche/fehlerhafte Samples machen den Block ungültig; Fault wird nicht in Strom umgedeutet.
+- Statischer FreeRTOS-Control-Task (5 ms), begrenzte Command-/Reply-Queues, getrennte Fault-Meldung, Zustandskopie, Tasterabtastung PA4..7, Heartbeat PB15 und ERR PB10.
+- CAN/NMEA-Owner-Task mit 250 kbit/s, bestätigten Kanalbefehlen, Zustandsrückmeldung, gemeinsamem EEPROM-Dienst und Cerbo-D-Bus-Fehlerreset. Details: [CAN_INTEGRATION.md](docs/CAN_INTEGRATION.md).
+- Scheduler-Start aus main.c; generierte ungenutzte Task-Platzhalter werden in CMake ausgenommen. Eigener Stacküberlauf-Hook schaltet aus und hält an.
+
+## Bewusste Grenzen dieses Standes
+
+Die STM32-Ausgabeanbindung akzeptiert ausschließlich OFF. ON liefert DIMMER_NOT_READY. TIM8 bleibt gestoppt; BTS-Eingänge/DEN bleiben aus. CAN wird nach erfolgreicher Initialisierung aktiv; BLE bleibt im Reset. Ein Tastendruck schaltet mit diesem Stand keine Lampe ein. Die vollständige Bedienlogik ist mit einem Fake-Hardwareadapter auf dem PC geprüft.
+
+Es gibt noch keinen ADC-/PWM-Leistungstreiber, keine automatische Überstromerkennung und keinen kalibrierten realen Messwert. Die Mittelwertfunktion ist ein geprüfter Baustein, noch nicht an ADC/DMA angebunden; ungenutzte Funktionen können vom Linker entfernt werden. Der Aufrufer muss Einschwingphasen ausschließen und Blöcke über ganze PWM-Perioden mit gleichmäßigem Sampling bereitstellen.
+
+CAN ist jetzt angebunden; BLE-Router und vollständiger Update-Bootloader fehlen weiterhin. Eine getrennt baubare Bootloader-Grundlage mit Imageprüfung und Host-getestetem Single-Slot-Updatekern ist vorhanden; reale Flash-/CAN-/BLE-Updateadapter fehlen. Details: [Bootloader](bootloader/README.md). Der CAN-Task ist derzeit der einzige Empfänger der Runtime-Antworten. Vor BLE sind getrennte Antwortkanäle oder ein gemeinsamer Router einzubauen. Der Cerbo-Reset existiert als bestätigte D-Bus-Aktion; seine Darstellung in der tatsächlichen GX-Oberfläche ist noch offen. NMEA-Persistenzadapter, gemeinsamer EEPROM-Dienst und Boot-Wiederherstellung sind implementiert; reale Hardwaretests stehen noch aus. Erfolgreiches Einreihen bedeutet nicht erfolgreiche Ausführung.
+
+Pending-Faults werden vom Control-Task bearbeitet. Das ist keine garantierte sofortige Hardwareabschaltung und keine 5-A-Hardwarebegrenzung. Vor Leistungsfreigabe sind direkter Schutzpfad, Reaktionszeiten, Fault-Reset gegen aktive Fehler und Watchdog-Konzept auszuarbeiten. Der Cube-Standard-configASSERT hält lediglich an; auch dieser Fehlerpfad muss vor Leistungsfreigabe abschalten können.
+
+Die vorhandene IOC2 erlaubt derzeit dynamische FreeRTOS-Allokation; unsere Tasks/Queues verwenden statische Allokation. Diese Nutzereinstellung wurde nicht still geändert. Die reine statische Konfiguration samt Cube-Heap-Exportproblem bleibt eine spätere gezielte Build-/Konfigurationsaufgabe.
+
+## Dateistruktur und Neugenerierung
+
+- app/include und app/src: eigener Anwendungscode, außerhalb des Cube-Exports.
+- firmware.cmake: eigene Build-Einbindung.
+- tests: Hosttests ohne HAL und FreeRTOS.
+- generated: Cube-Unterbau, weiterhin direkt in VS Code öffnen.
+- docs/BESTUECKUNGSAENDERUNGEN_2026-12-04.md: Bauteiländerungen als Entwurf, nicht umgesetzt.
+
+Zwei bewusst kleine Integrationsstellen liegen in Anwenderdateien des Exports:
+
+1. generated/main.c bindet dimmer_runtime.h ein und ruft nach erfolgreichem mx_system_init() dimmer_runtime_start() auf.
+2. Am Ende von generated/CMakeLists.txt steht include("${CMAKE_CURRENT_LIST_DIR}/../firmware.cmake").
+
+Bei CubeMX2-Neugenerierung diese geänderten Anwender-/Projektdateien erhalten. Bei bewusstem Überschreiben die beiden dokumentierten Integrationsstellen erneut übernehmen. Cube-generierte Peripheriedateien nicht manuell ändern. Es gibt keinen automatisch patchenden Python-Schritt. firmware.cmake nimmt die bekannte mx_freertos_app.c aus dem Build; nach Generatorupdates Pfad und FreeRTOS-Integration prüfen.
+
+## Build und Prüfung
+
+In VS Code generated öffnen, debug_GCC_STM32C552RET6 konfigurieren und Build starten. Für den geprüften separaten Build (GCC/Ninja im PATH):
+
+```powershell
+cmake -S generated -B build-target -G Ninja '-DCMAKE_BUILD_TYPE=debug_GCC_STM32C552RET6' '-DTOOLCHAIN_FILE=GCC.14.3.1.cmake'
+cmake --build build-target
+```
+
+Hosttests mit installiertem Visual Studio Build Tools:
+
+```powershell
+cmake -S tests -B build-host -G 'Visual Studio 18 2026' -A x64
+cmake --build build-host --config Debug
+ctest --test-dir build-host -C Debug --output-on-failure
+```
+
+Am 05.12.2026 bestanden:
+
+- MSVC 19.51 /W4 /WX, Assertions auch bei anderen Buildtypen aktiviert: vier Testprogramme bestanden; zusätzlich vier Bibliothek-/Cerbo-Tests einschließlich neuer Reset-Prüfungen.
+- Controller: Ein-/Ausschalten, Helligkeitserhalt, Einzel-/Doppeldruck einschließlich Grenzfall während Entprellung, Low-Light, Rampen/Richtungswechsel, externer Abbruch, Fault/Reset, mehrere Taster, Prellen, Timerüberlauf und veraltete Speicherbestätigungen.
+- Messwertmittelung: 5-A-Pulse ergeben bei 50/5 % Sampleanteil 2,5/0,25 A; außerdem nichtrechteckige Samples, Kanaltrennung, ungültige/fehlende/zu viele Samples, Fault und Integer-Grenzen.
+- ARM GCC 14.3.1: CMake/Ninja kompiliert und linkt LED_Dimmer.elf erfolgreich.
+- ELF: SVC_Handler, PendSV_Handler, SysTick_Handler, TIM6_IRQHandler und eigener Stacküberlauf-Hook vorhanden; kein app_synctasks_init eingebunden. Text 40808 Byte, data 96 Byte, bss 44096 Byte. Kein Laufzeit-RAM-Maximalnachweis.
+
+Kein Flashen, kein Boardtest. RTOS-Scheduling, Tasterpegel, LED-Verhalten, Queue-Last und Stackreserve müssen noch auf Hardware geprüft werden.
+
+## Nächste Schritte
+
+1. Gemeinsamen EEPROM-Dienst auf der Platine prüfen: Versorgungsausfälle, WP, I2C-Fehler und Stackreserve. Format/Migration und Startpolitik sind bereits implementiert.
+2. CAN und Cerbo auf Hardware prüfen; anschließend BLE mit sauberem Reply-Routing anbinden. GX-Reset-Oberfläche ergänzen.
+3. PWM-/ADC-Treiber und schnelle Schutzlogik anhand der korrigierten Bestückung und vereinbarten Schutzparameter freigeben. Messqualität besonders bei kleiner Helligkeit prüfen.
+4. Bootloader-Grundlage reviewen; ST-Flashadapter und unabhängige CAN-/Proteus-Recovery implementieren. Optionale Slot-App ist bereits separat baubar, der normale Debugbuild bleibt Standalone.
+
+
+## Unabhängiges Review
+
+Einstieg: [Review-Auftrag](review/REVIEW_AUFTRAG.md). Enthält Umfang, bekannte Grenzen,
+Prüfschwerpunkte, reproduzierbares Prüfskript und Source-/Artefakt-Manifeste.
+Der Bootloader ist ein Review-Zwischenstand, kein fertiger Update-Dienst.

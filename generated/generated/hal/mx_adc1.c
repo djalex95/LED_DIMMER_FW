@@ -1,0 +1,125 @@
+/**
+  ******************************************************************************
+  * @file           : mx_adc1.c
+  * @brief          : ADC1 Peripheral initialization
+  ******************************************************************************
+  * @attention
+  *
+  * Copyright (c) 2026 STMicroelectronics.
+  * All rights reserved.
+  *
+  * This software is licensed under terms that can be found in the mx_stm32c5xx_hal_drivers_license.md file
+  * in the same directory as the generated code.
+  * If no mx_stm32c5xx_hal_drivers_license.md file comes with this software, it is provided AS-IS.
+  *
+  ******************************************************************************
+  */
+
+/* Includes ------------------------------------------------------------------*/
+#include "mx_adc1.h"
+/* Private typedef -----------------------------------------------------------*/
+/* Private define ------------------------------------------------------------*/
+/* Private macro -------------------------------------------------------------*/
+/* Private variables ---------------------------------------------------------*/
+/* Private functions prototype------------------------------------------------*/
+/* Exported variables by reference--------------------------------------------*/
+static hal_adc_handle_t hADC1;
+
+/******************************************************************************/
+/* Exported functions for ADC1 in HAL layer */
+/******************************************************************************/
+hal_adc_handle_t *mx_adc1_init(void)
+{
+  if (HAL_ADC_Init(&hADC1, HAL_ADC1) != HAL_OK)
+  {
+    return NULL;
+  }
+
+  HAL_RCC_ADC12_EnableClock();
+
+  if (HAL_RCC_ADCDAC_SetKernelClkSource(HAL_RCC_ADCDAC_CLK_SRC_PSIS) != HAL_OK)
+  {
+    return NULL;
+  }
+
+  hal_adc_config_t adc_config;
+  hal_adc_channel_config_t adc_channel_config;
+
+  adc_config.resolution          = HAL_ADC_RESOLUTION_12_BIT;
+  adc_config.sampling_mode       = HAL_ADC_SAMPLING_MODE_NORMAL;
+  HAL_ADC_SetConfig(&hADC1, &adc_config);
+
+  /****************************************************************************/
+  /* Configuration of basic features (mandatory)                              */
+  /****************************************************************************/
+
+/* ==================== Group Regular ====================*/
+  hal_adc_reg_config_t reg_config;
+  reg_config.trigger_src        = HAL_ADC_REG_TRIG_SOFTWARE;
+  reg_config.sequencer_length   = 4;
+  reg_config.sequencer_discont  = HAL_ADC_REG_SEQ_DISCONT_DISABLE;
+  reg_config.continuous         = HAL_ADC_REG_CONV_SINGLE;
+  reg_config.overrun            = HAL_ADC_REG_OVR_DATA_OVERWRITTEN;
+  HAL_ADC_REG_SetConfig(&hADC1, &reg_config);
+
+  adc_channel_config.group           = HAL_ADC_GROUP_REGULAR;
+  adc_channel_config.sequencer_rank  = 1;
+  adc_channel_config.sampling_time   = HAL_ADC_SAMPLING_TIME_289CYCLES;
+  adc_channel_config.input_mode      = HAL_ADC_IN_SINGLE_ENDED;
+  HAL_ADC_SetConfigChannel(&hADC1, HAL_ADC_CHANNEL_8, &adc_channel_config);
+
+  adc_channel_config.group           = HAL_ADC_GROUP_REGULAR;
+  adc_channel_config.sequencer_rank  = 2;
+  adc_channel_config.sampling_time   = HAL_ADC_SAMPLING_TIME_289CYCLES;
+  adc_channel_config.input_mode      = HAL_ADC_IN_SINGLE_ENDED;
+  HAL_ADC_SetConfigChannel(&hADC1, HAL_ADC_CHANNEL_9, &adc_channel_config);
+
+  adc_channel_config.group           = HAL_ADC_GROUP_REGULAR;
+  adc_channel_config.sequencer_rank  = 3;
+  adc_channel_config.sampling_time   = HAL_ADC_SAMPLING_TIME_289CYCLES;
+  adc_channel_config.input_mode      = HAL_ADC_IN_SINGLE_ENDED;
+  HAL_ADC_SetConfigChannel(&hADC1, HAL_ADC_CHANNEL_10, &adc_channel_config);
+
+  adc_channel_config.group           = HAL_ADC_GROUP_REGULAR;
+  adc_channel_config.sequencer_rank  = 4;
+  adc_channel_config.sampling_time   = HAL_ADC_SAMPLING_TIME_289CYCLES;
+  adc_channel_config.input_mode      = HAL_ADC_IN_SINGLE_ENDED;
+  HAL_ADC_SetConfigChannel(&hADC1, HAL_ADC_CHANNEL_11, &adc_channel_config);
+
+  /****************************************************************************/
+  /* Configuration of additional features (optional)                          */
+  /****************************************************************************/
+
+  /* ### ADC1 GPIO Configuration ########################### */
+  /* GPIO Clocks activation */
+  HAL_RCC_GPIOC_EnableClock();
+
+  hal_gpio_config_t  gpio_config;
+
+  /**
+    [GPIO Pin] ------> [Signal Name] ------> [Labels]
+
+       PC3     ------>   ADC1_IN11   ------>  IS_B
+       PC2     ------>   ADC1_IN10   ------>  IS_A
+       PC1     ------>   ADC1_IN9   ------>  VIN2_ADC
+       PC0     ------>   ADC1_IN8   ------>  VIN1_ADC
+    **/
+  gpio_config.mode        = HAL_GPIO_MODE_ANALOG;
+  gpio_config.pull        = HAL_GPIO_PULL_NO;
+  HAL_GPIO_Init(HAL_GPIOC, IS_B_PIN | IS_A_PIN | VIN2_ADC_PIN | VIN1_ADC_PIN, &gpio_config);
+
+  return &hADC1;
+}
+
+void mx_adc1_deinit(void)
+{
+  (void)HAL_ADC_DeInit(&hADC1);
+
+  /* De-initialize all GPIOC pins associated with ADC1 */
+  HAL_GPIO_DeInit(HAL_GPIOC, VIN1_ADC_PIN | VIN2_ADC_PIN | IS_A_PIN | IS_B_PIN);
+}
+
+hal_adc_handle_t *mx_adc1_gethandle(void)
+{
+  return &hADC1;
+}

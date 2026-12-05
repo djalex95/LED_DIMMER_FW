@@ -1,0 +1,79 @@
+# Gemeinsamer EEPROM-Dienst und Startverhalten
+
+Implementierungsstand 05.12.2026. Ziel: ein physischer EEPROM-Owner für Dimmer und NMEA-Einstellungen, ohne pauschale Speicherreservierung durch den Protokollkern.
+
+## Zuständigkeiten
+
+- `settings_store.c`: portabler Gesamtrecord, CRC32, Generation, Commit und zwei alternierende 256-Byte-Slots.
+- `storage_service.c`: einziger EEPROM-Task, statische Queues, HAL2-I2C und Schreibschutz PC8. Der wiederverwendete M24C04-Byte-Treiber übernimmt 16-Byte-Seiten, Bankwechsel und begrenztes ACK-Polling.
+- `dimmer_storage.c`: explizites 24-Byte-Format für vier Kanalzustände, Helligkeiten, Low-Light und Startoption LAST/MAX.
+- Bibliothek `n2k_persistence.c`: versionierter 134-Byte-Datenexport und -import ohne EEPROM-Adresse, Slot oder RTOS-Abhängigkeit.
+- Firmware-NMEA-Adapter `storage_n2k_load/submit/poll`: Übergang vom einzigen NMEA-Owner zum gemeinsamen Dienst. Die eigentliche CAN-Node-Task ist noch nicht integriert; dieser Adapter wird im nächsten Schritt dort aufgerufen.
+
+Die Firmware kompiliert keinen alten `n2k_store_*`-Speicher-Owner und keinen `n2k_freertos_storage_task`. Das alte Standalone-Backend bleibt in der Bibliothek aus Kompatibilitätsgründen verfügbar, darf aber nicht parallel auf demselben EEPROM laufen. Die vollständige Umstellung aller bestehenden Bibliotheksbeispiele ist nicht Teil dieses Firmware-Schritts.
+
+## Format
+
+M24C04: 512 Byte, Basisadresse 0x50 (7 Bit), Bankbit A8 über die Geräteadresse, 8-Bit-Unteradresse. Slots 0..255 und 256..511.
+
+| Offset im Slot | Inhalt |
+|---|---|
+| 0..3 | Magic LDS1 |
+| 4 | Formatversion 1 |
+| 5 | Reserviert 0 |
+| 6..7 | Länge des TLV-Payloads, Little Endian |
+| 8..11 | Commit-Generation, Little Endian |
+| 12..15 | Reserviert 0 |
+| 16..247 | TLVs: key u8, schema u8, length u16 LE, payload |
+| 248..251 | CRC32/ISO-HDLC über Bytes 0..247, Little Endian |
+| 252..254 | Reserviert 0 |
+| 255 | Commit-Marker A5 |
+
+Maximal vier Namespaces, pro Wert höchstens 192 Byte, insgesamt höchstens 232 Byte TLV-Daten. Key 1: Dimmer, Schema 1, 24 Byte. Key 2: NMEA, Schema 1, 134 Byte. Beide benötigen zusammen 166 Byte des TLV-Bereichs, 66 Byte bleiben frei. Unbekannte Namespaces werden beim Speichern anderer Keys erhalten; unbekannte Gesamtformatversionen sperren Schreibzugriffe.
+
+Ein Dimmerkanal belegt sechs Byte: on u8, brightness u16 LE, low_light u16 LE, boot_max u8. Helligkeitseinheit 0,01 %, zulässig 100..10000. Bool-Werte nur 0/1. Laufzeitrevisionen und Fehlerverriegelungen gehören nicht ins Payload.
+
+## Commit und Fehler
+
+1. Ziel ist immer der andere Slot. Alten gültigen Slot nicht verändern.
+2. Ziel-Marker ungültig schreiben und zurücklesen.
+3. Gesamtrecord ohne Marker schreiben und vollständig zurücklesen/vergleichen.
+4. Commit-Marker zuletzt schreiben und zurücklesen.
+5. Erst danach COMMITTED/STORE_OK für die erfasste Revision melden.
+
+Nach unsicherem Schreibfehler wird vor dem nächsten Versuch neu geladen: Ein verlorenes ACK kann trotz Fehlermeldung bereits ein gültiges neues Image hinterlassen haben. Gleiche Daten verursachen keinen erneuten Schreibzyklus. CRC/Commit liefern Integrität, keine kryptografische Authentizität.
+
+Leer bedeutet vollständig FF. Beschädigt, nicht unterstützte Version und I/O-Fehler sind unterschiedliche Statuswerte. Bei Fehler beim Start bleiben Defaults im RAM, Ausgänge aus und ERR aktiv; Schreibzugriffe werden nicht automatisch freigegeben. Wiederherstellung/Factory-Reset ist eine später explizit anzubietende Serviceaktion, nicht automatisches Überschreiben. Auch ein unterbrochener allererster Commit ohne irgendeinen gültigen Vorgänger wird konservativ als beschädigt behandelt. Vorherigen gültigen Stand gibt es in diesem Sonderfall nicht.
+
+Bei Lesefehler während Start kein automatisches späteres Wiedereinschalten; nach Fehlerbehebung neu starten. Laufende Schreibfehler werden bei weiterhin dirty Daten begrenzt erneut versucht. Physische I2C- und Stromausfalltests sind noch ausstehend.
+
+## Migration
+
+Gültige bisherige N2KS-Records (Version 1, 134 Byte Payload, CRC, Marker) werden gelesen, ohne den alten Slot sofort zu verändern. Die erste spätere Änderung erzeugt LDS1 im jeweils anderen Slot. Fehlen Dimmerdaten, starten dessen Kanäle aus mit Defaultwerten. Vor Benutzung prüft der Dienst die Semantik bekannter Payloads. Keine automatische Löschung fremder oder unverständlicher Formate.
+
+## Zeitplanung und Nebenläufigkeit
+
+Alle APIs sind für Task-Kontext, nicht ISR-Kontext. Pro Namespace genau ein Client-Owner und maximal ein ausstehender Auftrag. Payload und Revision werden kopiert, keine Queue-Zeiger auf veränderliche Node-Daten. Clients erhalten die Fertigmeldung in separaten Queues. Ein erfolgreiches Enqueue bedeutet nicht dauerhaft gespeichert.
+
+Der Dimmer reicht seinen Snapshot nach mindestens 10 Sekunden Ruhe ein; der Storage-Task schreibt ihn anschließend. Neue Änderungen starten die Frist neu. Eine ältere Fertigmeldung quittiert keine neuere RAM-Revision. Retrys nach Schreibfehlern höchstens ungefähr einmal pro Sekunde. Eine vorherige NMEA-Speicherung verwendet nur den bereits freigegebenen Dimmerstand und zieht die 10-s-Frist nicht vor.
+
+Der Dienst besitzt den I2C-Bus aktuell allein. Kommen andere I2C-Geräte hinzu, ist eine gemeinsame Bus-Serialisierung zu ergänzen. Stackgrößen: Control 1024 Wörter, Storage 2048 Wörter; auf Hardware unter Last vermessen.
+
+## Startpolitik
+
+Der Control-Task wartet auf das Ladeergebnis. Bei gültigen Daten werden Low-Light, letzte Helligkeit, Ein/Aus-Wunsch und LAST/MAX geladen. MAX betrifft nur zuvor eingeschaltete Kanäle; ein ausgeschalteter Kanal bleibt aus. Ein gesondertes `restore_pending` erhält den Einschaltwunsch, solange der Hardwareadapter NOT_READY meldet. Der veröffentlichte Istzustand bleibt dabei aus. Eine andere Konfigurationsspeicherung löscht den Wunsch nicht. Ein ausdrücklicher OFF-Befehl verwirft ihn und wird nach der Ruhefrist gespeichert.
+
+`dimmer_restore_try` wird beim Start aufgerufen. Die spätere Hardwarefreigabe muss einen erneuten Versuch bewusst auslösen; es gibt aktuell kein verstecktes Einschalt-Polling. Nach erfolgreicher MAX-Wiederherstellung kann die dadurch geänderte Helligkeit regulär gespeichert werden. Überstromverriegelungen werden nicht persistent geladen; ein Neustart entspricht gemäß Anforderung einem Reset, die spätere Schutzlogik muss sofort erneut überwachen.
+
+Konfiguration erfolgt bereits über `DIMMER_CMD_CONFIGURE` mit `low_light` und `boot_max`; Transportnachrichten für BLE/CAN folgen. Der Hardwareadapter sperrt weiterhin ON. Bootloader und Leistungsfreigabe wurden nicht geändert.
+
+## Tests
+
+- 3 Firmware-Testprogramme bestanden: Controller, Mittelstrom und gemeinsamer Speicher/Startpolitik.
+- 516 bytegenaue Schreibabbruch-Szenarien über normalen Commit und Legacy-Migration, inklusive erfolgreicher Endgrenze.
+- Verlorenes finales ACK, Read-Fehler, beschädigter neuester Slot, unbekannte Version, Generation-Wraparound, unveränderte Daten ohne Write, Namespace-Erhalt und Kapazitätsgrenze.
+- LAST/MAX, zuvor ausgeschaltete Kanäle, Hardware-NOT_READY ohne Verlust gespeicherter Wünsche, explizites OFF, 10-s-Frist und vorgezogener NMEA-Commit.
+- NMEA-Codec/Revision sowie tatsächlicher M24C04-Backend-Code mit simulierten Seiten-/Bankgrenzen.
+- 4 bestehende NMEA-/Cerbo-Tests bestanden. STM32-Build mit GCC 14.3.1 erfolgreich; letzte geänderte Dateien ohne Compilerwarnung gebaut.
+
+Keine Aussagen über bereits getestete reale EEPROM-Hardware oder RTOS-Queue-Laufzeit. Nicht geflasht.

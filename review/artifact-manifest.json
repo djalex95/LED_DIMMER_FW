@@ -1,0 +1,14 @@
+{
+  "LED_DIMMER_FW/review/artifacts/app-slot.bin": "73662d1932cf064bf6f9f4c8dd1f4e19685e710e7d484d862e9ec40f87570b90",
+  "LED_DIMMER_FW/review/artifacts/app-slot.elf": "8967ad03bdd7f39680b297b38145a1edf6dea9603286518c5941ff32d87831ad",
+  "LED_DIMMER_FW/review/artifacts/app-slot.factory.bin": "725a65b1ad558bab2da2c500da92de8924d745cc6fb217f2f1324f9f24bd123d",
+  "LED_DIMMER_FW/review/artifacts/app-slot.ldimg": "974ba459cc3263ba0137703f8b32fe3ca6191c11514776c3dd00151274d7023d",
+  "LED_DIMMER_FW/review/artifacts/app-slot.map": "c4d5323ece2037f469e5167961eb8889834208f9fa82f891da919eed00524d70",
+  "LED_DIMMER_FW/review/artifacts/app-standalone.elf": "8293fde70a21d2a9c1490b3fdd2cbd03b797e47f6103da1c50328078fc7d33a0",
+  "LED_DIMMER_FW/review/artifacts/app-standalone.map": "2b04b95c75d76b49f71b7ab09506e4b4736642d692c066d15852aacc4fd719fa",
+  "LED_DIMMER_FW/review/artifacts/boot-review.elf": "0e0bb5393a6a96af8889f9679a205d4a83e163643b96f0dc41cdfeaa58a5dee3",
+  "LED_DIMMER_FW/review/artifacts/boot-review.map": "fdec9125efcc37a64f1d74c4b2593164ed5b0af0ba6efce65f6d00496b822c52",
+  "LED_DIMMER_FW/review/artifacts/firmware-tests.log": "9ee44fc8a09658a1ff03f8a9e71a53c87639872d7eb5199b22649040ccd47c3f",
+  "LED_DIMMER_FW/review/artifacts/library-tests.log": "ceea0068f02063d78d93538c1b6d53b7d9e0daaf3b685a86da5c6cd35e3e3323",
+  "LED_DIMMER_FW/review/artifacts/verification.log": "4643f9a955a0f8cb9ff74bb1d79619754ac2a5a366f4c0dbe63a8855191cb873"
+}

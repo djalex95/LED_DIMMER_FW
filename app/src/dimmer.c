@@ -1,0 +1,165 @@
+#include "dimmer.h"
+#include <string.h>
+static uint32_t elapsed(uint32_t now, uint32_t then) { return now - then; }
+/* remember=false applies a level without making it the new LAST brightness (MAX start). */
+static dimmer_result apply_level(dimmer *d, unsigned i, bool on, uint16_t value, bool remember, uint32_t now) {
+    if (!d || i >= DIMMER_CHANNELS || value > DIMMER_FULL_SCALE || ((value && value < DIMMER_MIN_LIGHT) || (on && !value))) return DIMMER_INVALID;
+    dimmer_channel *c=&d->channels[i];
+    if (on && c->faults) return DIMMER_LOCKED;
+    uint16_t next=value ? value : c->brightness;
+    bool last_changed=remember && next!=c->brightness;
+    if (on==c->on && (!on || next==c->level) && !last_changed && !c->restore_pending) return DIMMER_OK;
+    bool changed=(c->on || c->restore_pending)!=on || last_changed;
+    dimmer_result result=d->apply ? d->apply(d->context,i,on,on ? next : 0u) : DIMMER_NOT_READY;
+    if (result!=DIMMER_OK) {
+        /* A failed OFF is never silent: latch it even if the adapter did not report IO_ERROR. */
+        if(result==DIMMER_IO_ERROR || !on) dimmer_trip(d,i,DIMMER_FAULT_OUTPUT,now);
+        return result;
+    }
+    c->on=on; c->restore_pending=false;
+    if(remember) c->brightness=next;
+    if(on) c->level=next;
+    if(changed) { d->revision++; d->changed_at=now; }
+    return DIMMER_OK;
+}
+static dimmer_result set_internal(dimmer *d, unsigned i, bool on, uint16_t value, uint32_t now) {
+    return apply_level(d,i,on,value,true,now);
+}
+/* A user command (button, CAN, later BLE) supersedes a pending automatic restore, even if it fails. */
+static void cancel_restore(dimmer *d, unsigned i, uint32_t now) {
+    dimmer_channel *c=&d->channels[i];
+    if(c->restore_pending) { c->restore_pending=false; d->revision++; d->changed_at=now; }
+}
+static dimmer_result user_set(dimmer *d, unsigned i, bool on, uint16_t value, uint32_t now) {
+    dimmer_result result=set_internal(d,i,on,value,now);
+    if(result!=DIMMER_OK) cancel_restore(d,i,now);
+    return result;
+}
+void dimmer_init(dimmer *d, dimmer_apply apply, void *context) {
+    memset(d,0,sizeof *d); d->apply=apply; d->context=context;
+    for (unsigned i=0;i<DIMMER_CHANNELS;i++) {
+        d->channels[i].brightness=DIMMER_FULL_SCALE; d->channels[i].level=DIMMER_FULL_SCALE;
+        d->channels[i].low_light=DIMMER_LOW_LIGHT;
+        if (!apply || apply(context,i,false,0u)!=DIMMER_OK) d->channels[i].faults=DIMMER_FAULT_OUTPUT;
+    }
+}
+dimmer_result dimmer_set(dimmer *d, unsigned i, bool on, uint16_t value, uint32_t now) {
+    if (!d || i>=DIMMER_CHANNELS) return DIMMER_INVALID;
+    dimmer_result result=user_set(d,i,on,value,now);
+    if (result==DIMMER_OK) {
+        dimmer_button *b=&d->buttons[i];
+        b->pending_click=false; b->second=false;
+        b->suppress=b->stable || b->raw;
+    }
+    return result;
+}
+void dimmer_trip(dimmer *d, unsigned i, uint32_t fault, uint32_t now) {
+    if (!d || i>=DIMMER_CHANNELS || !fault) return;
+    dimmer_channel *c=&d->channels[i];
+    c->faults|=fault;
+    /* Always issue OFF, even when the last commanded state was already off. */
+    if (!d->apply || d->apply(d->context,i,false,0u)!=DIMMER_OK) c->faults|=DIMMER_FAULT_OUTPUT;
+    if(c->on || c->restore_pending) { c->on=false; c->restore_pending=false; d->revision++; d->changed_at=now; }
+    d->buttons[i].pending_click=false;
+    d->buttons[i].suppress=true;
+}
+dimmer_result dimmer_reset_fault(dimmer *d, unsigned i) {
+    if(!d || i>=DIMMER_CHANNELS) return DIMMER_INVALID;
+    if(d->channels[i].on) return DIMMER_INVALID;
+    dimmer_result result=d->apply ? d->apply(d->context,i,false,0u) : DIMMER_NOT_READY;
+    if(result==DIMMER_OK) d->channels[i].faults=0;
+    return result; /* Clearing never switches a channel on. */
+}
+void dimmer_buttons_poll(dimmer *d, uint8_t mask, uint32_t now) {
+    for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
+        dimmer_button *b=&d->buttons[i]; dimmer_channel *c=&d->channels[i];
+        bool raw=(mask & (1u<<i))!=0;
+        if(raw!=b->raw) { b->raw=raw; b->raw_since=now; }
+        if(b->pending_click && !b->stable && elapsed(now,b->released_at)>=DIMMER_DOUBLE_MS &&
+           (!b->raw || elapsed(b->raw_since,b->released_at)>DIMMER_DOUBLE_MS)) {
+            b->pending_click=false;
+            (void)user_set(d,i,!c->on,c->brightness,now);
+        }
+        if(b->raw!=b->stable && elapsed(now,b->raw_since)>=DIMMER_DEBOUNCE_MS) {
+            b->stable=b->raw;
+            if(b->stable) {
+                b->second=b->pending_click && elapsed(b->raw_since,b->released_at)<=DIMMER_DOUBLE_MS;
+                b->pending_click=false; b->pressed_at=now; b->held=false; b->started_on=c->on;
+            } else {
+                if(!b->suppress && !b->held) {
+                    if(b->second) (void)user_set(d,i,true,DIMMER_FULL_SCALE,now);
+                    else { b->pending_click=true; b->released_at=now; }
+                }
+                b->second=false; b->held=false; b->suppress=false;
+            }
+        }
+        /* Suppression only covers the press in progress; never carry it into a later gesture. */
+        if(!b->raw && !b->stable) b->suppress=false;
+        if(b->pending_click && !b->raw && !b->stable && elapsed(now,b->released_at)>=DIMMER_DOUBLE_MS) {
+            b->pending_click=false;
+            (void)user_set(d,i,!c->on,c->brightness,now);
+        }
+        if(!b->stable || b->suppress || c->faults) continue;
+        if(!b->held && elapsed(now,b->pressed_at)>=DIMMER_HOLD_MS) {
+            b->held=true; b->pending_click=false; b->second=false;
+            if(!b->started_on) (void)user_set(d,i,true,c->low_light,now);
+            else {
+                b->ramp_at=now; b->ramp_start=c->level;
+                b->ramp_down=c->level>=DIMMER_FULL_SCALE || (c->level>DIMMER_MIN_LIGHT && c->next_down);
+                c->next_down=!b->ramp_down;
+            }
+        }
+        if(b->held && b->started_on) {
+            uint32_t dt=elapsed(now,b->ramp_at);
+            if(dt>DIMMER_RAMP_MS) dt=DIMMER_RAMP_MS;
+            uint32_t step=dt*(DIMMER_FULL_SCALE-DIMMER_MIN_LIGHT)/DIMMER_RAMP_MS;
+            uint16_t value;
+            if(b->ramp_down) value=step>=(uint32_t)(b->ramp_start-DIMMER_MIN_LIGHT) ? DIMMER_MIN_LIGHT : (uint16_t)(b->ramp_start-step);
+            else value=step>=(uint32_t)(DIMMER_FULL_SCALE-b->ramp_start) ? DIMMER_FULL_SCALE : (uint16_t)(b->ramp_start+step);
+            (void)user_set(d,i,true,value,now);
+        }
+    }
+}
+bool dimmer_save_due(const dimmer *d, uint32_t now) {
+    return d->revision!=d->saved_revision && elapsed(now,d->changed_at)>=DIMMER_SAVE_DELAY_MS;
+}
+void dimmer_get_snapshot(const dimmer *d, dimmer_snapshot *s) {
+    s->revision=d->revision;
+    for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
+        s->channels[i].on=d->channels[i].on || d->channels[i].restore_pending;
+        s->channels[i].boot_max=d->channels[i].boot_max;
+        s->channels[i].brightness=d->channels[i].brightness;
+        s->channels[i].low_light=d->channels[i].low_light;
+    }
+}
+void dimmer_saved(dimmer *d, uint32_t revision) {
+    /* Only the current snapshot can clear dirty state; stale ACKs are harmless. */
+    if(revision==d->revision) d->saved_revision=revision;
+}
+
+bool dimmer_restore(dimmer *d,const dimmer_snapshot *s) {
+    if(!d || !s)return false;
+    for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
+        if(d->channels[i].on || s->channels[i].brightness<DIMMER_MIN_LIGHT || s->channels[i].brightness>DIMMER_FULL_SCALE ||
+           s->channels[i].low_light<DIMMER_MIN_LIGHT || s->channels[i].low_light>DIMMER_FULL_SCALE)return false;
+    }
+    for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
+        d->channels[i].brightness=s->channels[i].brightness;d->channels[i].low_light=s->channels[i].low_light;
+        d->channels[i].boot_max=s->channels[i].boot_max;d->channels[i].restore_pending=s->channels[i].on;
+        d->channels[i].level=s->channels[i].brightness;
+    }
+    d->revision=0;d->saved_revision=0;return true;
+}
+void dimmer_restore_try(dimmer *d,uint32_t now) {
+    for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
+        dimmer_channel *c=&d->channels[i];
+        /* MAX only selects the start level; LAST stays stored until the user changes it. */
+        if(c->restore_pending && !c->faults)(void)apply_level(d,i,true,c->boot_max ? DIMMER_FULL_SCALE : c->brightness,false,now);
+    }
+}
+dimmer_result dimmer_configure(dimmer *d,unsigned i,uint16_t low,bool max,uint32_t now) {
+    if(!d || i>=DIMMER_CHANNELS || low<DIMMER_MIN_LIGHT || low>DIMMER_FULL_SCALE)return DIMMER_INVALID;
+    dimmer_channel *c=&d->channels[i];
+    if(c->low_light!=low || c->boot_max!=max){c->low_light=low;c->boot_max=max;d->revision++;d->changed_at=now;}
+    return DIMMER_OK;
+}

@@ -1,0 +1,147 @@
+# CAN-Anbindung und Bootloader-Stand
+
+Stand: 2026-12-05. Implementiert und auf dem Host/mit ARM-Compiler geprüft, noch kein Board- oder Cerbo-Test.
+
+## CAN-Anbindung
+
+- FDCAN1 PB12 RX/PB13 TX; PB14 CAN_STBY wird erst nach erfolgreichem Start LOW.
+- Cube-Konfiguration unverändert: Classic CAN, 29-Bit-IDs, 250 kbit/s bei 144 MHz,
+  Prescaler 2, Seg1 251, Seg2 36, Samplepunkt 87,5 %. Standard-/Remote-/FD-Frames
+  werden nicht an den NMEA-Knoten weitergegeben.
+- Ein statischer CAN-Task, Priorität 3, 2048 Stackwörter. RX über FDCAN1_IT0,
+  IRQ-Priorität 5 (FreeRTOS API zulässig), statische Queue mit 128 Frames.
+  ISR legt nur Frames ab; keine NMEA-Verarbeitung, EEPROM-Zugriffe oder Kanalbefehle in der ISR.
+- Einziger Eigentümer von n2k_node ist dieser Task. Er bearbeitet maximal 16 Frames
+  je Runde, pollt die Bibliothek und wartet anschließend 1 ms. Der höher priorisierte
+  Control-Task bleibt Eigentümer aller Kanäle.
+- Adressvergabe, Konflikterkennung, Produktdaten, Heartbeat und Standardbefehle stammen
+  aus der bestehenden Bibliothek. Zustandsberichte alle 1 s, Protokollheartbeat 60 s.
+- Einstellungen vor Address Claim aus gemeinsamem EEPROM laden. Bei nicht lesbaren,
+  beschädigten oder unbekannten Einstellungen bleibt CAN im Standby und ERR aktiv.
+  NMEA-Änderungen werden nach 10 s Ruhe über denselben EEPROM-Dienst gespeichert.
+- Bus-off: CAN-IRQ sperren, Transceiver in Standby, HAL stoppen, Peripherie komplett
+  neu initialisieren (alte TX-Einträge verwerfen), RX-Queue und Reassembly leeren,
+  nach 1 s starten und Adresse erneut beanspruchen. Lokale Kanalzustände bleiben erhalten.
+  Die tatsächliche Recovery und hohe Buslast müssen auf Hardware geprüft werden.
+- Queueüberlauf/HW-FIFO-Verlust werden gezählt und halten ERR bis zum Neustart aktiv.
+  Debugger: dimmer_can_rx_dropped, dimmer_can_hw_lost, dimmer_can_bus_offs.
+- PB15 zeigt weiter Heartbeat und zusätzlich CAN-Aktivität. TX-Aktivität bedeutet
+  Annahme durch den Hardwarepuffer, nicht bestätigte Zustellung beim Empfänger.
+
+## Kanalbefehle und tatsächlicher Zustand
+
+PGN 126208 Command auf 127500: Ein/Aus und Helligkeit. PGN 127502: Bankschalten.
+PGN 127500/127501 melden den beobachteten Kanalzustand. Auf dem Draht ist die
+Helligkeit ganzzahlig 0..100 %, intern 0,01 %. Beobachtete Werte werden gerundet.
+0 % bedeutet AUS und erhält den letzten Nichtnullwert. OFF mit einem Nichtnullwert
+setzt die gespeicherte nächste Helligkeit. Ein gesperrtes ON bleibt abgewiesen.
+
+Der synchrone Bibliothekscallback reiht einen Befehl in die Control-Queue ein und
+wartet auf die tatsächliche Ausführungsantwort. Queueannahme ist keine positive
+Ausführungsbestätigung. Nach Annahme gibt es absichtlich keinen Timeout, der eine
+spätere Ausführung fälschlich als abgewiesen melden könnte. Die Control-Schleife
+läuft alle 5 ms; RX bleibt währenddessen über die ISR gepuffert. Watchdog und
+Laufzeit-/Lastnachweis sind vor Leistungsfreigabe nachzurüsten.
+
+CAN ist derzeit der **einzige Konsument der Runtime-Antwortqueue**. BLE darf später
+nicht einfach eine zweite Antwortschleife starten; vorher sind Reply-Routing oder
+getrennte Antwortkanäle zu ergänzen. n2k_observe_output aktualisiert nur den
+Protokollzustand und löst keine erneute Hardwareausführung aus. Damit kommen auch
+Tasteränderungen, Restore und Fault-OFF auf den Bus.
+
+Leistungsausgänge weiterhin gesperrt: ON liefert NOT_READY, echte Zustände bleiben
+OFF. Keine synthetischen Strom-/Spannungswerte: PGN 65280 wird noch nicht gespeist,
+solange ADC/DMA, Kalibrierung und Schutzpfad fehlen. Die Cerbo-Anzeige bleibt leer.
+
+## Private Konfiguration/Fehler-Reset, Schema 1
+
+Dies ist eine projektspezifische Erweiterung, kein standardisierter NMEA-Reset.
+PGN 61184 (adressiertes Proprietary A), Classic CAN mit exakt 8 Bytes. Nur an die
+aktuell beanspruchte Adresse; keine Broadcast-Befehle, keine Quellen 252..255.
+Die Standard-PGN-Liste der Bibliothek enthält diese App-Erweiterung noch nicht;
+der zugehörige Cerbo-Treiber erkennt sie anhand Modell/Softwareversion.
+
+| Byte | Anfrage |
+|---|---|
+| 0..1 | little endian: Hersteller (11 Bit), Reserved=3 (Bits 11..12), Industry (Bits 13..15) |
+| 2 | Schema = 1 |
+| 3 | Operation 1 ResetFault; 2 Konfiguration; 3 Fault-Abfrage |
+| 4 | Kanal 0..3 |
+| 5 | Request-Token, in Antwort unverändert |
+| 6 | Bei Op2 Low-Light in Prozent 1..100, sonst 0 |
+| 7 | Bei Op2 Starthelligkeit: 0 LAST, 1 MAX, sonst 0 |
+
+Antwort an Anfrager: gleicher Header/Kanal/Token, Op mit Bit7 gesetzt;
+Byte6 Resultat 0 OK, 1 INVALID, 2 LOCKED, 3 NOT_READY, 4 IO_ERROR;
+Byte7 aktuelle Fault-Bits (1 Überstrom, 2 Treiber, 4 Ausgang), 255 bei ungültigem Kanal.
+Unpassender Hersteller/Version, falsche Länge/Zieladresse und Antwortframes werden
+ignoriert. Reset bleibt AUS. Konfiguration gilt nach OK im RAM; dauerhafte Speicherung
+folgt nach 10 s und ist damit nicht schon durch diese Antwort bestätigt.
+Es gibt keinen Update-/Bootloader-Befehl in diesem Protokollstand.
+
+## Cerbo
+
+Companion-Treiber integrations/cerbo/dbus_n2k_dimmer.py Version 1.5:
+Standard-Schalten/Dimmen über bestehende Pfade. Für Modell CAN LED Dimmer und
+Software 0.2.* zusätzlich pro Kanal:
+
+- /SwitchableOutput/<0..3>/Settings/ResetFault: 1 schreiben, explizite Reset-Anfrage.
+- /SwitchableOutput/<0..3>/ResetFaultResult: None pending/unbekannt, 0..4 bestätigtes
+  Firmwareergebnis, -1 bei 3-s-Timeout. Trigger kehrt nach Antwort/Timeout auf 0 zurück.
+- /SwitchableOutput/<0..3>/Faults: bestätigte Bits, None unbekannt/Timeout.
+- Alle 2 s Fehlerabfrage; kein automatischer Reset und keine automatischen Reset-Retries.
+
+Antworten müssen von dem über Address Claim bekannten Gerät, an die eigene Adresse
+und mit passendem Hersteller, Schema, Operation und Token kommen. Bei Timeout wird
+kein erfolgreicher Reset behauptet; der Kanal bleibt aus. Ein Bus-ACK ist nicht identisch
+mit dieser Anwendungsbestätigung.
+
+Diese zusätzlichen D-Bus-Pfade bedeuten **noch keinen sichtbaren Resetknopf in der
+unveränderten GX-Oberfläche**. Vor Ort mit D-Bus/Node-RED testen und den vorgesehenen
+Einstellungsdialog der tatsächlich verwendeten GX-Oberfläche gezielt ergänzen.
+Kein Treiber wurde auf einem Cerbo installiert und keine externe Nachricht gesendet.
+
+## Identität und Hardware-Inbetriebnahme
+
+app/include/can_config.h enthält Entwicklungswerte. Hersteller 2042 entspricht dem
+bisherigen lokalen Treiber-Namensraum; keine Behauptung einer zugeteilten Hersteller-ID.
+UniqueNumber=0 verwendet für Laboraufbauten einen 21-Bit-Hash der Chip-UID. Dieser
+ist stabil, aber nicht garantiert kollisionsfrei. Serial enthält die vollständige UID.
+Für mehrere Geräte sind explizit eindeutige 21-Bit-Nummern und die vorgesehene
+Herstellerkennung zu provisionieren. Duplicate NAME führt zur Bus-Sperre.
+Wunschadresse 40 ist keine feste Adresse; Address Claim darf sie ändern.
+
+Boardtest: zwei korrekt terminierte Enden, 250-kbit/s-Gegenstelle, CAN-Transceiver-
+Standby/IRQ und wirklichen Takt prüfen. Vier OFF-Kanäle, Claim, Produktdaten,
+NOT_READY für ON und Fault-Reset zuerst ohne Last prüfen. Dann Konflikt, fehlende
+Gegenstelle, Bus-off, hohe Buslast, EEPROM-Fehler, Taskstackreserve und ACK-Latenz.
+Die Last darf erst nach fertiger Messung und Schutzabschaltung freigegeben werden.
+
+## Bootloader – weiterhin offen
+
+Nachtrag 2026-12-05: Eine separate Bootloader-Grundlage und eine optionale
+App-Linkvariante ab 0x08012000 sind jetzt vorhanden; siehe ../bootloader/README.md.
+Ein funktionierender CAN-/BLE-Update-Transport und realer Flash-Schreibadapter fehlen weiterhin. Der bisherige Entwurf gilt:
+versionierter separater Bootloader, ein App-Slot, CRC-Prüfung, ungültiges Image
+startet nicht und wartet auf ein neues Update; CAN und Proteus-IV-BLE als Transporte.
+Die bestehende CAN-Laufzeit ist eine FreeRTOS-Anwendung, kein Recovery-Bootloader.
+Der Bootloader darf zur Wiederherstellung nicht von einer intakten App abhängen.
+
+Nächster Umsetzungsschritt: tatsächliche Flashgeometrie und reservierte Bereiche
+festlegen, Bootloader/App gemeinsam linken, Imageheader/CRC/Vektortabelle prüfen,
+unterbrochene Updates simulieren, dann unabhängige CAN-/UART-Updateadapter anbinden.
+Keine Live-Flashadressen vorwegnehmen und keine ROM-Bootloader-Unterstützung für
+die vorhandenen Boardpins unterstellen. Firmware-Updates bleiben bis dahin offen.
+
+## Validierung
+
+- Vier Firmware-Hosttests bestanden (MSVC /W4 /WX), darunter echte 126208-Fast-Packets
+  durch den Parser bis zum Controller, gesperrtes ON, 0 %, lokale Statussynchronisation,
+  Reset ohne Einschalten, Konfiguration, ungültige Hersteller/Version/Ziele/Kanäle,
+  sowie Reclaim ohne Verlust noch ungespeicherter Einstellungen.
+- Vier Bibliothek-/Cerbo-Tests bestanden, einschließlich neuer D-Bus-Resetprüfungen:
+  unbekanntes Gerät abweisen, ausstehende Bestätigung, falsches Token/Broadcast
+  ignorieren, bestätigtes Ergebnis und Timeout.
+- ARM GCC 14.3.1 Build erfolgreich: text 40808, data 96, bss 44096 Byte.
+- Keine Hardwareausführung, kein Flashen. Hosttests prüfen nicht HAL/IRQ-Timing,
+  Schedulerverhalten, echte Bus-off-Erholung oder die GX-Oberfläche.

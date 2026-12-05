@@ -1,0 +1,6 @@
+# Zeilenenden unveraendert lassen: App/Bootloader nutzen CRLF, Cube-Dateien LF.
+* -text
+*.bin binary
+*.hex binary
+*.zip binary
+*.xlsx binary

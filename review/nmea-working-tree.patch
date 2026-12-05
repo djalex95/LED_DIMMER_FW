@@ -1,0 +1,311 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 365b155..b0c1548 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,6 +1,6 @@
+ cmake_minimum_required(VERSION 3.21)
+ project(NMEA2000_STM32 VERSION 0.1.0 LANGUAGES C)
+-add_library(n2k STATIC src/n2k.c src/n2k_storage.c src/n2k_m24c04.c)
++add_library(n2k STATIC src/n2k.c src/n2k_persistence.c src/n2k_storage.c src/n2k_m24c04.c)
+ target_include_directories(n2k PUBLIC include)
+ target_compile_features(n2k PUBLIC c_std_11)
+ if(MSVC)
+diff --git a/README.md b/README.md
+index 51551d2..808c270 100644
+--- a/README.md
++++ b/README.md
+@@ -92,11 +92,12 @@ instances. Truncating a 96-bit STM32 UID to 21 bits does **not** guarantee uniqu
+ NAMEs. Production provisioning must avoid duplicate manufacturer/unique-number
+ pairs. No manufacturer number is hardcoded into the core.
+ 
+-The EEPROM format reserves **all 512 bytes** of the M24C04 for this library.
+-Stored: successful address, device/system/bank instances and two descriptions
+-(64 bytes each). Output on/off and brightness are intentionally volatile; the
+-board owns its power-on policy. Firmware defaults do not overwrite existing
+-settings on an ordinary firmware update; use `n2k_configure` for explicit changes.
++The **legacy standalone EEPROM backend** reserves all 512 bytes of the M24C04.
++It remains available for compatibility. Applications sharing the EEPROM with
++other settings should instead use `n2k_persistence.h`: a schema-versioned logical
++settings codec and revision snapshot, without physical storage ownership.
++See [shared storage integration](docs/SHARED_STORAGE.md). Do not run both writers
++on the same EEPROM. Output on/off and brightness remain application-owned.
+ 
+ ## Cerbo GX
+ 
+diff --git a/include/n2k.h b/include/n2k.h
+index 2595a4f..5b259a9 100644
+--- a/include/n2k.h
++++ b/include/n2k.h
+@@ -110,6 +110,10 @@ bool n2k_send(n2k_node *, const n2k_message *);
+ bool n2k_set_address(n2k_node *, uint8_t);
+ bool n2k_configure(n2k_node *, const n2k_settings *);
+ bool n2k_set_output(n2k_node *, uint8_t channel, bool on, uint8_t duty);
++/* Publish observed hardware state without invoking the output callback. */
++bool n2k_observe_output(n2k_node *, uint8_t channel, bool on, uint8_t duty);
++/* Drop stale protocol traffic and reclaim after a transport restart. */
++void n2k_restart_claim(n2k_node *);
+ bool n2k_send_measurement(n2k_node *, uint8_t channel, uint16_t milliamps,
+                          uint16_t centivolts);
+ void n2k_settings_saved(n2k_node *, uint32_t revision);
+diff --git a/integrations/cerbo/README.md b/integrations/cerbo/README.md
+index aa3af3f..5f1224e 100644
+--- a/integrations/cerbo/README.md
++++ b/integrations/cerbo/README.md
+@@ -385,3 +385,18 @@ das Carling/Maretron-Referenzframe `ff 0b 02 00 00 64 00 00`.
+   müssen dasselbe Layout benutzen; ein fremdes Gerät versteht es nicht.
+ * Getestet gegen den STM32-Knoten dieses Projekts. Andere Hersteller können
+   die Parameterindizes von 126208 anders belegen.
++
++
++## Firmware 0.2: bestaetigter Fehlerreset (Treiber 1.5)
++
++Fuer Modell `CAN LED Dimmer`, Software `0.2.*`, gibt es zusaetzlich je Kanal
++`/SwitchableOutput/<cid>/Settings/ResetFault` (1 schreiben), `ResetFaultResult`
++(None pending/unbekannt, 0..4 Firmwareergebnis, -1 Timeout) und `Faults`.
++Der Treiber fragt Fehler alle 2 s ab; Reset erfolgt ausschliesslich explizit,
++mit adressiertem PGN 61184 Schema 1 und passendem Antwort-Token. Keine automatischen
++Reset-Retries. Reset schaltet den Kanal nicht ein. Der Trigger wird nach Antwort
++oder 3-s-Timeout wieder 0. Diese D-Bus-Erweiterung erzeugt noch keinen sichtbaren
++Knopf in der unveraenderten GX-GUI; Oberflaechenintegration und Hardwaretest stehen aus.
++Das vollstaendige Wire-Format steht im Companion-Projekt
++`LED_DIMMER_FW/docs/CAN_INTEGRATION.md`. Nicht mit einem standardisierten NMEA-Reset
++oder einem funktionierenden Update-Bootloader verwechseln.
+diff --git a/integrations/cerbo/dbus_n2k_dimmer.py b/integrations/cerbo/dbus_n2k_dimmer.py
+index 0d81892..eda3cbb 100644
+--- a/integrations/cerbo/dbus_n2k_dimmer.py
++++ b/integrations/cerbo/dbus_n2k_dimmer.py
+@@ -62,7 +62,7 @@ import n2k_can as n2k                                   # noqa: E402
+ 
+ log = logging.getLogger("dbus-n2k-dimmer")
+ 
+-VERSION = "1.4"
++VERSION = "1.5"
+ 
+ # 0xC069 ist die Product ID, die Venus OS fuer virtuelle Switch-Geraete
+ # benutzt (Node-RED virtual device table). Fuer einen Fremdtreiber ohne
+@@ -166,6 +166,9 @@ class DimmerNode(object):
+         self.last_seen = time.monotonic()
+         self.service = None
+         self.discovered_at = time.monotonic()
++        self._private_pending = {}
++        self._private_seq = 0
++        self._private_poll_at = 0.0
+         self._pending = {}              # was wir gerade befohlen haben
+         self.product_name = "NMEA 2000 Dimmer"
+         self.firmware = "?"
+@@ -369,6 +372,12 @@ class DimmerNode(object):
+                    gettextcallback=lambda _p, v: "%d%%" % v,
+                    onchangecallback=self._on_write)
+ 
++        # Firmware-specific actions: not automatically rendered by the stock GX GUI.
++        s.add_path(p + "Settings/ResetFault", 0, writeable=True, valuetype=int,
++                   onchangecallback=self._on_reset_fault)
++        s.add_path(p + "ResetFaultResult", None)
++        s.add_path(p + "Faults", None)
++
+         # Messwerte. Solange nichts hereinkommt, bleiben sie leer statt
+         # eine Null anzuzeigen, die es so nicht gibt.
+         s.add_path(p + "Current", None,
+@@ -625,6 +634,71 @@ class DimmerNode(object):
+                   self.src, cid, state, duty, "ok" if ok else "Fehler")
+         return ok
+ 
++    def _private_supported(self):
++        return self.product_name == "CAN LED Dimmer" and self.firmware.startswith("0.2.")
++
++    def _send_private(self, cid, op):
++        if not self._private_supported() or not self.iface.claimed or cid not in self.channels:
++            return False
++        self._private_seq = (self._private_seq + 1) & 255
++        vendor = ((self.name64 >> 21) & 2047) | 0x1800 | (((self.name64 >> 60) & 7) << 13)
++        payload = vendor.to_bytes(2, "little") + bytes([1, op, cid, self._private_seq, 0, 0])
++        if not self.iface.send(61184, payload, priority=6, dst=self.src):
++            return False
++        self._private_pending[cid] = (op, self._private_seq, time.monotonic())
++        return True
++
++    def _on_reset_fault(self, path, value):
++        try:
++            cid = int(path.split("/")[2])
++            if int(value) != 1 or cid not in self.channels:
++                return False
++        except (ValueError, TypeError, IndexError):
++            return False
++        pending = self._private_pending.get(cid)
++        if pending and pending[0] == 1:
++            return False
++        if not self._send_private(cid, 1):
++            return False
++        self.service["/SwitchableOutput/%d/ResetFaultResult" % cid] = None
++        return True  # Pending action, not an assertion that the fault was cleared.
++
++    def on_private_reply(self, payload):
++        if len(payload) != 8 or not self._private_supported():
++            return
++        vendor = ((self.name64 >> 21) & 2047) | 0x1800 | (((self.name64 >> 60) & 7) << 13)
++        if int.from_bytes(payload[:2], "little") != vendor or payload[2] != 1:
++            return
++        cid = payload[4]
++        pending = self._private_pending.get(cid)
++        if not pending or payload[3] != (pending[0] | 128) or payload[5] != pending[1] or payload[6] > 4:
++            return
++        self._private_pending.pop(cid)
++        if self.service is None or cid not in self.channels:
++            return
++        p = "/SwitchableOutput/%d/" % cid
++        self.service[p + "Faults"] = payload[7]
++        if pending[0] == 1:
++            self.service[p + "Settings/ResetFault"] = 0
++            self.service[p + "ResetFaultResult"] = payload[6]
++
++    def private_tick(self, now):
++        if self.service is None:
++            return
++        for cid, (op, seq, started) in list(self._private_pending.items()):
++            if now - started >= 3.0:
++                self._private_pending.pop(cid)
++                p = "/SwitchableOutput/%d/" % cid
++                self.service[p + "Faults"] = None
++                if op == 1:
++                    self.service[p + "Settings/ResetFault"] = 0
++                    self.service[p + "ResetFaultResult"] = -1
++        if self._private_supported() and now - self._private_poll_at >= 2.0:
++            self._private_poll_at = now
++            for cid in self.channels:
++                if cid not in self._private_pending:
++                    self._send_private(cid, 3)
++
+     def _on_setting(self, path, value):
+         """Reine GX-Einstellung: nicht zum Knoten schicken, aber merken."""
+         key = self._skeys.get(path)
+@@ -715,6 +789,7 @@ class DimmerNode(object):
+         self._store("energy", round(self.energy_kwh, 4))
+         self.service = None
+         self.dc_service = None
++        self._private_pending.clear()
+         # Verbindungen mit schliessen, sonst sammeln sich Sockets an,
+         # solange Knoten kommen und gehen.
+         close_bus(self._svc_bus)
+@@ -769,6 +844,7 @@ class Driver(object):
+                     node.finish_discovery()
+                 elif not node.discovering:
+                     node.integrate_energy(now)
++                    node.private_tick(now)
+             except Exception:
+                 log.exception("Fehler bei Knoten %016X", node.name64)
+ 
+@@ -841,7 +917,10 @@ class Driver(object):
+             return
+         node = self.nodes[name64]
+ 
+-        if pgn == n2k.PGN_LOAD_MEASUREMENT:
++        if pgn == 61184:
++            if dst == self.iface.address:
++                node.on_private_reply(payload)
++        elif pgn == n2k.PGN_LOAD_MEASUREMENT:
+             d = n2k.decode_load_measurement(payload)
+             if d:
+                 node.on_measurement(d)
+diff --git a/integrations/cerbo/test_driver.py b/integrations/cerbo/test_driver.py
+index 7b2b55a..f75a233 100644
+--- a/integrations/cerbo/test_driver.py
++++ b/integrations/cerbo/test_driver.py
+@@ -762,6 +762,45 @@ eq(svc.gui_write("/SwitchableOutput/0/Dimming", 50), 2, "Dimmwert fuer Relais ab
+ eq(svc.gui_write("/SwitchableOutput/0/Settings/Type", 2), 2, "Relais kann kein PWM-Typ werden")
+ eq(drv.parse_relay_channel("C03C8C00FF400001:2"), (0xC03C8C00FF400001, 2), "NAME/Kanal Parser")
+ 
++section("Firmware fault reset")
++d = build_driver()
++feed(d, n2k.PGN_ISO_ADDRESS_CLAIM, 14, CLAIM, prio=6)
++feed(d, n2k.PGN_LOAD_CONTROLLER, 14, bytes([255, 0, 0, 0, 0, 50, 0, 0]))
++finish(d)
++node = d.nodes[NODE_NAME]
++svc = node.service
++path = "/SwitchableOutput/0/Settings/ResetFault"
++eq(svc.gui_write(path, 1), 2, "Unknown device does not receive private reset")
++node.product_name = "CAN LED Dimmer"
++node.firmware = "0.2.0-dev"
++d.iface.sock.sent = []
++eq(svc.gui_write(path, 1), 0, "Reset accepted as pending")
++eq(svc["/SwitchableOutput/0/ResetFaultResult"], None, "No optimistic success")
++eq(svc["/SwitchableOutput/0/State"], 0, "Reset does not turn output on")
++messages = sent_messages(d.iface.sock)
++private = [m for m in messages if m[0] == 61184]
++check(len(private) == 1, "One directed reset request")
++request = private[0][4]
++eq(request[3], 1, "Reset opcode")
++reply = bytearray(request)
++reply[3] = 0x81
++reply[6] = 0
++reply[7] = 0
++wrong = bytearray(reply)
++wrong[5] ^= 1
++feed(d, 61184, 14, wrong, dst=d.iface.address)
++eq(svc[path], 1, "Wrong token ignored")
++feed(d, 61184, 14, reply, dst=255)
++eq(svc[path], 1, "Broadcast reply ignored")
++feed(d, 61184, 14, reply, dst=d.iface.address)
++eq(svc[path], 0, "Confirmed reset action clears trigger")
++eq(svc["/SwitchableOutput/0/ResetFaultResult"], 0, "Only reply confirms success")
++eq(svc["/SwitchableOutput/0/Faults"], 0, "Confirmed fault bits")
++eq(svc.gui_write(path, 1), 0, "Second explicit reset")
++node.private_tick(node._private_pending[0][2] + 4.0)
++eq(svc["/SwitchableOutput/0/ResetFaultResult"], -1, "Missing ACK gives timeout")
++eq(svc[path], 0, "Timeout clears trigger")
++
+ print("\n" + "-" * 40)
+ print("%d Pruefungen, %d Fehler" % (checks, fails))
+ sys.exit(1 if fails else 0)
+diff --git a/src/n2k.c b/src/n2k.c
+index 9033ac8..da15f94 100644
+--- a/src/n2k.c
++++ b/src/n2k.c
+@@ -125,6 +125,18 @@ bool n2k_set_output(n2k_node *n, uint8_t ch, bool on, uint8_t duty) {
+     n->on[ch]=on; n->duty[ch]=duty; n->reports_pending|=1u<<ch;
+     n->switch_pending=true; return true;
+ }
++bool n2k_observe_output(n2k_node *n, uint8_t ch, bool on, uint8_t duty) {
++    if(!n || ch>=n->identity.channels || duty>100) return false;
++    if(n->on[ch]!=on || n->duty[ch]!=duty) {
++        n->on[ch]=on; n->duty[ch]=duty;
++        n->reports_pending|=1u<<ch; n->switch_pending=true;
++    }
++    return true;
++}
++void n2k_restart_claim(n2k_node *n) {
++    /* Transport restart: forget learned occupants, they are re-learned from claims. */
++    if(n) { memset(n->occupied,0,sizeof n->occupied); start_claim(n,n->settings.address); }
++}
+ bool n2k_send_measurement(n2k_node *n, uint8_t ch, uint16_t ma, uint16_t cv) {
+     if(ch>=n->identity.channels) return false;
+     n2k_message m=message(N2K_PGN_MEASUREMENT,N2K_GLOBAL,8);
+@@ -265,7 +277,8 @@ static void dispatch(n2k_node *n, const n2k_message *m) {
+         }
+         if(m->src!=n->address || n->address>N2K_MAX_ADDRESS) return;
+         ++n->stats.conflicts;
+-        if(other>n->name) { start_claim(n,n->address); return; }
++        /* We win: only re-announce our claim. Stay READY and keep queued frames. */
++        if(other>n->name) { n->claim_sent=false; return; }
+         for(unsigned step=1;step<=252;step++) {
+             uint8_t candidate=(uint8_t)((n->address+step)%252);
+             if(!(n->occupied[candidate/8]&(1u<<(candidate%8)))) { start_claim(n,candidate); return; }
+diff --git a/tests/test_n2k.c b/tests/test_n2k.c
+index 7b31433..fa846e1 100644
+--- a/tests/test_n2k.c
++++ b/tests/test_n2k.c
+@@ -76,6 +76,15 @@ static void test_claim(void) {
+     little(name,n.name,8); single(&n,N2K_PGN_CLAIM,44,255,name,8,2500);
+     CHECK(n.state==N2K_DUPLICATE_NAME && n.address==254);
+     init(&n,&w,20); n2k_poll(&n,UINT32_MAX-100); n2k_poll(&n,149); CHECK(n.state==N2K_READY);
++    /* Winning a contention only re-announces: stay READY, keep queued frames. */
++    init(&n,&w,20); ready(&n); w.blocked=true; uint8_t hb[3]; little(hb,N2K_PGN_HEARTBEAT,3);
++    single(&n,N2K_PGN_REQUEST,90,14,hb,3,300); uint16_t queued=n.tx_count; CHECK(queued>0);
++    little(name,n.name+1,8); single(&n,N2K_PGN_CLAIM,14,255,name,8,301);
++    CHECK(n.state==N2K_READY && n.address==14 && n.tx_count==queued && !n.claim_sent && !n.cancel_pending);
++    w.blocked=false; w.count=0; n2k_poll(&n,302);
++    CHECK(w.count==1u+queued && n2k_can_id(N2K_PGN_CLAIM,6,14,255)==w.frames[0].id && n.tx_count==0);
++    /* A transport restart forgets learned occupants. */
++    CHECK(n.occupied[14/8]&(1u<<(14%8))); n2k_restart_claim(&n); CHECK(!n.occupied[14/8]);
+     init(&n,&w,20); memset(n.occupied,255,sizeof n.occupied); little(name,n.name-1,8);
+     single(&n,N2K_PGN_CLAIM,14,255,name,8,0); CHECK(n.state==N2K_CANNOT_CLAIM);
+     n2k_poll(&n,0); CHECK((w.frames[0].id&255)==254);

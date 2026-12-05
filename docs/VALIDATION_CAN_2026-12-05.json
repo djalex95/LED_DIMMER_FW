@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-05",
+  "scope": "CAN integration; bootloader still not implemented",
+  "host_tests": "4/4 passed, MSVC /W4 /WX",
+  "library_cerbo_tests": "4/4 passed",
+  "target_build": "ARM GCC 14.3.1 linked successfully",
+  "elf_sections": {
+    "text": 40808,
+    "data": 96,
+    "bss": 44096
+  },
+  "hardware_test": false,
+  "flashed": false,
+  "power_outputs_enabled": false,
+  "sources": {
+    "LED_DIMMER_FW\\app\\src\\can_bridge.c": "10048889747bc67e3748140ef141aec2ed6e4f1d5dbfe78729e7e944988f2636",
+    "LED_DIMMER_FW\\app\\src\\can_runtime.c": "fe5bfe2231a14f219cf56a662247bb19e1a584079fd617f6dc33ce0c49496372",
+    "LED_DIMMER_FW\\app\\src\\current_average.c": "c9931485822ad4a700924e870f8bb5623a629db349980fe4caa798a3aaee206a",
+    "LED_DIMMER_FW\\app\\src\\dimmer.c": "68a5d69d47fc2b1176746f46ee71a7cf34835d43399697633eb4a86a3f63127e",
+    "LED_DIMMER_FW\\app\\src\\dimmer_runtime.c": "b0dcba63a5ee633560dbc6fd6618e5e1d47af26113f980aa42b3a861ea13cec9",
+    "LED_DIMMER_FW\\app\\src\\dimmer_storage.c": "6b93ed53a0213eecdb4c7dcd037af53df55ac8aaad6ce848eb4f9df590a39141",
+    "LED_DIMMER_FW\\app\\src\\settings_store.c": "20e04cb8df63ca14467e1d4e2b9f09b1d60f05cc1866d813995116ba881d3eba",
+    "LED_DIMMER_FW\\app\\src\\storage_service.c": "f9449e953c15ca3549cf57335d761cb68b1162872d1d81710dc6155e60c9a5e1",
+    "LED_DIMMER_FW\\app\\include\\can_bridge.h": "556b1d11f7761be505b1c6ebfe52239d8d01a8d26d06a26aa8fad939409c283c",
+    "LED_DIMMER_FW\\app\\include\\can_config.h": "95cf39e659ba9ba97d2913d4c1923d72e57eacfd54aa9a9d087b76d43e9f3624",
+    "LED_DIMMER_FW\\app\\include\\can_runtime.h": "bf0a9cd95e573b56b4e7856825c49645f4ffff9af3645dadfeba26d217b01d02",
+    "LED_DIMMER_FW\\app\\include\\current_average.h": "1b24b9a4809e38c17ea083856b5e28452cafed21dc7b4d020deba5511f4ffdcc",
+    "LED_DIMMER_FW\\app\\include\\dimmer.h": "219580381f55a06b4d6170faf79a117d42964d7d6abaf8b12cb7c4586c180a83",
+    "LED_DIMMER_FW\\app\\include\\dimmer_config.h": "79a3cf784c85fcfcff285e11434d468dc2b28c1e0c863162342841de63d202fb",
+    "LED_DIMMER_FW\\app\\include\\dimmer_runtime.h": "3145df22c78440329fb4ed017f498140133d9bd37445004115dc8b328d2cd337",
+    "LED_DIMMER_FW\\app\\include\\dimmer_storage.h": "a6cc47d11089602aacc294430c17e228ac95593a13c579a8439f4bb8fc503498",
+    "LED_DIMMER_FW\\app\\include\\settings_store.h": "94af692ca4b1bf06c1379f0ed06746bf5cd2c6170c593fe4c06cf655eec6c727",
+    "LED_DIMMER_FW\\app\\include\\storage_service.h": "c64d2fc2bea0325f5785d1c4771300a44998375cb99fe23fc42c544b1578f122",
+    "LED_DIMMER_FW\\firmware.cmake": "12ab7780b76c26ce8798151c37c9f6c90791c4e5e6af760bc587907c2c7386f0",
+    "LED_DIMMER_FW\\tests\\test_can_bridge.c": "3e83c3db37efe0354550edca393ffc1da85ea8eb588e4869dccd0b7252005f70",
+    "NMEA2000-STM32\\src\\n2k.c": "6dc90420b179d913f4cef4e78d9a4c3c6b7bef57e007de3307471b8180627ca0",
+    "NMEA2000-STM32\\include\\n2k.h": "6aa146a8d087eb15c4f8cb8a8b328a2eabf3072a5bf022a4f7117c5812477d1f",
+    "NMEA2000-STM32\\integrations\\cerbo\\dbus_n2k_dimmer.py": "18339cccab7a72c5cdbfb4f332a70b2cb89404c295ae1c1b3af08bbc095eb912",
+    "NMEA2000-STM32\\integrations\\cerbo\\test_driver.py": "59ac4cba30cc4f323b35ac048c3c67979314614600b815ef2b1283f876079c07"
+  }
+}

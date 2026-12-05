@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-05",
+  "host_tests": "3/3 passed; MSVC 19.51 /W4 /WX",
+  "library_regression_tests": "4/4 passed",
+  "power_cut_scenarios": 516,
+  "target_build": "ARM GCC 14.3.1 CMake/Ninja compiled and linked",
+  "elf_sections": {
+    "text": 27544,
+    "data": 96,
+    "bss": 27128
+  },
+  "hardware_test": false,
+  "power_outputs_enabled": false,
+  "sources": {
+    "app\\src\\current_average.c": "c9931485822ad4a700924e870f8bb5623a629db349980fe4caa798a3aaee206a",
+    "app\\src\\dimmer.c": "68a5d69d47fc2b1176746f46ee71a7cf34835d43399697633eb4a86a3f63127e",
+    "app\\src\\dimmer_runtime.c": "1997136073d5203cabff3107cf73c9c8a43cf6ca9085ec534540a02dd7df8470",
+    "app\\src\\dimmer_storage.c": "6b93ed53a0213eecdb4c7dcd037af53df55ac8aaad6ce848eb4f9df590a39141",
+    "app\\src\\settings_store.c": "20e04cb8df63ca14467e1d4e2b9f09b1d60f05cc1866d813995116ba881d3eba",
+    "app\\src\\storage_service.c": "f9449e953c15ca3549cf57335d761cb68b1162872d1d81710dc6155e60c9a5e1",
+    "app\\include\\current_average.h": "1b24b9a4809e38c17ea083856b5e28452cafed21dc7b4d020deba5511f4ffdcc",
+    "app\\include\\dimmer.h": "219580381f55a06b4d6170faf79a117d42964d7d6abaf8b12cb7c4586c180a83",
+    "app\\include\\dimmer_config.h": "79a3cf784c85fcfcff285e11434d468dc2b28c1e0c863162342841de63d202fb",
+    "app\\include\\dimmer_runtime.h": "3145df22c78440329fb4ed017f498140133d9bd37445004115dc8b328d2cd337",
+    "app\\include\\dimmer_storage.h": "a6cc47d11089602aacc294430c17e228ac95593a13c579a8439f4bb8fc503498",
+    "app\\include\\settings_store.h": "94af692ca4b1bf06c1379f0ed06746bf5cd2c6170c593fe4c06cf655eec6c727",
+    "app\\include\\storage_service.h": "c64d2fc2bea0325f5785d1c4771300a44998375cb99fe23fc42c544b1578f122",
+    "firmware.cmake": "1b18c2a84fe76c32b777516e0cd9ede36f140950c2a8cb5241ae5ba9204020e5",
+    "generated\\main.c": "0cf49bddb9e189ac812c438a571a9fc4710c02de9d5ef3befab22f9baf0bf63e",
+    "generated\\CMakeLists.txt": "2e84bc5ce953bc3e85b3c41af6717b0af93f0d27ee8141724ec87f13cf25e58f"
+  },
+  "library_additions": {
+    "include\\n2k_persistence.h": "a3ddfe4e666c9e604b10eb8b7551d595ae0979a1fd9219c838dc870e65442752",
+    "src\\n2k_persistence.c": "9b803138c61be13318f62064222cf2a1d543697a68698fd19e4e7ed16a91bf1b"
+  }
+}
