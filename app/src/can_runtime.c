@@ -4,6 +4,7 @@
 #include "storage_service.h"
 #include "n2k_stm32_hal2.h"
 #include "mx_fdcan1.h"
+#include "boot_shared.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -22,6 +23,30 @@ static volatile uint32_t last_activity;
 static volatile bool activity_seen;
 volatile uint32_t dimmer_can_rx_dropped, dimmer_can_hw_lost, dimmer_can_bus_offs, dimmer_can_reply_mismatch;
 static uint32_t request_id;
+/* Identity of bootloader and running image for INFO (schema 2). Only an image linked
+   for the boot slot and started by a bootloader with info block can enter update mode. */
+static can_boot_info boot_info(void) {
+    can_boot_info b={0};
+    const volatile uint32_t *info=(const volatile uint32_t *)BOOT_INFO_ADDR;
+    b.boot_present=SCB->VTOR==0x08012000u && info[0]==BOOT_INFO_MAGIC && info[2]==~info[1];
+    if(b.boot_present) {
+        b.boot_version=info[1];
+        const volatile uint8_t *h=(const volatile uint8_t *)0x08010000u; /* manifest header, boot_image.h */
+        if(h[0]=='L' && h[1]=='D' && h[2]=='I' && h[3]=='M') {
+            b.app_version=*(const volatile uint32_t *)(h+16);b.app_length=*(const volatile uint32_t *)(h+24);
+        }
+    }
+    return b;
+}
+/* Hand over to the bootloader through TAMP backup registers and reset. Outputs follow
+   the reset state; the bootloader drives all gates LOW first. EEPROM records are
+   written alternately with CRC, so an interrupted save cannot corrupt the valid one. */
+static __attribute__((noreturn)) void enter_bootloader(void) {
+    taskDISABLE_INTERRUPTS();GPIOB->BSRR=1u<<14; /* CAN standby */
+    RCC->APB3ENR|=RCC_APB3ENR_RTCAPBEN;(void)RCC->APB3ENR;PWR->RTCCR|=PWR_RTCCR_DRTCP;
+    TAMP->BKP0R=BOOT_REQUEST_UPDATE;TAMP->BKP1R=~BOOT_REQUEST_UPDATE;__DSB();
+    NVIC_SystemReset();
+}
 static uint32_t now_ms(void) { return (uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS); }
 static bool send_frame(void *ctx,const n2k_frame *f) {
     (void)ctx;bool ok=n2k_hal2_send(can,f);
@@ -85,7 +110,8 @@ static void run(void *arg) {
     identity.heartbeat_ms=60000;identity.report_ms=1000;
     strcpy(identity.model,"CAN LED Dimmer");strcpy(identity.software,"0.2.0-dev");
     strcpy(identity.model_version,"STM32C552RET6");
-    bridge=(can_bridge){&node,NULL,execute,state};
+    identity.proprietary=true; /* 61184 schema 1/2 and 126720 replies */
+    bridge=(can_bridge){.node=&node,.execute=execute,.state=state,.boot=boot_info()};
     n2k_callbacks cb={&bridge,send_frame,can_bridge_output,can_bridge_message,cancel};
     if(!n2k_init(&node,&identity,&settings,&cb,now_ms()) || !enable_can())vTaskSuspend(NULL);
     uint32_t seen_revision=0,changed=now_ms(),attempt=0;
@@ -93,6 +119,7 @@ static void run(void *arg) {
     store_result persisted=STORE_OK;
     /* Frame loss is reported as ERR for 10 s after the last observed loss, not forever. */
     uint32_t seen_drops=0,last_drop=0;bool drop_seen=false;
+    uint32_t enter_at=0;
     for(;;) {
         uint32_t now=now_ms();hal_fdcan_protocol_status_t status;
         if(HAL_FDCAN_GetProtocolStatus(can,&status)!=HAL_OK){failed=true;vTaskDelay(pdMS_TO_TICKS(10));continue;}
@@ -125,6 +152,13 @@ static void run(void *arg) {
         if(node.revision!=seen_revision){seen_revision=node.revision;changed=now;}
         if(node.settings_dirty && (uint32_t)(now-changed)>=10000u && (uint32_t)(now-attempt)>=1000u) {
             attempt=now;(void)storage_n2k_submit(&node);
+        }
+        if(bridge.enter_update) {
+            /* Let the ENTER reply leave the controller (max. 200 ms), then reset. */
+            if(!enter_at)enter_at=now|1u;
+            if((node.tx_count==0 &&
+                HAL_FDCAN_GetTxBufferMessageStatus(can,HAL_FDCAN_TX_BUFFER_ALL)==HAL_FDCAN_TX_BUFFER_NOT_PENDING) ||
+               (uint32_t)(now-enter_at)>=200u)enter_bootloader();
         }
         uint32_t drops=dimmer_can_rx_dropped+dimmer_can_hw_lost;
         if(drops!=seen_drops){seen_drops=drops;last_drop=now;drop_seen=true;}

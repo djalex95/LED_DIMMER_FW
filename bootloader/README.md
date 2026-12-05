@@ -1,8 +1,9 @@
-# Bootloader 1.0.0 – erster Review-Stand
+# Bootloader 1.1.0 – CAN-Update
 
-Stand 2026-12-05. Dies ist ein getrennt baubares Boot-/Validierungs-Binary und ein
-getesteter, transportunabhängiger Single-Slot-Updatekern. **Noch kein vollständiger
-CAN-/BLE-Updatebootloader und keine Freigabe zum produktiven Flashen.**
+Stand 2026-12-05. Getrennt baubarer Bootloader mit realem Flashadapter (ST HAL2 FLASH)
+und Firmware-Update über NMEA 2000 (Protokoll: ../docs/CAN_UPDATE_PROTOCOL.md).
+Host- und ARM-Build-geprüft, **noch nicht auf Hardware ausgeführt** (M0/M4).
+BLE-Update folgt mit Roadmap Punkt 3 auf demselben Updatekern.
 
 ## Speicheraufteilung
 
@@ -57,8 +58,10 @@ Andere IRQ-Vektoren werden nicht semantisch auf jede Handleradresse geprüft.
 
 ## Ablauf des Updatekerns
 
-boot_image.c verwendet read/erase/program-Callbacks. Der reale STM32-Flashadapter
-ist noch nicht angeschlossen. Tests verwenden ein Flashmodell.
+boot_image.c verwendet read/erase/program-Callbacks. Im Gerät liefert sie
+`boot_flash.c` (HAL2 `HAL_FLASH_EraseByAddr`/`HAL_FLASH_ProgramByAddr`, Quad-Word,
+Fenster hart auf 0x08010000..0x0807FFFF, Operationen an der Bankgrenze 0x08040000
+geteilt). Die Hosttests verwenden ein Flashmodell.
 
 1. Header vollständig prüfen, bevor Speicher verändert wird.
 2. Manifestseite löschen, gelöschten Commit prüfen, erst danach App-Seiten löschen.
@@ -76,39 +79,44 @@ bei Neustart entscheidet ausschließlich die vollständige Imageprüfung.
 
 ## Bootpfad auf STM32
 
-Separates CMake-Projekt, ST-CMSIS-Startup/Systemdateien, keine FreeRTOS- oder App-
-Initialisierung. Eigener schlanker C-Einstieg nach CMSIS-Kopie von .data/.bss.
-BTS-Eingänge/DEN aus, CAN Standby, EEPROM WP gesetzt und BLE Reset. BTN4 LOW erzwingt
-Recovery. Die reale Flashgrößenkennung muss 512 sein und Bank-Swap deaktiviert.
-Vor Sprung: SysTick/NVIC aus und pending löschen, VTOR/MSP/PSP/Limits setzen,
-Threadmodus herstellen und per nackter Assemblerfunktion zum Resetvektor springen.
-Die App setzt VTOR in SystemInit erneut anhand ihrer gelinkten Vektortabelle.
+Separates CMake-Projekt. Ohne Updateanforderung läuft der schnelle Pfad wie bisher
+ohne HAL/Takt-Initialisierung: Ausgänge sicher, BTN4 prüfen, Image prüfen, springen.
+BTS-Eingänge/DEN aus, CAN Standby, EEPROM WP gesetzt und BLE Reset. Die reale
+Flashgrößenkennung muss 512 sein und Bank-Swap deaktiviert. Vor dem Sprung:
+SysTick/NVIC aus und pending löschen, VTOR/MSP/PSP/Limits setzen, Threadmodus.
 
-Version: `dimmer_bootloader_version` = 0x00010000 bleibt im ELF erhalten.
-Debuggerzustand dimmer_boot_state: 1 Prüfung, 2 Recovery-Halt, 3 Sprung, 4 CPU-Fault.
-Kein RAM-Magic-Flag, kein versteckter Flash-Update-Einstieg aus der Anwendung.
+In den Updatemodus geht es bei: ungültigem/fehlendem Image, BTN4 LOW beim Einschalten,
+Anforderung der App (`LDUP` in TAMP-BKP0R/BKP1R, einmalig, wird sofort gelöscht) oder
+nach einem Flash-ECC-Doppelfehler (NMI → `LECC` → Reset). Dann: HAL_Init, gleicher
+Takt wie die App (Cube `mx_rcc_init`, 144 MHz), Cube `mx_fdcan1_init` (250 kbit/s),
+NMEA-Knoten ohne Kanäle mit derselben NAME wie die App, Modell
+"CAN LED Dimmer Bootloader". Bus-off → FDCAN neu, 1 s Pause, erneuter Claim.
+Die App wird nie direkt aus dem laufenden Updatemodus angesprungen, sondern immer
+über NVIC_SystemReset und den schnellen Pfad gestartet.
 
-**Recovery ist in diesem Review-Stand noch ein sicherer Halt:** ERR aktiv, keine
-CAN-/BLE-Erreichbarkeit, kein Flashschreiben. NMI/ECC/HardFault halten ebenfalls
-mit ausgeschalteten Ausgängen. Für echte Updatefähigkeit müssen lesbare
-Fehlerantworten und kontrollierte Recovery nach Flash-ECC-Fehlern ergänzt werden.
-Der Updatekern wird mangels Aufrufer teilweise aus dem Boot-ELF entfernt; seine
-Schreibpfade sind hier Host-getestet, nicht im Gerät ausgeführt.
+LEDs im Updatemodus: ERR an, solange kein gültiges Image existiert; Heartbeat-LED
+Doppelblitz = Bootloader wartet, schnelles Blinken = Übertragung läuft.
+
+Version: `dimmer_bootloader_version` = 0x00010100 (1.1.0) und fester Infoblock bei
+0x0800FFE0 (`LDBT`, Version, ~Version), den App und Werkzeug lesen.
+Debuggerzustand `dimmer_boot_state`: 1 Prüfung, 2 Updatemodus, 3 Sprung, 4 CPU-Fault,
+5 Init-Fehler, 6 ECC-Reset. Größe: ca. 16,8 KiB Code von 64 KiB.
+
+Die HAL-Konfiguration des Bootloaders ist `hal_conf/stm32c5xx_hal_conf.h`: sie bindet die
+Cube-generierte Datei ein und schaltet nur Flash-Löschen/-Programmieren zusätzlich frei.
+Eine Cube-Neugenerierung bleibt damit gültig; die App selbst kann den Flash nicht löschen.
 
 ## Noch offen
 
-- ST OpenBootloader/STM32-HAL2 als realer Flashadapter, mit passender Lizenz/Version
-  und begrenzten Adressen einbinden. Bisher nur ST-CMSIS-Startup genutzt;
-  [ST-OpenBootloader](https://github.com/STMicroelectronics/STM32CubeC5/tree/main/examples/middleware/open_bootloader)
-  ist noch nicht integriert. Keine selbst erfundenen Flash-Registersequenzen.
-- Flash-ECC, Cache, Erase-/Programmierzeiten, Schreibschutz und Option Bytes prüfen;
-  sichere Flashzugriffe auch bei abgebrochenem Programmieren ermöglichen.
-- CAN-Recovery unabhängig von App/EEPROM, NMEA-Address-Claim und bestätigte Blöcke.
-- Proteus-IV-Command-Mode und BLE-Transport unabhängig von App; kein roher UART-
-  Bytekanal als fertige Proteus-Anbindung ausgeben.
-- Sessionbindung, Timeouts, doppelte Begin/Finish-Pakete und konkurrierende Sender
-  im Transport definieren; Bootversion über beide Transportwege abfragbar machen.
-- Updateanforderung aus App, Senderwerkzeuge und Reset/Jump-Hardwaretest.
+- Hardwaretest (M0/M4): Sprung, BTN4, ENTER aus der App, vollständiges Update,
+  Stromausfall bei Erase/Write/Finish, Kabel ab, falsches Image, ECC-NMI.
+- Erase-/Programmierzeiten am C552 messen; Fremdverkehr während des Löschens
+  (FDCAN-RX-FIFO) beobachten.
+- Schreibschutz der Bootseiten per Option Bytes (WRP, Review I2) erst nach erfolgreichem
+  Hardwaretest und ausdrücklicher Freigabe.
+- Proteus-IV/BLE-Transport (Roadmap Punkt 3) auf `boot_proto`/`boot_image` aufsetzen.
+- ST OpenBootloader wird nicht verwendet: der Flashzugriff kommt direkt aus der ST-HAL2,
+  das Transportprotokoll ist ohnehin projektspezifisch (NMEA 2000).
 
 ## Reproduzieren
 
@@ -125,6 +133,7 @@ python bootloader/tools/package_image.py build-app-slot/LED_Dimmer.bin --version
 
 .factory.bin enthält Manifest, Commit, 0xFF bis App-Basis und App. Sein theoretischer
 Ladebeginn ist 0x08010000; .ldimg ist ein Dateiformat und **kein direkt flashbares
-Abbild**. Aktuell nur Review-Artefakte, keine Flashbefehle oder automatische Installation.
+Abbild**. `build-bootloader/DimmerBoot.hex` und `.factory.bin` sind die Dateien für die
+Erstinbetriebnahme per ST-Link (siehe ../docs/FLASHING.md), `.ldimg` für das CAN-Update.
 Alle Builds/Tests zusammen: `review/verify.ps1`. Pfade zu Python/Compiler/Ninja
 können als Parameter übergeben werden. Installierte ST-Packs sind erforderlich.

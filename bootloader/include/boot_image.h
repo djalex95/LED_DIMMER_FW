@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#define BOOT_VERSION 0x00010000u
+#define BOOT_VERSION 0x00010100u /* 1.1.0: CAN update (schema 2) */
 #define BOOT_FLASH_BASE 0x08000000u
 #define BOOT_META_BASE 0x08010000u
 #define BOOT_APP_BASE 0x08012000u

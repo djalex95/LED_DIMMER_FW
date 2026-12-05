@@ -21,13 +21,34 @@ void can_bridge_publish(can_bridge *b) {
     for(uint8_t i=0;i<DIMMER_CHANNELS;i++)
         (void)n2k_observe_output(b->node,i,state[i].on,(uint8_t)(((state[i].on ? state[i].level : state[i].brightness)+50u)/100u));
 }
+static void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8*i));}
+static void update_message(can_bridge *b,const n2k_message *m) {
+    n2k_message reply=*m;reply.dst=m->src;reply.priority=6;reply.pgn=BOOT_PGN_CONTROL;reply.len=8;
+    uint8_t op=m->data[3];reply.data[3]=(uint8_t)(op|BOOT_REPLY);
+    if(op==BOOT_OP_INFO && m->pgn==BOOT_PGN_CONTROL && m->len==8) {
+        reply.pgn=BOOT_PGN_DATA;reply.len=26;memset(reply.data+5,0,21);
+        reply.data[5]=(uint8_t)BOOT_RES_OK;reply.data[6]=(uint8_t)BOOT_MODE_APP;reply.data[7]=(uint8_t)(b->boot.boot_present ? 1u : 0u);
+        put32(reply.data+8,b->boot.boot_present ? b->boot.boot_version : 0u);
+        put32(reply.data+12,b->boot.app_version);put32(reply.data+16,b->boot.app_length);
+        put32(reply.data+20,0xFFFFFFFFu);reply.data[24]=128;reply.data[25]=0;
+    } else {
+        boot_res r=BOOT_RES_NOT_SUPPORTED;
+        if(op==BOOT_OP_ENTER && m->pgn==BOOT_PGN_CONTROL && m->len==8) {
+            if(memcmp(m->data+5,"UPD",3))r=BOOT_RES_INVALID;
+            else if(b->boot.boot_present){r=BOOT_RES_OK;b->enter_update=true;}
+        }
+        reply.data[5]=(uint8_t)r;reply.data[6]=(uint8_t)BOOT_MODE_APP;reply.data[7]=0xFF;
+    }
+    (void)n2k_send(b->node,&reply);
+}
 void can_bridge_message(void *ctx,const n2k_message *m) {
     can_bridge *b=ctx;n2k_node *n=b->node;
-    if(n->state!=N2K_READY || m->pgn!=61184u || m->dst!=n->address ||
-       m->src>N2K_MAX_ADDRESS || m->len!=8)return;
+    if(n->state!=N2K_READY || (m->pgn!=BOOT_PGN_CONTROL && m->pgn!=BOOT_PGN_DATA) ||
+       m->dst!=n->address || m->src>N2K_MAX_ADDRESS || m->len<8)return;
     uint16_t vendor=(uint16_t)(n->identity.manufacturer|0x1800u|((uint16_t)n->identity.industry<<13));
-    if(m->data[0]!=(uint8_t)vendor || m->data[1]!=(uint8_t)(vendor>>8) ||
-       m->data[2]!=1 || (m->data[3]&0x80u))return;
+    if(m->data[0]!=(uint8_t)vendor || m->data[1]!=(uint8_t)(vendor>>8) || (m->data[3]&0x80u))return;
+    if(m->data[2]==BOOT_SCHEMA){update_message(b,m);return;}
+    if(m->data[2]!=1 || m->pgn!=BOOT_PGN_CONTROL || m->len!=8)return;
     uint8_t op=m->data[3],ch=m->data[4];
     dimmer_command c={0};c.channel=ch;dimmer_result r=DIMMER_INVALID;
     if(ch<DIMMER_CHANNELS) {

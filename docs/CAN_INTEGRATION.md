@@ -77,7 +77,8 @@ Byte7 aktuelle Fault-Bits (1 Überstrom, 2 Treiber, 4 Ausgang), 255 bei ungülti
 Unpassender Hersteller/Version, falsche Länge/Zieladresse und Antwortframes werden
 ignoriert. Reset bleibt AUS. Konfiguration gilt nach OK im RAM; dauerhafte Speicherung
 folgt nach 10 s und ist damit nicht schon durch diese Antwort bestätigt.
-Es gibt keinen Update-/Bootloader-Befehl in diesem Protokollstand.
+Firmware-Update: eigenes Schema 2 auf 61184/126720, siehe CAN_UPDATE_PROTOCOL.md
+(die App beantwortet INFO und ENTER, die Übertragung macht nur der Bootloader).
 
 ## Cerbo
 
@@ -117,21 +118,11 @@ NOT_READY für ON und Fault-Reset zuerst ohne Last prüfen. Dann Konflikt, fehle
 Gegenstelle, Bus-off, hohe Buslast, EEPROM-Fehler, Taskstackreserve und ACK-Latenz.
 Die Last darf erst nach fertiger Messung und Schutzabschaltung freigegeben werden.
 
-## Bootloader – weiterhin offen
+## Bootloader und CAN-Update
 
-Nachtrag 2026-12-05: Eine separate Bootloader-Grundlage und eine optionale
-App-Linkvariante ab 0x08012000 sind jetzt vorhanden; siehe ../bootloader/README.md.
-Ein funktionierender CAN-/BLE-Update-Transport und realer Flash-Schreibadapter fehlen weiterhin. Der bisherige Entwurf gilt:
-versionierter separater Bootloader, ein App-Slot, CRC-Prüfung, ungültiges Image
-startet nicht und wartet auf ein neues Update; CAN und Proteus-IV-BLE als Transporte.
-Die bestehende CAN-Laufzeit ist eine FreeRTOS-Anwendung, kein Recovery-Bootloader.
-Der Bootloader darf zur Wiederherstellung nicht von einer intakten App abhängen.
-
-Nächster Umsetzungsschritt: tatsächliche Flashgeometrie und reservierte Bereiche
-festlegen, Bootloader/App gemeinsam linken, Imageheader/CRC/Vektortabelle prüfen,
-unterbrochene Updates simulieren, dann unabhängige CAN-/UART-Updateadapter anbinden.
-Keine Live-Flashadressen vorwegnehmen und keine ROM-Bootloader-Unterstützung für
-die vorhandenen Boardpins unterstellen. Firmware-Updates bleiben bis dahin offen.
+Stand 2026-12-05: Bootloader 1.1.0 mit HAL2-Flashadapter und CAN-Update, siehe
+../bootloader/README.md, CAN_UPDATE_PROTOCOL.md und FLASHING.md. Die App meldet
+61184/126720 in ihrer PGN-Liste (`identity.proprietary`). Noch nicht auf Hardware getestet.
 
 ## Validierung
 

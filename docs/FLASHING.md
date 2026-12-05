@@ -1,0 +1,82 @@
+# Inbetriebnahme Bootloader + CAN-Update (M0/M4)
+
+Stand 2026-12-05. Board **ohne Last**, 12 V aus Labornetzteil mit Strombegrenzung,
+ST-Link an SWD, PEAK PCAN-USB am Bus, Bus an beiden Enden terminiert.
+Option Bytes werden hier nur **gelesen**, nie geschrieben.
+
+## 0. Bauen
+
+```powershell
+cd C:\Users\a_hae\Documents\HW_Projects\CAN_Led_Dimmer\LED_DIMMER_FW
+Set-ExecutionPolicy -Scope Process Bypass
+.\review\verify.ps1
+```
+
+Ergebnis: `build-bootloader\DimmerBoot.hex`, `build-app-slot\LED_Dimmer.factory.bin`
+(Manifest + App ab 0x08010000) und `build-app-slot\LED_Dimmer.ldimg` (CAN-Update, Version 0.2.0).
+
+## 1. Werkzeuge einmalig
+
+```powershell
+$cli = (Get-ChildItem 'C:\Program Files\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe',
+  'C:\ST\STM32CubeIDE_2.2.0\STM32CubeIDE\plugins\*cubeprogrammer*\tools\bin\STM32_Programmer_CLI.exe' -ErrorAction SilentlyContinue |
+  Select-Object -First 1).FullName
+& $cli --version
+$py = 'C:/Program Files/KiCad/10.0/bin/python.exe'   # oder ein anderes Python 3
+& $py -m pip install python-can
+```
+
+PCAN-USB braucht den PEAK-Treiber mit PCAN-Basic (PEAK „Device Driver Setup“).
+
+## 2. Verbinden und nur lesen
+
+```powershell
+& $cli -c port=SWD mode=UR -ob displ
+```
+
+Erwartet: RDP Level 0, SWAP_BANK = 0, kein WRP auf Bank 1. Ausgabe bitte an Claude geben.
+
+## 3. Bootloader + App flashen
+
+```powershell
+& $cli -c port=SWD mode=UR -e all
+& $cli -c port=SWD mode=UR -w build-bootloader\DimmerBoot.hex -v
+& $cli -c port=SWD mode=UR -w build-app-slot\LED_Dimmer.factory.bin 0x08010000 -v -rst
+```
+
+`-e all` löscht nur den Flash (die Option Bytes bleiben unverändert). Das alte
+Standalone-Image ab 0x08000000 ist danach weg und muss nicht mehr verwendet werden.
+
+Erwartet: App läuft wie bisher (Heartbeat-LED 1×/s, ERR aus), CAN-Claim auf Adresse 40.
+
+## 4. Prüfungen
+
+| # | Aktion | Erwartet |
+|---|---|---|
+| a | `& $py bootloader\tools\can_update.py info` | mode APP, Bootloader 1.1.0, application 0.2.0 |
+| b | BTN4 gedrückt halten, 12 V einschalten | Heartbeat-LED Doppelblitz, ERR aus; `info` → BOOT_STANDBY; nach 30 s ohne Anfrage startet die App |
+| c | `& $py bootloader\tools\can_update.py enter` | BOOT_STANDBY, nach 30 s wieder App |
+| d | Neue Version bauen und flashen (unten) | „Done: application 0.2.1 running“ |
+| e | Während „erasing“ bzw. bei 50 % die 12 V trennen, wieder einschalten | ERR an, Doppelblitz, `info` → BOOT_WAIT; `flash` erneut → Erfolg |
+| f | USB-CAN während der Übertragung abziehen | nach 10 s Session verworfen, ERR an; `flash` erneut → Erfolg |
+| g | Falsches Image (Standalone-.bin umbenannt) flashen | Werkzeug lehnt lokal ab |
+| h | Manifestseite löschen: `& $cli -c port=SWD mode=UR -e 8 -rst` | ERR an, BOOT_WAIT, `flash` → Erfolg |
+
+Neue Version für (d):
+
+```powershell
+& $py bootloader\tools\package_image.py build-app-slot\LED_Dimmer.bin --version 0x201 --output build-app-slot\LED_Dimmer_0201.ldimg
+& $py bootloader\tools\can_update.py flash build-app-slot\LED_Dimmer_0201.ldimg
+```
+
+Debuggerzustand ohne Reset lesen (Adresse aus dem Map-File):
+
+```powershell
+Select-String -Path build-bootloader\DimmerBoot.map -Pattern 'dimmer_boot_state' -Context 0,1
+& $cli -c port=SWD mode=HOTPLUG -r32 <Adresse> 4
+```
+
+1 Prüfung, 2 Updatemodus, 3 Sprung, 4 CPU-Fault, 5 Init-Fehler, 6 ECC-Reset.
+
+Bitte bei jedem Schritt die Konsolenausgabe und beobachteten LEDs festhalten. Erst
+wenn alle Punkte bestanden sind, wird der Schreibschutz der Bootseiten (WRP) geplant.

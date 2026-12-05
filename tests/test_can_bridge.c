@@ -18,7 +18,7 @@ static bool send_frame(void *ctx,const n2k_frame *f) {(void)ctx;assert(sent<256)
 static void init(void) {
     calls=sent=0;ready=false;dimmer_init(&d,apply,NULL);
     n2k_identity i={0};i.channels=4;i.dimmable_mask=15;i.manufacturer=2042;i.industry=4;i.unique_number=1;
-    n2k_settings s={0};s.address=40;bridge=(can_bridge){&node,NULL,execute,state};
+    n2k_settings s={0};s.address=40;bridge=(can_bridge){.node=&node,.execute=execute,.state=state};
     n2k_callbacks cb={&bridge,send_frame,can_bridge_output,can_bridge_message,NULL};
     assert(n2k_init(&node,&i,&s,&cb,0));n2k_poll(&node,0);n2k_poll(&node,251);assert(node.state==N2K_READY);
 }
@@ -34,6 +34,44 @@ static n2k_frame private_request(uint8_t op,uint8_t ch) {
     uint16_t vendor=(uint16_t)(2042u|0x1800u|(4u<<13));
     n2k_frame f={0};f.id=n2k_can_id(61184,6,200,40);f.dlc=8;
     f.data[0]=(uint8_t)vendor;f.data[1]=(uint8_t)(vendor>>8);f.data[2]=1;f.data[3]=op;f.data[4]=ch;f.data[5]=42;return f;
+}
+static int last_reply(uint32_t pgn,n2k_frame *first) {
+    /* Index of the last frame to 200 with this PGN (fast packet: its first frame). */
+    int found=-1;
+    for(unsigned j=0;j<sent;j++){n2k_message m={0};n2k_decode_id(frames[j].id,&m);
+        if(m.pgn==pgn && m.dst==200 && (pgn!=BOOT_PGN_DATA || (frames[j].data[0]&31)==0)){found=(int)j;*first=frames[j];}}
+    return found;
+}
+static void update_requests(void) {
+    /* Schema 2 in the application: INFO and ENTER only. */
+    init();bridge.boot=(can_boot_info){true,0x00010100u,0x00000200u,40000u};
+    uint16_t vendor=(uint16_t)(2042u|0x1800u|(4u<<13));
+    n2k_frame f={0};f.id=n2k_can_id(BOOT_PGN_CONTROL,6,200,40);f.dlc=8;memset(f.data,255,8);
+    f.data[0]=(uint8_t)vendor;f.data[1]=(uint8_t)(vendor>>8);f.data[2]=BOOT_SCHEMA;f.data[3]=BOOT_OP_INFO;f.data[4]=9;
+    n2k_receive(&node,&f,300);n2k_poll(&node,300);n2k_frame r;
+    int at=last_reply(BOOT_PGN_DATA,&r);assert(at>=0 && r.data[1]==26);
+    /* Fast-packet payload: frame0 bytes 2..7 = payload 0..5, frame1 = 6..12, frame2 = 13..19. */
+    assert(r.data[2]==(uint8_t)vendor && r.data[4]==BOOT_SCHEMA && r.data[5]==(BOOT_OP_INFO|BOOT_REPLY) && r.data[6]==9);
+    n2k_frame r1=frames[at+1],r2=frames[at+2];
+    assert(r.data[7]==BOOT_RES_OK && r1.data[1]==BOOT_MODE_APP && r1.data[2]==1);
+    assert(r1.data[3]==0x00 && r1.data[4]==0x01 && r1.data[5]==0x01 && r1.data[6]==0x00); /* boot 1.1.0 */
+    assert(r1.data[7]==0x00 && r2.data[1]==0x02); /* app 0x200 */
+    assert(!bridge.enter_update);
+    f.data[3]=BOOT_OP_ENTER;memcpy(f.data+5,"XXX",3);n2k_receive(&node,&f,310);n2k_poll(&node,310);
+    assert(last_reply(BOOT_PGN_CONTROL,&r)>=0 && r.data[3]==(BOOT_OP_ENTER|BOOT_REPLY) && r.data[5]==BOOT_RES_INVALID && !bridge.enter_update);
+    memcpy(f.data+5,"UPD",3);n2k_receive(&node,&f,320);n2k_poll(&node,320);
+    assert(last_reply(BOOT_PGN_CONTROL,&r)>=0 && r.data[5]==BOOT_RES_OK && r.data[6]==BOOT_MODE_APP && bridge.enter_update);
+    /* Transfer operations are refused by the application, also as fast packet. */
+    f.data[3]=BOOT_OP_FINISH;n2k_receive(&node,&f,330);n2k_poll(&node,330);
+    assert(last_reply(BOOT_PGN_CONTROL,&r)>=0 && r.data[3]==(BOOT_OP_FINISH|BOOT_REPLY) && r.data[5]==BOOT_RES_NOT_SUPPORTED);
+    n2k_frame a=f,b2=f;a.id=b2.id=n2k_can_id(BOOT_PGN_DATA,6,200,40);
+    a.data[0]=0;a.data[1]=8;a.data[2]=(uint8_t)vendor;a.data[3]=(uint8_t)(vendor>>8);a.data[4]=BOOT_SCHEMA;a.data[5]=BOOT_OP_BEGIN;a.data[6]=3;a.data[7]=255;
+    b2.data[0]=1;memset(b2.data+1,255,7);n2k_receive(&node,&a,340);n2k_receive(&node,&b2,341);n2k_poll(&node,341);
+    assert(last_reply(BOOT_PGN_CONTROL,&r)>=0 && r.data[3]==(BOOT_OP_BEGIN|BOOT_REPLY) && r.data[4]==3 && r.data[5]==BOOT_RES_NOT_SUPPORTED);
+    /* Standalone image without bootloader: ENTER refused, INFO says so. */
+    init();f.data[3]=BOOT_OP_ENTER;n2k_receive(&node,&f,300);n2k_poll(&node,300);
+    assert(last_reply(BOOT_PGN_CONTROL,&r)>=0 && r.data[5]==BOOT_RES_NOT_SUPPORTED && !bridge.enter_update);
+    assert(calls==0);
 }
 int main(void) {
     init();group(2,50);assert(calls==1 && !d.channels[0].on && !node.on[0] && node.stats.output_errors==1);
@@ -68,5 +106,6 @@ int main(void) {
     for(unsigned i=0;i<4;i++){s.channels[i].brightness=3000;s.channels[i].low_light=500;}
     s.channels[3].on=true;s.channels[3].boot_max=true;assert(dimmer_restore(&d,&s));dimmer_restore_try(&d,500);
     can_bridge_publish(&bridge);assert(node.on[3] && node.duty[3]==100 && d.channels[3].brightness==3000);
+    update_requests();
     return 0;
 }

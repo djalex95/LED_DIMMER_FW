@@ -24,12 +24,18 @@ STACK_SIZE = 0x2000;
 
 MEMORY
 {
-  ROM (rx) : org = 0x8000000, len = 0x10000
+  ROM (rx) : org = 0x8000000, len = 0xFFE0
+  BOOTINFO (r) : org = 0x800FFE0, len = 0x20 /* boot_shared.h BOOT_INFO_ADDR */
   RAM (xrw) : org = 0x20000000, len = 0x20000
 }
 
 SECTIONS
 {
+  .boot_info :
+  {
+    KEEP(*(.boot_info));
+  } > BOOTINFO
+
   .vectors :
   {
     . = ALIGN(8);
