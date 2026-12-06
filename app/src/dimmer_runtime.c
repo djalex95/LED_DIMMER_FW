@@ -18,6 +18,7 @@
 #include "can_runtime.h"
 #include "dimmer_storage.h"
 #include "storage_service.h"
+#include "debug_console.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -35,6 +36,12 @@ static StackType_t control_stack[1024];
 static StaticQueue_t command_tcb, reply_tcb;
 static uint8_t command_memory[16*sizeof(dimmer_command)], reply_memory[16*sizeof(dimmer_reply)];
 static QueueHandle_t commands, replies;
+#if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
+/* Debug console (debug builds only): own small queues, so CAN never sees its replies. */
+static StaticQueue_t debug_command_tcb, debug_reply_tcb;
+static uint8_t debug_command_memory[4*sizeof(dimmer_command)], debug_reply_memory[4*sizeof(dimmer_reply)];
+static QueueHandle_t debug_commands, debug_replies;
+#endif
 /** @brief Number of control task cycles; read with the debugger to check the task runs. */
 volatile uint32_t dimmer_control_cycles;
 /** @brief Last result of the settings store (boot load or last save); drives the ERR LED. */
@@ -73,6 +80,12 @@ static dimmer_result apply_output(void *ctx, unsigned ch, bool on, uint16_t duty
     }
     return DIMMER_OK;
 }
+/** @brief Executes one queued command on the dimmer. */
+static dimmer_result execute(const dimmer_command *c, uint32_t now) {
+    return c->kind==DIMMER_CMD_SET ? dimmer_set(&controller,c->channel,c->on,c->brightness,now)
+        : c->kind==DIMMER_CMD_RESET_FAULT ? dimmer_reset_fault(&controller,c->channel)
+        : c->kind==DIMMER_CMD_CONFIGURE ? dimmer_configure(&controller,c->channel,c->low_light,c->boot_max,now) : DIMMER_INVALID;
+}
 /**
  * @brief Control task (priority 4, period DIMMER_CONTROL_TICK_MS).
  *
@@ -105,14 +118,24 @@ static void control_task(void *arg) {
         /* Bounded work; leave queued requests untouched if replies cannot be delivered. */
         for(unsigned n=0;n<8 && uxQueueSpacesAvailable(replies);n++) {
             dimmer_command c; if(xQueueReceive(commands,&c,0)!=pdPASS) break;
-            dimmer_result r=c.kind==DIMMER_CMD_SET ? dimmer_set(&controller,c.channel,c.on,c.brightness,now)
-                : c.kind==DIMMER_CMD_RESET_FAULT ? dimmer_reset_fault(&controller,c.channel)
-                : c.kind==DIMMER_CMD_CONFIGURE ? dimmer_configure(&controller,c.channel,c.low_light,c.boot_max,now) : DIMMER_INVALID;
+            dimmer_result r=execute(&c,now);
             /* Publish first, so the reply consumer never reads state older than its result. */
             taskENTER_CRITICAL(); memcpy(published,controller.channels,sizeof published); taskEXIT_CRITICAL();
             dimmer_reply reply={c.request_id,c.channel,r};
             if(xQueueSend(replies,&reply,0)!=pdPASS) fatal();
         }
+#if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
+        /* One debug console command per cycle; its reply queue has room before it is taken. */
+        if(uxQueueSpacesAvailable(debug_replies)) {
+            dimmer_command c;
+            if(xQueueReceive(debug_commands,&c,0)==pdPASS) {
+                dimmer_result r=execute(&c,now);
+                taskENTER_CRITICAL(); memcpy(published,controller.channels,sizeof published); taskEXIT_CRITICAL();
+                dimmer_reply reply={c.request_id,c.channel,r};
+                (void)xQueueSend(debug_replies,&reply,0);
+            }
+        }
+#endif
         /* Restore retries until the output accepts it; user commands and trips cancel it. */
         if((uint32_t)(now-last_restore_try)>=100u){last_restore_try=now;dimmer_restore_try(&controller,now);}
         uint8_t mask=(uint8_t)((~GPIOA->IDR>>4)&15u);
@@ -144,6 +167,10 @@ void dimmer_runtime_trip(unsigned channel, uint32_t faults) {
     if(channel>=DIMMER_CHANNELS) return;
     taskENTER_CRITICAL(); pending_fault[channel]|=faults; taskEXIT_CRITICAL();
 }
+#if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
+bool dimmer_runtime_debug_submit(const dimmer_command *c) { return c && debug_commands && xQueueSend(debug_commands,c,0)==pdPASS; }
+bool dimmer_runtime_debug_reply(dimmer_reply *r) { return r && debug_replies && xQueueReceive(debug_replies,r,0)==pdPASS; }
+#endif
 void dimmer_runtime_get_state(dimmer_channel out[DIMMER_CHANNELS]) {
     if(!out) return;
     taskENTER_CRITICAL(); memcpy(out,published,sizeof published); taskEXIT_CRITICAL();
@@ -155,8 +182,16 @@ void dimmer_runtime_start(void) {
     memcpy(published,controller.channels,sizeof published);
     commands=xQueueCreateStatic(16,sizeof(dimmer_command),command_memory,&command_tcb);
     replies=xQueueCreateStatic(16,sizeof(dimmer_reply),reply_memory,&reply_tcb);
+#if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
+    debug_commands=xQueueCreateStatic(4,sizeof(dimmer_command),debug_command_memory,&debug_command_tcb);
+    debug_replies=xQueueCreateStatic(4,sizeof(dimmer_reply),debug_reply_memory,&debug_reply_tcb);
+    if(!debug_commands || !debug_replies) fatal();
+#endif
     if(!commands || !replies || !xTaskCreateStatic(control_task,"DimmerControl",1024,0,4,control_stack,&control_tcb)) fatal();
     if(!can_runtime_start())fatal();
+#if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
+    (void)debug_console_start(); /* bring-up aid only: the device runs without it */
+#endif
     vTaskStartScheduler(); fatal();
 }
 /** @brief FreeRTOS stack overflow hook: treated as fatal error. */

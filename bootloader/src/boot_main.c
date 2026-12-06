@@ -11,6 +11,10 @@
  * - the application requested it via TAMP BKP0R/BKP1R (BOOT_REQUEST_UPDATE),
  * - a flash ECC error occurred (BOOT_REQUEST_ECC, set by NMI_Handler), or
  * - button BTN4 (PA7) is held LOW during reset.
+ *
+ * Debug builds (DIMMER_DEBUG_UART) print a few start lines on the debug UART
+ * (USART2 TX, PA2, J11, 115200 8N1): version, boot decision and reason. The UART is
+ * reset to its reset state before the application or the update mode starts.
  */
 #include "boot_flash.h"
 #include "boot_proto.h"
@@ -165,6 +169,69 @@ static __attribute__((noreturn)) void halt_error(void)
     for (;;) __WFI();
 }
 
+/* ---------------------------------------------------------------- debug start lines */
+#if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
+#if defined(DIMMER_RELEASE)
+#error "DIMMER_DEBUG_UART must not be enabled in a release build"
+#endif
+/**
+ * @brief Enables USART2 TX on PA2 (AF7), 115200 8N1 at the reset clock (SystemCoreClock,
+ *        PCLK1 as kernel clock). TX only, polled, register access.
+ */
+static void log_start(void)
+{
+    RCC->APB1LENR |= RCC_APB1LENR_USART2EN;
+    (void)RCC->APB1LENR;
+    __DSB();
+    RCC->CCIPR1 &= ~RCC_CCIPR1_USART2SEL; /* kernel clock PCLK1 (reset value) */
+    GPIOA->AFR[0] = (GPIOA->AFR[0] & ~(15u << (2 * 4))) | (7u << (2 * 4));
+    GPIOA->MODER = (GPIOA->MODER & ~(3u << (2 * 2))) | (2u << (2 * 2));
+    USART2->BRR = (SystemCoreClock + 115200u / 2u) / 115200u;
+    USART2->CR1 = USART_CR1_TE | USART_CR1_UE;
+}
+
+/** @brief Sends @p s (blocking, about 87 us per character). */
+static void log_text(const char *s)
+{
+    for (; *s; s++) {
+        for (uint32_t t = 0; !(USART2->ISR & USART_ISR_TXE_TXFNF) && t < 100000u; t++) {}
+        USART2->TDR = (uint8_t)*s;
+    }
+}
+
+/** @brief Sends a version 0x00MMmmpp as "MM.mm.pp". */
+static void log_version(uint32_t v)
+{
+    char text[12];
+    unsigned n = 0;
+    for (int shift = 16; shift >= 0; shift -= 8) {
+        unsigned part = (v >> shift) & 255u;
+        if (part >= 100u) text[n++] = (char)('0' + part / 100u);
+        if (part >= 10u) text[n++] = (char)('0' + part / 10u % 10u);
+        text[n++] = (char)('0' + part % 10u);
+        text[n++] = shift ? '.' : '\0';
+    }
+    log_text(text);
+}
+
+/** @brief Waits until the last character has left, then puts USART2 and PA2 back to their reset state. */
+static void log_stop(void)
+{
+    for (uint32_t t = 0; !(USART2->ISR & USART_ISR_TC) && t < 200000u; t++) {}
+    USART2->CR1 = 0;
+    RCC->APB1LRSTR |= RCC_APB1LRSTR_USART2RST;
+    RCC->APB1LRSTR &= ~RCC_APB1LRSTR_USART2RST;
+    RCC->APB1LENR &= ~RCC_APB1LENR_USART2EN;
+    GPIOA->MODER |= 3u << (2 * 2); /* analog, reset state */
+    GPIOA->AFR[0] &= ~(15u << (2 * 4));
+}
+#else
+static void log_start(void) {}
+static void log_text(const char *s) { (void)s; }
+static void log_version(uint32_t v) { (void)v; }
+static void log_stop(void) {}
+#endif
+
 /* ---------------------------------------------------------------- update mode */
 
 /** @brief NMEA 2000 node (address claim, product info, transport). */
@@ -318,21 +385,34 @@ static __attribute__((noreturn)) void update_mode(bool ecc_fault)
 /**
  * @brief Boot decision directly after reset.
  *
- * Starts a valid application without touching any peripheral except GPIO,
+ * Starts a valid application without touching any peripheral except GPIO (debug
+ * builds: also USART2 for the start lines, reset again before the jump),
  * otherwise enters update_mode(). Does not return.
  */
 int main(void)
 {
     safe_outputs();
     dimmer_boot_state = 1;
+    log_start();
+    log_text("\r\nLED-Dimmer Bootloader " DIMMER_BOOT_VERSION_TEXT "\r\n");
     /* Boot only directly after hardware reset, before HAL/RTOS/peripheral setup.
        BTN4 held LOW forces update mode; the application can ask for it once via TAMP. */
     uint32_t request = take_request();
     bool recovery = recovery_button();
     boot_io io;
     boot_flash_read_only(&io);
-    if (!hardware_supported()) halt_error();
-    if (!recovery && request == 0 && boot_image_valid(&io, NULL)) {
+    if (!hardware_supported()) {
+        log_text("Hardware nicht unterstuetzt (Flashgroesse/SWAP_BANK) -> Halt\r\n");
+        log_stop();
+        halt_error();
+    }
+    boot_manifest manifest;
+    bool valid = !recovery && request == 0 && boot_image_valid(&io, &manifest);
+    if (valid) {
+        log_text("App ");
+        log_version(manifest.version);
+        log_text(" gueltig -> Start\r\n");
+        log_stop();
         __disable_irq();
         SysTick->CTRL = 0; SysTick->LOAD = 0; SysTick->VAL = 0;
         for (unsigned i = 0; i < sizeof NVIC->ICER / sizeof NVIC->ICER[0]; i++) {
@@ -345,6 +425,10 @@ int main(void)
         dimmer_boot_state = 3;
         jump_to_app(*(volatile uint32_t *)BOOT_APP_BASE, *(volatile uint32_t *)(BOOT_APP_BASE + 4));
     }
+    log_text(recovery ? "Taster BTN4 gedrueckt" : request == BOOT_REQUEST_ECC ? "Flash-ECC-Fehler"
+             : request ? "Update-Anforderung der App" : "kein gueltiges App-Image");
+    log_text(" -> Update-Modus (CAN)\r\n");
+    log_stop();
     update_mode(request == BOOT_REQUEST_ECC);
 }
 

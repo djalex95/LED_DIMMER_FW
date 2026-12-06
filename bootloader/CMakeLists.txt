@@ -28,6 +28,11 @@ target_include_directories(DimmerBoot PRIVATE hal_conf include
  "${STM32_PACK_ROOT}/CMSIS/6.3.0/CMSIS/Core/Include" "${STM32_PACK_ROOT}/stm32c5xx_dfp/2.1.0/Include"
  "${HAL_DIR}" "${STM32_PACK_ROOT}/stm32c5xx_hal_drivers/2.1.0/ll")
 target_compile_definitions(DimmerBoot PRIVATE STM32C552xx _RTE_ USE_EXTERNAL_ENV $<$<BOOL:${DIMMER_RELEASE}>:DIMMER_RELEASE>)
+# Start lines on the debug UART (J11), never in a release (see docs/DEBUG_UART.md).
+option(DIMMER_DEBUG_UART "Debug UART start lines" ON)
+if(DIMMER_DEBUG_UART AND NOT DIMMER_RELEASE)
+ target_compile_definitions(DimmerBoot PRIVATE DIMMER_DEBUG_UART=1)
+endif()
 target_compile_options(DimmerBoot PRIVATE -mcpu=cortex-m33 -mfpu=fpv5-sp-d16 -mfloat-abi=hard -mthumb -Os -g3
  -Wall -Wextra -ffunction-sections -fdata-sections -fstack-usage
  -include "${STM32_PACK_ROOT}/stm32c5xx_dfp/2.1.0/RTE_Components.h")

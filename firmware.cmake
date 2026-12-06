@@ -6,9 +6,16 @@
 #   DIMMER_WITH_BOOTLOADER  also build the bootloader, the CAN update image (.ldimg),
 #                           a debug image of manifest + app and the release files
 #   DIMMER_RELEASE          release build (see version.cmake)
+#   DIMMER_DEBUG_UART       debug UART console on J11 (default ON, always off for releases)
 include("${CMAKE_CURRENT_LIST_DIR}/version.cmake")
 if(DIMMER_RELEASE)
  target_compile_definitions(LED_Dimmer PRIVATE DIMMER_RELEASE)
+endif()
+# Debug UART console on J11 (USART2, docs/DEBUG_UART.md): bring-up aid, never in a release.
+option(DIMMER_DEBUG_UART "Debug UART console (app) and start lines (bootloader); ignored for releases" ON)
+if(DIMMER_DEBUG_UART AND NOT DIMMER_RELEASE)
+ target_compile_definitions(LED_Dimmer PRIVATE DIMMER_DEBUG_UART=1)
+ target_sources(LED_Dimmer PRIVATE "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_console.c" "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_cmd.c")
 endif()
 set(DIMMER_APP_DIR "${CMAKE_CURRENT_LIST_DIR}/app")
 target_sources(LED_Dimmer PRIVATE "${DIMMER_APP_DIR}/src/dimmer.c" "${DIMMER_APP_DIR}/src/current_average.c" "${DIMMER_APP_DIR}/src/dimmer_runtime.c")

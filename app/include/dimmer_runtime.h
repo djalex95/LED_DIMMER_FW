@@ -68,6 +68,25 @@ bool dimmer_runtime_reply(dimmer_reply *);
  */
 void dimmer_runtime_trip(unsigned channel, uint32_t faults);
 
+#if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
+/**
+ * @brief Debug console only: queues a command on a separate queue (4 entries).
+ *
+ * Executed by the control task like a CAN command (same bring-up guard), the reply
+ * goes to dimmer_runtime_debug_reply(), never to the CAN reply stream.
+ * @param command Command to queue (copied).
+ * @return true if queued.
+ */
+bool dimmer_runtime_debug_submit(const dimmer_command *);
+
+/**
+ * @brief Debug console only: fetches the next reply to a debug command without blocking.
+ * @param out Receives the reply.
+ * @return true if a reply was available.
+ */
+bool dimmer_runtime_debug_reply(dimmer_reply *);
+#endif
+
 /**
  * @brief Copies a consistent snapshot of all channel states.
  * @param out Receives DIMMER_CHANNELS states.

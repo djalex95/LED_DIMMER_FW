@@ -12,6 +12,7 @@ Stand 05.12.2026. Entwicklung auf dem sauberen CubeMX2-Export.
 - Statischer FreeRTOS-Control-Task (5 ms), begrenzte Command-/Reply-Queues, getrennte Fault-Meldung, Zustandskopie, Tasterabtastung PA4..7, Heartbeat PB15 und ERR PB10.
 - CAN/NMEA-Owner-Task mit 250 kbit/s, bestätigten Kanalbefehlen, Zustandsrückmeldung, gemeinsamem EEPROM-Dienst und Cerbo-D-Bus-Fehlerreset. Details: [CAN_INTEGRATION.md](docs/CAN_INTEGRATION.md).
 - Scheduler-Start aus main.c; generierte ungenutzte Task-Platzhalter werden in CMake ausgenommen. Eigener Stacküberlauf-Hook schaltet aus und hält an.
+- Debug-UART auf J11 (USART2, 115200 8N1) nur in Debug-Builds: Startzeilen im Bootloader, in der App Startmeldung mit Reset-Grund, Ereignisse (Taster, Kanäle, Speicher, CAN) und Befehle (`stat`, `adc`, `bts`, `ch`, `pwm`, `diag`, `mon`, `log`, `reset`). Details: [DEBUG_UART.md](docs/DEBUG_UART.md).
 
 ## Bewusste Grenzen dieses Standes
 
