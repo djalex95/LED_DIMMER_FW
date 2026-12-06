@@ -1,0 +1,125 @@
+# Builds the firmware (application, bootloader, both combined) and publishes the files
+# with the versions in their names as a GitHub release.
+#
+# Trigger: push of a tag v<application version>, e.g. v0.2.0. The tag must match
+# app/include/dimmer_version.h, otherwise the run fails before building.
+# Manual run (Actions tab, "Run workflow"): builds a test release and keeps the files
+# as workflow artifact only (no GitHub release, version strings with "-dev").
+#
+# The CubeMX2 export refers to the ST packs by relative path
+# (../../../../AppData/Local/stm32cube/packs, see cmake/components.cmake), so the
+# job rebuilds the Windows folder layout below $GITHUB_WORKSPACE/a:
+#   a/Documents/HW_Projects/CAN_Led_Dimmer/LED_DIMMER_FW     this repository
+#   a/Documents/HW_Projects/CAN_Led_Dimmer/NMEA2000-STM32    library (ref in tools/ci/nmea2000.ref)
+#   a/AppData/Local/stm32cube/packs                          ST packs (tools/ci/packs.txt)
+# Details: docs/RELEASE.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  ARM_GCC_VERSION: 14.3.rel1
+  FW_DIR: a/Documents/HW_Projects/CAN_Led_Dimmer/LED_DIMMER_FW
+  N2K_DIR: a/Documents/HW_Projects/CAN_Led_Dimmer/NMEA2000-STM32
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout firmware
+        uses: actions/checkout@v4
+        with:
+          path: ${{ env.FW_DIR }}
+
+      - name: Read versions
+        id: version
+        working-directory: ${{ env.FW_DIR }}
+        run: |
+          part() { sed -n "s/^#define $1 \+\([0-9]\+\).*/\1/p" app/include/dimmer_version.h | tr -d '\r'; }
+          app="$(part DIMMER_APP_VERSION_MAJOR).$(part DIMMER_APP_VERSION_MINOR).$(part DIMMER_APP_VERSION_PATCH)"
+          boot="$(part DIMMER_BOOT_VERSION_MAJOR).$(part DIMMER_BOOT_VERSION_MINOR).$(part DIMMER_BOOT_VERSION_PATCH)"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "boot=$boot" >> "$GITHUB_OUTPUT"
+          echo "nmea_ref=$(tr -d '\r\n ' < tools/ci/nmea2000.ref)" >> "$GITHUB_OUTPUT"
+          echo "Application $app, bootloader $boot"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$app" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match application version v$app (app/include/dimmer_version.h)"
+            exit 1
+          fi
+
+      - name: Checkout NMEA2000-STM32
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/NMEA2000-STM32
+          ref: ${{ steps.version.outputs.nmea_ref }}
+          path: ${{ env.N2K_DIR }}
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build
+          cmake --version
+
+      - name: Cache ARM toolchain and ST packs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/arm-gnu-toolchain
+            a/AppData/Local/stm32cube/packs
+          key: tools-${{ env.ARM_GCC_VERSION }}-${{ hashFiles(format('{0}/tools/ci/packs.txt', env.FW_DIR)) }}
+
+      - name: Install Arm GNU Toolchain
+        run: |
+          dir=~/arm-gnu-toolchain
+          if [ ! -x "$dir/bin/arm-none-eabi-gcc" ]; then
+            name="arm-gnu-toolchain-${ARM_GCC_VERSION}-x86_64-arm-none-eabi"
+            curl -fsSL --retry 3 -o /tmp/gcc.tar.xz \
+              "https://developer.arm.com/-/media/Files/downloads/gnu/${ARM_GCC_VERSION}/binrel/${name}.tar.xz"
+            mkdir -p "$dir"
+            tar -xf /tmp/gcc.tar.xz -C "$dir" --strip-components=1
+          fi
+          echo "$dir/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch ST packs
+        run: bash ${{ env.FW_DIR }}/tools/ci/fetch_packs.sh "$GITHUB_WORKSPACE/a/AppData/Local/stm32cube/packs"
+
+      - name: Host tests
+        working-directory: ${{ env.FW_DIR }}
+        run: |
+          cmake -S tests -B build/host -G Ninja
+          cmake --build build/host
+          ctest --test-dir build/host --output-on-failure
+
+      - name: Build application and bootloader
+        working-directory: ${{ env.FW_DIR }}
+        env:
+          LOCALAPPDATA: ${{ github.workspace }}/a/AppData/Local
+        run: |
+          release=OFF
+          [ "$GITHUB_REF_TYPE" = tag ] && release=ON
+          arm-none-eabi-gcc --version | head -1
+          cmake --preset boot_app -DPython3_EXECUTABLE="$(which python3)" -DDIMMER_RELEASE=$release
+          cmake --build build/boot_app --target dimmer_release
+          arm-none-eabi-size build/boot_app/LED_Dimmer.elf build/boot_app/bootloader/DimmerBoot.elf
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LED_Dimmer_v${{ steps.version.outputs.app }}_boot-v${{ steps.version.outputs.boot }}
+          path: ${{ env.FW_DIR }}/build/boot_app/release/*
+
+      - name: Publish GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ env.FW_DIR }}
+        run: |
+          notes="Application ${{ steps.version.outputs.app }}, bootloader ${{ steps.version.outputs.boot }}. Files and flashing: docs/RELEASE.md."
+          gh release create "$GITHUB_REF_NAME" build/boot_app/release/* \
+            --repo "$GITHUB_REPOSITORY" --title "LED Dimmer $GITHUB_REF_NAME" --notes "$notes" --verify-tag

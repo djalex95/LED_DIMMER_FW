@@ -98,7 +98,8 @@ LEDs im Updatemodus: ERR an, solange kein gültiges Image existiert; Heartbeat-L
 Doppelblitz = Bootloader wartet, schnelles Blinken = Übertragung läuft.
 
 Version: `dimmer_bootloader_version` = 0x00010100 (1.1.0) und fester Infoblock bei
-0x0800FFE0 (`LDBT`, Version, ~Version), den App und Werkzeug lesen.
+0x0800FFE0 (`LDBT`, Version, ~Version), den App und Werkzeug lesen. Gepflegt wird die
+Version nur in `app/include/dimmer_version.h`, siehe [docs/RELEASE.md](../docs/RELEASE.md).
 Debuggerzustand `dimmer_boot_state`: 1 Prüfung, 2 Updatemodus, 3 Sprung, 4 CPU-Fault,
 5 Init-Fehler, 6 ECC-Reset. Größe: ca. 16,8 KiB Code von 64 KiB.
 
@@ -128,7 +129,7 @@ cmake --build build-bootloader
 cmake -S . -B build-app-slot -G Ninja '-DCMAKE_BUILD_TYPE=debug_GCC_STM32C552RET6' '-DTOOLCHAIN_FILE=GCC.14.3.1.cmake' '-DDIMMER_BOOT_LAYOUT=ON'
 cmake --build build-app-slot
 arm-none-eabi-objcopy -O binary build-app-slot/LED_Dimmer.elf build-app-slot/LED_Dimmer.bin
-python bootloader/tools/package_image.py build-app-slot/LED_Dimmer.bin --version 0x200 --output build-app-slot/LED_Dimmer.ldimg
+python bootloader/tools/package_image.py build-app-slot/LED_Dimmer.bin --version 0x000200 --output build-app-slot/LED_Dimmer.ldimg
 ```
 
 .factory.bin enthält Manifest, Commit, 0xFF bis App-Basis und App. Sein theoretischer

@@ -1,0 +1,8 @@
+# ST packs needed by the CubeMX2 export (cmake/components.cmake) and the bootloader.
+# Format: <name> <version>; downloaded by tools/ci/fetch_packs.sh from the ST pack
+# server (URL from the packs' .pdsc files) into <root>/STMicroelectronics/<name>/<version>.
+CMSIS 6.3.0
+freertos 2.2.1
+stm32c5xx_dfp 2.1.0
+stm32c5xx_hal_drivers 2.1.0
+syscalls 2.0.0

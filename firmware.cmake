@@ -1,4 +1,15 @@
 # Application-owned build integration. Include once at the END of the root CMakeLists.txt (CubeMX2 export).
+#
+# Adds the application sources (app/, NMEA2000-STM32) to the Cube target LED_Dimmer and
+# provides these options:
+#   DIMMER_BOOT_LAYOUT      link the application behind the bootloader (slot 0x08012000)
+#   DIMMER_WITH_BOOTLOADER  also build the bootloader, the CAN update image (.ldimg),
+#                           a debug image of manifest + app and the release files
+#   DIMMER_RELEASE          release build (see version.cmake)
+include("${CMAKE_CURRENT_LIST_DIR}/version.cmake")
+if(DIMMER_RELEASE)
+ target_compile_definitions(LED_Dimmer PRIVATE DIMMER_RELEASE)
+endif()
 set(DIMMER_APP_DIR "${CMAKE_CURRENT_LIST_DIR}/app")
 target_sources(LED_Dimmer PRIVATE "${DIMMER_APP_DIR}/src/dimmer.c" "${DIMMER_APP_DIR}/src/current_average.c" "${DIMMER_APP_DIR}/src/dimmer_runtime.c")
 target_include_directories(LED_Dimmer PRIVATE "${DIMMER_APP_DIR}/include" "${CMAKE_CURRENT_LIST_DIR}/bootloader/include")
@@ -51,11 +62,10 @@ if(DIMMER_WITH_BOOTLOADER)
  endif()
  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/bootloader" bootloader)
  find_package(Python3 REQUIRED COMPONENTS Interpreter)
- set(DIMMER_APP_VERSION "0x200" CACHE STRING "Application version written into the manifest")
  add_custom_command(TARGET LED_Dimmer POST_BUILD
   COMMAND ${CMAKE_OBJCOPY} -O binary LED_Dimmer.elf LED_Dimmer.bin
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_LIST_DIR}/bootloader/tools/package_image.py"
-          LED_Dimmer.bin --version ${DIMMER_APP_VERSION} --output LED_Dimmer.ldimg
+          LED_Dimmer.bin --version ${DIMMER_APP_VERSION_HEX} --output LED_Dimmer.ldimg
   # Manifest page + app as ELF at 0x08010000, so the debugger can load it like any image.
   COMMAND ${CMAKE_OBJCOPY} -I binary -O elf32-littlearm -B arm LED_Dimmer.factory.bin LED_Dimmer.factory.o
   COMMAND ${CMAKE_C_COMPILER} -nostdlib -nostartfiles
@@ -63,5 +73,23 @@ if(DIMMER_WITH_BOOTLOADER)
           LED_Dimmer.factory.o -o LED_Dimmer.factory.elf
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
   BYPRODUCTS LED_Dimmer.bin LED_Dimmer.ldimg LED_Dimmer.factory.bin LED_Dimmer.factory.o LED_Dimmer.factory.elf
+  VERBATIM)
+endif()
+
+# Release files with the versions in their names (target "dimmer_release", also used by the
+# GitHub release workflow): build/<preset>/release/, see docs/RELEASE.md.
+if(DIMMER_WITH_BOOTLOADER)
+ set(DIMMER_RELEASE_KIND "--dev")
+ if(DIMMER_RELEASE)
+  set(DIMMER_RELEASE_KIND "")
+ endif()
+ add_custom_target(dimmer_release
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_LIST_DIR}/tools/make_release.py"
+          --build "${CMAKE_BINARY_DIR}" --out "${CMAKE_BINARY_DIR}/release"
+          --app-version ${DIMMER_APP_VERSION} --boot-version ${DIMMER_BOOT_VERSION}
+          ${DIMMER_RELEASE_KIND}
+  DEPENDS LED_Dimmer DimmerBoot
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+  COMMENT "Release files for application ${DIMMER_APP_VERSION}, bootloader ${DIMMER_BOOT_VERSION}"
   VERBATIM)
 endif()

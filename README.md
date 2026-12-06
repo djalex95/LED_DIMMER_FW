@@ -67,6 +67,10 @@ Am 05.12.2026 bestanden:
 
 Kein Flashen, kein Boardtest. RTOS-Scheduling, Tasterpegel, LED-Verhalten, Queue-Last und Stackreserve müssen noch auf Hardware geprüft werden.
 
+## Versionen und Releases
+
+App und Bootloader haben getrennte Versionen, gepflegt nur in `app/include/dimmer_version.h` (aktuell App 0.2.0, Bootloader 1.1.0). Ein Git-Tag `v<App-Version>` startet auf GitHub den Release-Workflow, der App, Bootloader und beides zusammen baut; die Versionen stehen in den Dateinamen. Lokal: Ziel `dimmer_release` im Preset boot_app. Details: [docs/RELEASE.md](docs/RELEASE.md).
+
 ## Nächste Schritte
 
 1. Gemeinsamen EEPROM-Dienst auf der Platine prüfen: Versorgungsausfälle, WP, I2C-Fehler und Stackreserve. Format/Migration und Startpolitik sind bereits implementiert.

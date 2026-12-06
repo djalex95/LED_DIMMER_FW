@@ -14,6 +14,14 @@ if (-not $NinjaBin) {
 }
 if (-not $CompilerBin -or -not $NinjaBin) { throw 'Set -CompilerBin and -NinjaBin to installed ARM GCC/Ninja directories.' }
 $env:PATH = "$CompilerBin;$NinjaBin;$env:PATH"
+# Application version for the manifest, from the single source app/include/dimmer_version.h.
+$versionHeader = Get-Content (Join-Path $fwRoot 'app/include/dimmer_version.h') -Raw
+function Get-VersionPart([string]$Name) {
+    if ($versionHeader -match "(?m)^#define $Name +(\d+)\s*$") { return [int]$Matches[1] }
+    throw "dimmer_version.h: $Name not found"
+}
+$appVersionHex = '0x{0:X6}' -f (((Get-VersionPart 'DIMMER_APP_VERSION_MAJOR') -shl 16) -bor ((Get-VersionPart 'DIMMER_APP_VERSION_MINOR') -shl 8) -bor (Get-VersionPart 'DIMMER_APP_VERSION_PATCH'))
+Write-Host "Application version $appVersionHex"
 $artifactDir = Join-Path $PSScriptRoot 'artifacts'
 New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
 function Invoke-Checked([string]$Exe,[string[]]$Arguments) {
@@ -37,7 +45,7 @@ try {
         Invoke-Checked 'cmake' @('--build',"$fwRoot/$($variant[0])",'-j','6')
     }
     Invoke-Checked "$CompilerBin/arm-none-eabi-objcopy.exe" @('-O','binary',"$fwRoot/build-app-slot/LED_Dimmer.elf","$fwRoot/build-app-slot/LED_Dimmer.bin")
-    Invoke-Checked $Python @("$fwRoot/bootloader/tools/package_image.py","$fwRoot/build-app-slot/LED_Dimmer.bin",'--version','0x200','--output',"$fwRoot/build-app-slot/LED_Dimmer.ldimg")
+    Invoke-Checked $Python @("$fwRoot/bootloader/tools/package_image.py","$fwRoot/build-app-slot/LED_Dimmer.bin",'--version',$appVersionHex,'--output',"$fwRoot/build-app-slot/LED_Dimmer.ldimg")
     Invoke-Checked "$fwRoot/build-host/Debug/test_boot.exe" @("$fwRoot/build-app-slot/LED_Dimmer.factory.bin")
     Invoke-Checked "$CompilerBin/arm-none-eabi-size.exe" @("$fwRoot/build-bootloader/DimmerBoot.elf","$fwRoot/build-app-slot/LED_Dimmer.elf","$fwRoot/build-target/LED_Dimmer.elf")
     Invoke-Checked "$CompilerBin/arm-none-eabi-objdump.exe" @('-h',"$fwRoot/build-bootloader/DimmerBoot.elf")

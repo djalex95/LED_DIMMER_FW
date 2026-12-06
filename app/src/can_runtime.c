@@ -17,6 +17,7 @@
 #include "n2k_stm32_hal2.h"
 #include "mx_fdcan1.h"
 #include "boot_shared.h"
+#include "dimmer_version.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -143,7 +144,7 @@ static void run(void *arg) {
     identity.device_class=30;identity.device_function=140;identity.industry=4;
     identity.channels=DIMMER_CHANNELS;identity.dimmable_mask=15;
     identity.heartbeat_ms=60000;identity.report_ms=1000;
-    strcpy(identity.model,"CAN LED Dimmer");strcpy(identity.software,"0.2.0-dev");
+    strcpy(identity.model,"CAN LED Dimmer");strcpy(identity.software,DIMMER_APP_VERSION_TEXT);
     strcpy(identity.model_version,"STM32C552RET6");
     identity.proprietary=true; /* 61184 schema 1/2 and 126720 replies */
     bridge=(can_bridge){.node=&node,.execute=execute,.state=state,.boot=boot_info()};

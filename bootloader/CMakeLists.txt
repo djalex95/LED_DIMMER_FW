@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
 project(DimmerBoot C ASM)
+# LED dimmer bootloader (DimmerBoot.elf/.hex). Built on its own (review/verify.ps1, with
+# arm-toolchain.cmake) or as part of the application tree (DIMMER_WITH_BOOTLOADER).
+include("${CMAKE_CURRENT_LIST_DIR}/../version.cmake")
 set(CMAKE_C_STANDARD 11)
 set(STM32_PACK_ROOT "$ENV{LOCALAPPDATA}/stm32cube/packs/STMicroelectronics" CACHE PATH "Installed ST packs")
 set(FW_DIR "${CMAKE_CURRENT_LIST_DIR}/..")
@@ -24,13 +27,13 @@ target_include_directories(DimmerBoot PRIVATE hal_conf include
  "${FW_DIR}/app/include" "${N2K_DIR}/include" "${N2K_DIR}/ports/stm32"
  "${STM32_PACK_ROOT}/CMSIS/6.3.0/CMSIS/Core/Include" "${STM32_PACK_ROOT}/stm32c5xx_dfp/2.1.0/Include"
  "${HAL_DIR}" "${STM32_PACK_ROOT}/stm32c5xx_hal_drivers/2.1.0/ll")
-target_compile_definitions(DimmerBoot PRIVATE STM32C552xx _RTE_ USE_EXTERNAL_ENV)
+target_compile_definitions(DimmerBoot PRIVATE STM32C552xx _RTE_ USE_EXTERNAL_ENV $<$<BOOL:${DIMMER_RELEASE}>:DIMMER_RELEASE>)
 target_compile_options(DimmerBoot PRIVATE -mcpu=cortex-m33 -mfpu=fpv5-sp-d16 -mfloat-abi=hard -mthumb -Os -g3
  -Wall -Wextra -ffunction-sections -fdata-sections -fstack-usage
  -include "${STM32_PACK_ROOT}/stm32c5xx_dfp/2.1.0/RTE_Components.h")
 target_link_options(DimmerBoot PRIVATE -mcpu=cortex-m33 -mfpu=fpv5-sp-d16 -mfloat-abi=hard -mthumb --specs=nano.specs -nostartfiles
  -Wl,--undefined=dimmer_bootloader_version -Wl,--undefined=dimmer_boot_info "-T${CMAKE_CURRENT_LIST_DIR}/bootloader.ld"
- -Wl,--gc-sections -Wl,-Map=DimmerBoot.map)
+ -Wl,--gc-sections "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/DimmerBoot.map")
 set_property(TARGET DimmerBoot APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/bootloader.ld")
 # Intel HEX keeps the gap before the boot info block empty (for STM32CubeProgrammer).
 add_custom_command(TARGET DimmerBoot POST_BUILD

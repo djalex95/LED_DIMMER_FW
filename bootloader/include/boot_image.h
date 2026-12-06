@@ -22,8 +22,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-/** @brief Bootloader version 0x00MMmmpp. */
-#define BOOT_VERSION 0x00010100u /* 1.1.0: CAN update (schema 2) */
+#include "dimmer_version.h"
+/** @brief Bootloader version 0x00MMmmpp, defined in dimmer_version.h (1.1.0: CAN update, schema 2). */
+#define BOOT_VERSION DIMMER_BOOT_VERSION
 /* Flash layout, see file header. */
 #define BOOT_FLASH_BASE 0x08000000u
 #define BOOT_META_BASE 0x08010000u

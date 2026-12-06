@@ -9,9 +9,9 @@ def git(*args):return subprocess.check_output(["git","-C",str(lib),*args])
 (review/"nmea-working-tree.patch").write_bytes(git("diff","--binary","HEAD"))
 (review/"nmea-status.txt").write_bytes(git("status","--short"))
 base=git("rev-parse","HEAD").decode().strip()
-allowed={".c",".h",".s",".S",".ld",".cmake",".txt",".md",".py",".ps1",".json",".ioc2",".yml",".yaml"}
+allowed={".c",".h",".s",".S",".ld",".cmake",".txt",".md",".py",".ps1",".json",".ioc2",".yml",".yaml",".sh",".ref"}
 files=[]
-for folder in ["app","bootloader","tests","docs","cmake","generated","user_modifiable","review","tools"]:
+for folder in ["app","bootloader","tests","docs","cmake","generated","user_modifiable","review","tools",".github"]:
     for p in (fw/folder).rglob("*"):
         if not p.is_file():continue
         rel=p.relative_to(fw)

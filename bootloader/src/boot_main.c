@@ -244,7 +244,7 @@ static void identity(n2k_identity *i)
     i->heartbeat_ms = 60000;
     i->proprietary = true;
     strcpy(i->model, "CAN LED Dimmer Bootloader");
-    strcpy(i->software, "boot 1.1.0");
+    strcpy(i->software, "boot " DIMMER_BOOT_VERSION_TEXT);
     strcpy(i->model_version, "STM32C552RET6");
 }
 
