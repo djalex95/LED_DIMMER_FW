@@ -1,24 +1,86 @@
+/**
+ * @file can_bridge.h
+ * @brief Glue between the NMEA 2000 node and the dimmer runtime.
+ *
+ * The bridge translates received N2K messages into dimmer commands:
+ * - switch bank control (PGN 127502) through can_bridge_output(),
+ * - private directed PGN 61184, schema 1 (reset fault, configure, query),
+ * - update schema 2 (INFO and ENTER only; the transfer itself is bootloader-only).
+ *
+ * It also publishes the channel state through n2k_observe_output().
+ * The bridge owns no hardware: the owner (can_runtime.c) supplies callbacks.
+ * See docs/CAN_INTEGRATION.md and docs/CAN_UPDATE_PROTOCOL.md.
+ */
 #ifndef CAN_BRIDGE_H
 #define CAN_BRIDGE_H
 #include "dimmer_runtime.h"
 #include "n2k.h"
 #include "boot_shared.h"
-/* Owner calls execute synchronously: success means executed, not queued. */
+
+/**
+ * @brief Executes one dimmer command.
+ *
+ * Owner calls execute synchronously: success means executed, not queued.
+ * @param context Owner context (can_bridge::context).
+ * @param command Command to execute.
+ * @return Result reported by the dimmer state machine.
+ */
 typedef dimmer_result (*can_execute_fn)(void *,const dimmer_command *);
+
+/**
+ * @brief Copies the current state of all channels.
+ * @param context Owner context (can_bridge::context).
+ * @param out     Receives DIMMER_CHANNELS channel states.
+ */
 typedef void (*can_state_fn)(void *,dimmer_channel [DIMMER_CHANNELS]);
-/* Firmware identity for the update protocol (schema 2), filled by the owner at start. */
+
+/** @brief Firmware identity for the update protocol (schema 2), filled by the owner at start. */
 typedef struct {
-    bool boot_present;     /* running from the boot slot behind a bootloader with info block */
-    uint32_t boot_version, app_version, app_length;
+    bool boot_present;     /**< Running from the boot slot behind a bootloader with info block. */
+    uint32_t boot_version, /**< Bootloader version 0x00MMmmpp (only valid if boot_present). */
+             app_version,  /**< Application version from the manifest header. */
+             app_length;   /**< Application image length in bytes from the manifest header. */
 } can_boot_info;
+
+/** @brief Bridge state. One instance, used only from the CAN task. */
 typedef struct {
-    n2k_node *node; void *context; can_execute_fn execute; can_state_fn state;
-    can_boot_info boot;
-    bool enter_update;     /* set by ENTER: owner resets into the bootloader after the reply */
+    n2k_node *node;         /**< N2K node used for replies and publications. */
+    void *context;          /**< Passed unchanged to execute and state. */
+    can_execute_fn execute; /**< Executes dimmer commands. */
+    can_state_fn state;     /**< Reads the dimmer state. */
+    can_boot_info boot;     /**< Firmware identity reported by update INFO. */
+    bool enter_update;      /**< Set by ENTER: owner resets into the bootloader after the reply. */
 } can_bridge;
+
+/**
+ * @brief Output callback of the N2K node for switch bank control (PGN 127502).
+ *
+ * duty 0 switches OFF and keeps LAST. A duty that only repeats the rounded
+ * current level keeps the finer 0.01 % level instead of overwriting it.
+ * @param context The can_bridge instance.
+ * @param channel Zero-based channel index.
+ * @param on      Requested switch state.
+ * @param duty    Requested level in percent (0..100).
+ * @return true if the command was executed (or nothing had to change).
+ */
 bool can_bridge_output(void *,uint8_t,bool,uint8_t);
+
+/**
+ * @brief Reports the current state of all channels to the N2K node.
+ *
+ * The node sends binary/load status when a value changed (n2k_observe_output()).
+ * @param bridge Bridge instance.
+ */
 void can_bridge_publish(can_bridge *);
-/* Private directed PGN 61184, schema 1 (CAN_INTEGRATION.md) and update schema 2
-   (CAN_UPDATE_PROTOCOL.md: INFO and ENTER only, transfer is bootloader-only). */
+
+/**
+ * @brief Handles a received private message (PGN 61184 / 126720).
+ *
+ * Private directed PGN 61184, schema 1 (CAN_INTEGRATION.md) and update schema 2
+ * (CAN_UPDATE_PROTOCOL.md: INFO and ENTER only, transfer is bootloader-only).
+ * Messages for other addresses, other vendors or replies are ignored.
+ * @param context The can_bridge instance.
+ * @param message Received message.
+ */
 void can_bridge_message(void *,const n2k_message *);
 #endif

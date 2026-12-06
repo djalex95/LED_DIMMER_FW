@@ -1,3 +1,8 @@
+/**
+ * @file test_settings.c
+ * @brief Host test of settings_store.c, dimmer_storage.c and the M24C04 page access
+ *        on a 512-byte EEPROM model, including power loss at every byte and lost write ACKs.
+ */
 #include "settings_store.h"
 #include "dimmer_storage.h"
 #include "n2k_persistence.h"
@@ -6,21 +11,30 @@
 #include <stdio.h>
 #include <string.h>
 typedef struct { uint8_t bytes[512]; int remaining; bool read_error, lost_ack; unsigned written; } memory;
+/** @brief EEPROM model read (fails if read_error is set). */
 static bool read_mem(void *ctx,uint16_t off,uint8_t *p,size_t n){memory *m=ctx;if(m->read_error || off+n>512)return false;memcpy(p,m->bytes+off,n);return true;}
+/** @brief EEPROM model write; stops after `remaining` bytes to simulate power loss. */
 static bool write_mem(void *ctx,uint16_t off,const uint8_t *p,size_t n){
     memory *m=ctx;if(off+n>512)return false;
     for(size_t i=0;i<n;i++){if(m->remaining==0)return false;m->bytes[off+i]=p[i];m->written++;if(m->remaining>0)m->remaining--;}
     return !(m->lost_ack && n==1 && p[0]==0xa5);
 }
+/** @brief Erased EEPROM (0xFF), no fault injection. */
 static void fresh(memory *m){memset(m,0,sizeof *m);memset(m->bytes,0xff,512);m->remaining=-1;}
+/** @brief settings_io bound to the model. */
 static settings_io io(memory *m){settings_io x={m,read_mem,write_mem};return x;}
 static void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(i*8));}
+/** @brief Output driver that reports NOT_READY while *ctx is true. */
 static dimmer_result fake_apply(void *ctx,unsigned i,bool on,uint16_t value){(void)i;(void)value;return on && *(bool *)ctx ? DIMMER_NOT_READY : DIMMER_OK;}
+/** @brief Snapshot with LAST 35 % and low light 5 % on all channels. */
 static void defaults(dimmer_snapshot *s){memset(s,0,sizeof *s);for(unsigned i=0;i<4;i++){s->channels[i].brightness=3500;s->channels[i].low_light=500;}}
 /* Verify page and A8-bank handling in the actual reusable M24C04 backend. */
+/** @brief M24C04 page read callback on the model (device 0x50/0x51 = upper address bit). */
 static bool page_read(void *ctx,uint8_t dev,uint8_t addr,uint8_t *p,size_t n){assert(dev==0x50 || dev==0x51);assert(addr+n<=256);return read_mem(ctx,(uint16_t)(((dev&1u)<<8)|addr),p,n);}
+/** @brief M24C04 page write callback; asserts that no write crosses a 16-byte page. */
 static bool page_write(void *ctx,uint8_t dev,uint8_t addr,const uint8_t *p,size_t n){assert(n<=16u-(addr&15u));assert(dev==0x50 || dev==0x51);return write_mem(ctx,(uint16_t)(((dev&1u)<<8)|addr),p,n);}
 static bool ready(void *ctx,uint8_t dev){(void)ctx;(void)dev;return true;}
+/** @brief Runs all checks; aborts via assert() on the first failure. */
 int main(void){
     memory m;settings_store store;settings_value v,got;dimmer_snapshot state,decoded;
     fresh(&m);assert(settings_open(&store,io(&m))==STORE_EMPTY);

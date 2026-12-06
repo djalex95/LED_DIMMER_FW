@@ -1,11 +1,26 @@
+/**
+ * @file boot_proto.c
+ * @brief CAN update protocol (schema 2): request filter, session handling and replies.
+ *
+ * Message layout of every request and reply (PGN 61184 single frame, PGN 126720 fast packet):
+ * - bytes 0..1: vendor word (little endian), must match boot_proto::vendor
+ * - byte 2:     schema (BOOT_SCHEMA)
+ * - byte 3:     opcode, BOOT_REPLY bit set in replies
+ * - byte 4:     session id (BEGIN/DATA/FINISH/ABORT) or token (INFO/ENTER/BOOT)
+ * - byte 5..:   opcode specific
+ *
+ * Full description: docs/CAN_UPDATE_PROTOCOL.md.
+ */
 #include "boot_proto.h"
 #include <string.h>
 
+/** @brief Reads a little-endian 32-bit value. */
 static uint32_t get32(const uint8_t *p)
 {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+/** @brief Writes a little-endian 32-bit value. */
 static void put32(uint8_t *p, uint32_t v)
 {
     for (unsigned i = 0; i < 4; i++) {
@@ -13,6 +28,7 @@ static void put32(uint8_t *p, uint32_t v)
     }
 }
 
+/** @brief Maps a flash/update result (boot_image.h) to a protocol result code. */
 static boot_res map(boot_result r)
 {
     switch (r) {
@@ -26,6 +42,12 @@ static boot_res map(boot_result r)
     return BOOT_RES_INVALID;
 }
 
+/**
+ * @brief Ends the running session (if any) and releases the owner.
+ *
+ * Already written flash is left as it is; the image stays invalid until a
+ * new session commits.
+ */
 static void end_session(boot_proto *p)
 {
     boot_update_abort(&p->update);
@@ -46,6 +68,7 @@ void boot_proto_init(boot_proto *p, const boot_io *io, uint16_t vendor, bool ecc
     p->image_valid = !ecc_fault && boot_image_valid(io, &p->image);
 }
 
+/** @brief Current mode as reported in INFO and ENTER/BOOT replies. */
 boot_mode boot_proto_mode(const boot_proto *p)
 {
     if (p->active) return BOOT_MODE_UPDATE;
@@ -53,6 +76,7 @@ boot_mode boot_proto_mode(const boot_proto *p)
     return p->image_valid ? BOOT_MODE_STANDBY : BOOT_MODE_WAIT;
 }
 
+/** @brief Ends a session whose owner was silent for BOOT_SESSION_TIMEOUT_MS. */
 void boot_proto_poll(boot_proto *p, uint32_t now)
 {
     if (p->active && (uint32_t)(now - p->session_since) >= BOOT_SESSION_TIMEOUT_MS) {
@@ -61,6 +85,7 @@ void boot_proto_poll(boot_proto *p, uint32_t now)
     }
 }
 
+/** @brief True after an accepted BOOT or after BOOT_IDLE_TIMEOUT_MS of silence, if a valid image exists and no session runs. */
 bool boot_proto_should_boot(const boot_proto *p, uint32_t now)
 {
     if (!p->image_valid || p->active) return false;
@@ -93,6 +118,14 @@ static void control_reply(const boot_proto *p, const n2k_message *in, n2k_messag
     }
 }
 
+/**
+ * @brief Builds the 26-byte INFO reply (PGN 126720).
+ *
+ * Bytes 6: mode, 7: flags (bit0 image valid, bit1 ECC fault), 8..11: bootloader
+ * version, 12..15: image version (0xFFFFFFFF if none), 16..19: image length,
+ * 20..23: write offset of the running session (0xFFFFFFFF if none),
+ * 24..25: maximum DATA block size.
+ */
 static void info_reply(const boot_proto *p, const n2k_message *in, n2k_message *out, uint8_t token)
 {
     memset(out, 0, sizeof *out);
@@ -116,6 +149,13 @@ static void info_reply(const boot_proto *p, const n2k_message *in, n2k_message *
     out->data[25] = (uint8_t)(BOOT_BLOCK_SIZE >> 8);
 }
 
+/**
+ * @brief BEGIN: validates the manifest header and starts a session.
+ *
+ * Byte 5 must be 0xFF, bytes 6.. carry the BOOT_HEADER_SIZE manifest header.
+ * A running session of another sender is refused with BUSY. Starting the
+ * session invalidates and erases the old image.
+ */
 static boot_res begin(boot_proto *p, const n2k_message *in)
 {
     uint8_t id = in->data[4];
@@ -142,6 +182,7 @@ static boot_res begin(boot_proto *p, const n2k_message *in)
     return BOOT_RES_OK;
 }
 
+/** @brief Checks that a session runs and belongs to the sender and session id of @p in. */
 static boot_res owned(const boot_proto *p, const n2k_message *in)
 {
     if (!p->active) return BOOT_RES_NOT_ACTIVE;
@@ -150,6 +191,13 @@ static boot_res owned(const boot_proto *p, const n2k_message *in)
     return BOOT_RES_OK;
 }
 
+/**
+ * @brief DATA: writes one block of the image.
+ *
+ * Byte 5: block length n (1..BOOT_BLOCK_SIZE), bytes 6..9: image offset,
+ * 10..13: CRC32 of the block, 14..: n data bytes. A fatal write error ends
+ * the session.
+ */
 static boot_res data(boot_proto *p, const n2k_message *in)
 {
     uint8_t n = in->data[5];
@@ -161,6 +209,12 @@ static boot_res data(boot_proto *p, const n2k_message *in)
     return r;
 }
 
+/**
+ * @brief FINISH: checks the complete image, writes the commit record and re-reads the image.
+ *
+ * A repeated FINISH of the same sender/session after a successful commit is
+ * answered with OK again (lost acknowledgement).
+ */
 static boot_res finish(boot_proto *p, const n2k_message *in)
 {
     /* Lost ACK after commit: repeat the positive answer to the same sender/session. */
@@ -182,6 +236,13 @@ static boot_res finish(boot_proto *p, const n2k_message *in)
     return r;
 }
 
+/**
+ * @brief Filters one received message and dispatches it to the opcode handler.
+ *
+ * Messages with a wrong PGN, length, vendor or schema and replies of other
+ * nodes are ignored (return false). Every accepted request restarts the idle
+ * timer; requests of the session owner also restart the session timer.
+ */
 bool boot_proto_handle(boot_proto *p, const n2k_message *in, n2k_message *out, uint32_t now)
 {
     boot_proto_poll(p, now);

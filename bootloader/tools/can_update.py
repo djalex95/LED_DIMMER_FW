@@ -36,10 +36,12 @@ APP_BASE = 0x08012000
 
 
 class UpdateError(Exception):
+    """Protocol or transport failure; main() prints it and exits with code 1."""
     pass
 
 
 def version_text(v):
+    """Formats a 0x00MMmmpp version as 'M.m.p' ('-' for none)."""
     return "-" if v in (0, 0xFFFFFFFF) else f"{v >> 16}.{(v >> 8) & 255}.{v & 255}"
 
 
@@ -48,11 +50,13 @@ class PythonCanTransport:
     """Any python-can interface, e.g. PEAK: interface=pcan channel=PCAN_USBBUS1."""
 
     def __init__(self, interface, channel, bitrate):
+        """Opens the python-can bus (lazy import of python-can)."""
         import can  # imported lazily: not needed for the other transports
         self.can = can
         self.bus = can.Bus(interface=interface, channel=channel, bitrate=bitrate)
 
     def send(self, can_id, data):
+        """Sends one extended CAN frame; waits while the TX queue is full."""
         msg = self.can.Message(arbitration_id=can_id, data=bytes(data), is_extended_id=True)
         for _ in range(200):  # TX queue full: wait instead of dropping a frame
             try:
@@ -63,12 +67,14 @@ class PythonCanTransport:
         raise UpdateError("CAN adapter does not accept frames (bus off or no other node?)")
 
     def recv(self, timeout):
+        """Returns (can_id, data) of the next extended data frame, or None after timeout."""
         msg = self.bus.recv(timeout)
         if msg is None or not msg.is_extended_id or msg.is_remote_frame or msg.is_error_frame:
             return None
         return msg.arbitration_id, bytes(msg.data)
 
     def close(self):
+        """Releases the adapter."""
         self.bus.shutdown()
 
 
@@ -81,6 +87,7 @@ class RawSocketCanTransport:
         self.sock.bind((channel,))
 
     def send(self, can_id, data):
+        """Sends one extended CAN frame; waits while the TX queue is full."""
         frame = struct.pack(self.FMT, can_id | socket.CAN_EFF_FLAG, len(data), bytes(data).ljust(8, b"\0"))
         for _ in range(200):
             try:
@@ -91,6 +98,7 @@ class RawSocketCanTransport:
         raise UpdateError("SocketCAN does not accept frames")
 
     def recv(self, timeout):
+        """Returns (can_id, data) of the next extended data frame, or None after timeout."""
         self.sock.settimeout(max(timeout, 0.0001))
         try:
             frame = self.sock.recv(16)
@@ -102,6 +110,7 @@ class RawSocketCanTransport:
         return can_id & socket.CAN_EFF_MASK, data[:dlc]
 
     def close(self):
+        """Releases the adapter."""
         self.sock.close()
 
 
@@ -122,10 +131,12 @@ class PipeTransport:
         threading.Thread(target=reader, daemon=True).start()
 
     def send(self, can_id, data):
+        """Sends one extended CAN frame; waits while the TX queue is full."""
         self.proc.stdin.write(f"{can_id:08X} {bytes(data).hex()}\n")
         self.proc.stdin.flush()
 
     def recv(self, timeout):
+        """Returns (can_id, data) of the next extended data frame, or None after timeout."""
         import queue
         try:
             return self.queue.get(timeout=max(timeout, 0.0001))
@@ -133,18 +144,21 @@ class PipeTransport:
             return None
 
     def close(self):
+        """Releases the adapter."""
         self.proc.stdin.close()
         self.proc.wait(5)
 
 
 # --------------------------------------------------------------------------- NMEA 2000 node
 def can_id(pgn, priority, src, dst):
+    """Builds a 29-bit NMEA 2000 CAN id (PDU1 PGNs carry the destination address)."""
     if (pgn >> 8) & 255 < 240:
         pgn = (pgn & 0x1FF00) | dst
     return (priority & 7) << 26 | pgn << 8 | src
 
 
 def decode_id(i):
+    """Splits a 29-bit CAN id into (pgn, source, destination); destination 255 for PDU2."""
     pgn = (i >> 8) & 0x1FFFF
     dst = 255
     if (pgn >> 8) & 255 < 240:
@@ -154,6 +168,7 @@ def decode_id(i):
 
 
 def name_fields(name):
+    """Decodes the fields of a 64-bit NMEA 2000 NAME."""
     return {"unique": name & 0x1FFFFF, "manufacturer": (name >> 21) & 0x7FF, "instance": (name >> 32) & 255,
             "function": (name >> 40) & 255, "class": (name >> 49) & 127, "industry": (name >> 60) & 7}
 
@@ -162,6 +177,7 @@ class Node:
     """Minimal NMEA 2000 participant: own address claim, fast packet, message queue."""
 
     def __init__(self, transport, manufacturer, address=249, verbose=False):
+        """Creates the node with a random unique number; call start() before use."""
         self.t = transport
         self.verbose = verbose
         unique = random.getrandbits(21)
@@ -174,6 +190,7 @@ class Node:
         self.pending = []
 
     def raw_send(self, pgn, dst, data, priority=6):
+        """Sends one message; PGNs in FAST_PACKET are split into fast-packet frames."""
         if pgn in FAST_PACKET:
             seq = (self.sequence & 7) << 5
             self.sequence += 1
@@ -186,9 +203,11 @@ class Node:
             self.t.send(can_id(pgn, priority, self.address, dst), data)
 
     def claim(self):
+        """Sends the own address claim (PGN 60928)."""
         self.raw_send(PGN_CLAIM, 255, struct.pack("<Q", self.name))
 
     def start(self):
+        """Claims the address and listens 300 ms for conflicts."""
         self.claim()
         end = time.monotonic() + 0.3
         while time.monotonic() < end:
@@ -252,7 +271,9 @@ class Node:
 
 # --------------------------------------------------------------------------- updater
 class Updater:
+    """Client side of the update protocol (schema 2) for one dimmer."""
     def __init__(self, node, manufacturer, industry=4, verbose=False):
+        """Builds the vendor word: manufacturer | 3 << 11 | industry << 13."""
         self.node = node
         self.vendor = manufacturer | 0x1800 | industry << 13
         self.verbose = verbose
@@ -262,14 +283,17 @@ class Updater:
         self.session = 0
 
     def head(self, op, ident):
+        """Common 5-byte request head: vendor, schema, opcode, session id/token."""
         return struct.pack("<HBBB", self.vendor, SCHEMA, op, ident)
 
     def is_reply(self, m, op, ident, pgn):
+        """True if message m is the reply of the target to opcode op with id ident on PGN pgn."""
         p, src, dst, d = m
         return (p == pgn and src == self.address and dst == self.node.address and len(d) >= 8 and
                 d[:5] == struct.pack("<HBBB", self.vendor, SCHEMA, op | 0x80, ident))
 
     def discover(self, address=None, timeout=1.5):
+        """Finds exactly one dimmer via ISO request for address claim; raises if none or several."""
         self.node.claims.clear()
         self.node.raw_send(PGN_ISO_REQUEST, 255, PGN_CLAIM.to_bytes(3, "little"))
         end = time.monotonic() + timeout
@@ -300,6 +324,7 @@ class Updater:
         self.node.wait(lambda m: False, 0.3)  # let the claim settle (250 ms rule)
 
     def control(self, op, ident, tail=b"\xff\xff\xff", timeout=1.0, retries=3, pgn_reply=PGN_CONTROL):
+        """Sends a control request on PGN 61184 and waits for the reply (with retries); returns the reply data."""
         for attempt in range(retries):
             self.node.raw_send(PGN_CONTROL, self.address, self.head(op, ident) + tail)
             m = self.node.wait(lambda m: self.is_reply(m, op, ident, pgn_reply), timeout)
@@ -310,6 +335,7 @@ class Updater:
         raise UpdateError(f"No answer to {OP_NAMES[op]}")
 
     def info(self):
+        """Queries mode, versions, image state and session offset (INFO)."""
         self.token = (self.token + 1) & 255
         d = self.control(OP_INFO, self.token, pgn_reply=PGN_DATA)
         if len(d) < 26:
@@ -321,25 +347,33 @@ class Updater:
 
     @staticmethod
     def result(d):
+        """Result name of a reply (byte 5)."""
         r = d[5]
         return RESULTS[r] if r < len(RESULTS) else str(r)
 
     def enter(self):
+        """Asks the running application to reset into the bootloader and waits until the device is back."""
         d = self.control(OP_ENTER, 0, b"UPD")
         if self.result(d) != "OK":
             raise UpdateError(f"ENTER refused: {self.result(d)} (standalone image without bootloader?)")
         self.wait_reappear(10)
 
     def boot(self):
+        """Asks the bootloader to start the installed image and waits until the device is back."""
         d = self.control(OP_BOOT, 0, b"RUN")
         if self.result(d) != "OK":
             raise UpdateError(f"BOOT refused: {self.result(d)}")
         self.wait_reappear(10)
 
     def abort(self):
+        """Aborts the session of this tool (idempotent); returns the result name."""
         return self.result(self.control(OP_ABORT, self.session))
 
     def flash(self, image, gap_ms=10, progress=print):
+        """Installs an .ldimg image: ENTER if needed, BEGIN, DATA blocks, FINISH, BOOT, then checks the running version.
+
+        Lost replies are retried; a SEQUENCE reply resumes at the offset the device reports.
+        """
         header, payload = parse_image(image)
         state = self.info()
         if state["mode"] == "APP":
@@ -407,6 +441,7 @@ class Updater:
 
 
 def parse_image(data):
+    """Checks an .ldimg file (header fields and CRCs) and returns (header, payload)."""
     if len(data) < HEADER_SIZE + 8:
         raise UpdateError("File too short for an .ldimg image")
     header, payload = data[:HEADER_SIZE], data[HEADER_SIZE:]
@@ -421,6 +456,7 @@ def parse_image(data):
 
 
 def main(argv=None):
+    """Command line entry point; returns the process exit code."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--interface", default="pcan", help="python-can interface (pcan), socketcan-raw, or pipe")
     p.add_argument("--channel", default="PCAN_USBBUS1", help="adapter channel, e.g. PCAN_USBBUS1 or can0")

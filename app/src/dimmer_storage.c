@@ -1,5 +1,10 @@
+/**
+ * @file dimmer_storage.c
+ * @brief Encoding of the dimmer snapshot (schema 1, 24 bytes; see dimmer_storage.h).
+ */
 #include "dimmer_storage.h"
 #include <string.h>
+/* Per channel 6 bytes: on, brightness lo/hi, low_light lo/hi, boot_max. */
 bool dimmer_storage_encode(const dimmer_snapshot *s,settings_value *v) {
     if(!s || !v)return false;
     settings_value out={0};out.key=SETTINGS_KEY_DIMMER;out.schema=1;out.length=24;

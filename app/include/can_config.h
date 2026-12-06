@@ -1,14 +1,22 @@
+/**
+ * @file can_config.h
+ * @brief Compile-time NMEA 2000 identity and queue sizes of the dimmer.
+ */
 #ifndef CAN_CONFIG_H
 #define CAN_CONFIG_H
 /* Development identity, matching the companion Cerbo driver's namespace.
    These defaults are NOT an assigned manufacturer/unique product identity.
    Override both for deployment; explicitly unique 21-bit IDs per device. */
 #ifndef DIMMER_CAN_MANUFACTURER
+/** @brief NMEA 2000 manufacturer code (11 bit). Development value, override for deployment. */
 #define DIMMER_CAN_MANUFACTURER 2042u
 #endif
 #ifndef DIMMER_CAN_UNIQUE_NUMBER
+/** @brief NAME unique number (21 bit). 0: UID hash for bench tests, not guaranteed unique. */
 #define DIMMER_CAN_UNIQUE_NUMBER 0u /* 0: UID hash for bench tests, not guaranteed unique. */
 #endif
+/** @brief Source address tried first during address claim. */
 #define DIMMER_CAN_PREFERRED_ADDRESS 40u
+/** @brief Depth of the CAN receive queue between ISR and CAN task (frames). */
 #define DIMMER_CAN_RX_DEPTH 128u
 #endif

@@ -1,5 +1,16 @@
+/**
+ * @file can_bridge.c
+ * @brief NMEA 2000 message handling of the application (see can_bridge.h).
+ *
+ * Private PGN 61184, common header (8 bytes):
+ * byte 0..1 vendor word (manufacturer | 0x1800 | industry << 13), byte 2 schema,
+ * byte 3 operation (bit 7 set = reply), byte 4 channel, bytes 5..7 operation data.
+ * Schema 1 operations: 1 reset fault, 2 configure (low-light %, start MAX), 3 query.
+ * Reply: byte 6 = dimmer_result, byte 7 = fault bits of the channel.
+ */
 #include "can_bridge.h"
 #include <string.h>
+/* Public API: see can_bridge.h. */
 bool can_bridge_output(void *ctx,uint8_t ch,bool on,uint8_t duty) {
     can_bridge *b=ctx;
     if(ch>=DIMMER_CHANNELS || duty>100)return false;
@@ -21,7 +32,18 @@ void can_bridge_publish(can_bridge *b) {
     for(uint8_t i=0;i<DIMMER_CHANNELS;i++)
         (void)n2k_observe_output(b->node,i,state[i].on,(uint8_t)(((state[i].on ? state[i].level : state[i].brightness)+50u)/100u));
 }
+/** @brief Stores a 32-bit value little endian. */
 static void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8*i));}
+/**
+ * @brief Answers update schema 2 requests while the application runs.
+ *
+ * INFO (op 1) is answered with a 26-byte fast packet on PGN 126720 (mode APP,
+ * bootloader present, versions, image length, block size 128). ENTER (op 2, data "UPD")
+ * sets can_bridge::enter_update if a bootloader is present. All other operations
+ * are NOT_SUPPORTED: the transfer runs in the bootloader only.
+ * @param b Bridge.
+ * @param m Request (vendor and address already checked).
+ */
 static void update_message(can_bridge *b,const n2k_message *m) {
     n2k_message reply=*m;reply.dst=m->src;reply.priority=6;reply.pgn=BOOT_PGN_CONTROL;reply.len=8;
     uint8_t op=m->data[3];reply.data[3]=(uint8_t)(op|BOOT_REPLY);
@@ -41,6 +63,7 @@ static void update_message(can_bridge *b,const n2k_message *m) {
     }
     (void)n2k_send(b->node,&reply);
 }
+/* Filters: node ready, PGN 61184/126720, addressed to us, valid source, own vendor word, no reply bit. */
 void can_bridge_message(void *ctx,const n2k_message *m) {
     can_bridge *b=ctx;n2k_node *n=b->node;
     if(n->state!=N2K_READY || (m->pgn!=BOOT_PGN_CONTROL && m->pgn!=BOOT_PGN_DATA) ||

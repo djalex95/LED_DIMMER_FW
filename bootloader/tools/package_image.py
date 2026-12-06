@@ -1,9 +1,15 @@
 """Package an objcopy binary linked at 0x08012000; no flashing/network access."""
 import argparse, pathlib, struct, zlib
-BASE=0x08012000
-CAPACITY=0x08080000-BASE
+BASE=0x08012000          # application slot (BOOT_APP_BASE)
+CAPACITY=0x08080000-BASE # bytes up to the end of the 512 KiB flash
+# commit record, identical to boot_image.c
 COMMIT=b"LDOK\x01\0\0\0\xa5\x5a\xc3\x3c\x96\x69\xf0\x0f"
 def package(data, version):
+    """Returns the 48-byte manifest header for image data (linked at BASE) with the given version.
+
+    min_boot is fixed to 1.0.0 (0x10000). Raises ValueError for a bad length or
+    vector table (wrong link address).
+    """
     if not 8 <= len(data) <= CAPACITY:
         raise ValueError("Invalid image length")
     sp, pc = struct.unpack_from("<II",data)
@@ -12,6 +18,9 @@ def package(data, version):
     h=struct.pack("<4s7I",b"LDIM",1,0x44494d31,BASE,version,0x10000,len(data),zlib.crc32(data))
     return h+struct.pack("<I",zlib.crc32(h))+bytes(12)
 def main():
+    """Writes <output> (.ldimg = header + image) and <output>.factory.bin
+    (manifest page with commit record, padding to 0x08012000, image).
+    """
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("binary",type=pathlib.Path);p.add_argument("--version",type=lambda x:int(x,0),required=True)
     p.add_argument("--output",type=pathlib.Path,required=True)

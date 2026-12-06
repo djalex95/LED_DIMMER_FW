@@ -1,18 +1,48 @@
+/**
+ * @file settings_store.c
+ * @brief Power-fail safe key/value store in two 256-byte EEPROM slots (A/B).
+ *
+ * Slot layout (format "LDS1"):
+ * | Offset  | Content                                              |
+ * |---------|------------------------------------------------------|
+ * | 0..3    | magic "LDS1"                                         |
+ * | 4       | format version (1)                                   |
+ * | 5       | reserved (0)                                         |
+ * | 6..7    | payload length                                       |
+ * | 8..11   | generation counter (higher = newer, wrap-safe)       |
+ * | 12..15  | reserved (0)                                         |
+ * | 16..247 | records: key, schema, length (u16), data             |
+ * | 248..251| CRC-32 over bytes 0..247                             |
+ * | 255     | commit marker 0xA5, written last                     |
+ *
+ * A write always goes to the inactive slot: clear marker, write and verify the
+ * block, then set the marker. A power loss leaves the old slot valid.
+ * Old "N2KS" records of the NMEA library are migrated read-only.
+ */
 #include "settings_store.h"
 #include <string.h>
+/* Slot geometry, see file header. */
 #define SLOT 256u
 #define HEADER 16u
 #define PAYLOAD_END 248u
 #define MARK 0xa5u
+/* Little-endian helpers. */
 static uint16_t get16(const uint8_t *p){return (uint16_t)((uint16_t)p[0]|(uint16_t)p[1]<<8);}
 static uint32_t get32(const uint8_t *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static void put16(uint8_t *p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
 static void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(i*8));}
+/** @brief CRC-32 (IEEE 802.3, reflected, init/xorout 0xFFFFFFFF). */
 uint32_t settings_crc32(const uint8_t *p,size_t n){
     uint32_t c=UINT32_MAX;
     while(n--){c^=*p++;for(unsigned i=0;i<8;i++)c=(c>>1)^((0u-(c&1u))&0xedb88320u);}
     return ~c;
 }
+/**
+ * @brief Validates one slot and extracts its records.
+ * @param b Slot content (256 bytes).
+ * @param v Receives up to SETTINGS_KEYS values.
+ * @return STORE_OK, STORE_CORRUPT or STORE_UNSUPPORTED (newer format).
+ */
 static store_result decode(const uint8_t *b,settings_value *v){
     memset(v,0,sizeof(settings_value)*SETTINGS_KEYS);
     if(b[255]!=MARK || memcmp(b,"LDS1",4) || get32(b+248)!=settings_crc32(b,248))return STORE_CORRUPT;
@@ -31,7 +61,9 @@ static store_result decode(const uint8_t *b,settings_value *v){
     }
     return STORE_OK;
 }
+/** @brief Wrap-safe comparison of generation counters: true if @p a is newer than @p b. */
 static bool newer(uint32_t a,uint32_t b){uint32_t d=a-b;return d && d<0x80000000u;}
+/* Public API: see settings_store.h. Picks the newest valid slot. */
 store_result settings_open(settings_store *s,settings_io io){
     uint8_t blocks[2][SLOT];settings_value a[SETTINGS_KEYS],b[SETTINGS_KEYS];
     memset(s,0,sizeof *s);s->io=io;s->active_slot=-1;
@@ -64,6 +96,7 @@ store_result settings_get(const settings_store *s,uint8_t key,settings_value *ou
     for(unsigned i=0;i<SETTINGS_KEYS;i++)if(s->values[i].key==key){*out=s->values[i];return STORE_OK;}
     return STORE_NOT_FOUND;
 }
+/* Rewrites all records into the inactive slot, then commits with the marker byte. */
 store_result settings_put(settings_store *s,const settings_value *value){
     uint8_t block[SLOT]={0},verify[SLOT];
     if(!s || !value || !value->key || !value->schema || value->length>SETTINGS_VALUE_MAX)return STORE_INVALID;

@@ -1,3 +1,4 @@
+"""Unit tests for bootloader/tools/package_image.py (header layout, vector and length checks)."""
 import importlib.util, pathlib, struct, unittest, zlib
 spec=importlib.util.spec_from_file_location("package_image", pathlib.Path(__file__).parents[1]/"tools/package_image.py")
 p=importlib.util.module_from_spec(spec);spec.loader.exec_module(p)

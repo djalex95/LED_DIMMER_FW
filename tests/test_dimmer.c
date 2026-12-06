@@ -1,17 +1,28 @@
+/**
+ * @file test_dimmer.c
+ * @brief Host test of the channel state machine and button gestures (dimmer.c):
+ *        click, double click, long press, dimming, low light, faults, restore.
+ */
 #include "dimmer.h"
 #include <assert.h>
 #include <stdio.h>
+/** @brief Recorded output state of the fake hardware. */
 typedef struct { bool on[4]; uint16_t duty[4]; dimmer_result result; unsigned calls; } hardware;
+/** @brief Fake output driver: records the requested state, returns hardware::result. */
 static dimmer_result apply(void *ctx,unsigned i,bool on,uint16_t duty) {
     hardware *h=ctx; ++h->calls;
     if(h->result!=DIMMER_OK) return h->result;
     h->on[i]=on;h->duty[i]=duty;return DIMMER_OK;
 }
+/** @brief Fresh dimmer on cleared fake hardware. */
 static void init(dimmer *d,hardware *h) { *h=(hardware){0};dimmer_init(d,apply,h); }
+/** @brief Feeds a button input change (bit mask of pressed buttons) at time @p at. */
 static void edge(dimmer *d,uint8_t mask,uint32_t at) {
     dimmer_buttons_poll(d,mask,at);dimmer_buttons_poll(d,mask,at+DIMMER_DEBOUNCE_MS);
 }
+/** @brief Short press of button @p i (80 ms). */
 static void click(dimmer *d,unsigned i,uint32_t at) { edge(d, (uint8_t)(1u<<i),at);edge(d,0,at+80); }
+/** @brief Runs all checks; aborts via assert() on the first failure. */
 int main(void) {
     dimmer d;hardware h;init(&d,&h);
     assert(!d.channels[0].on && h.calls==4);

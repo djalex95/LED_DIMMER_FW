@@ -1,3 +1,15 @@
+/**
+ * @file can_runtime.c
+ * @brief CAN task: FDCAN1 (250 kbit/s), NMEA 2000 node and CAN bridge.
+ *
+ * - The FDCAN RX FIFO 0 interrupt copies frames into a queue (DIMMER_CAN_RX_DEPTH).
+ * - The task (priority 3, 1 ms loop) feeds the frames into the N2K node, polls
+ *   the node (address claim, heartbeat, status reports) and the bridge.
+ * - NMEA 2000 settings (address, instances, texts) are stored 10 s after a change.
+ * - Bus-off: CAN standby, peripheral re-initialised, new claim after 1 s.
+ * - Update request (ENTER): the reply is sent, then the MCU resets into the bootloader.
+ * - can_runtime_error() drives the ERR LED (claim failed, storage error, frame loss in the last 10 s).
+ */
 #include "can_runtime.h"
 #include "can_config.h"
 #include "can_bridge.h"
@@ -10,6 +22,7 @@
 #include "queue.h"
 #include <string.h>
 #include <stdio.h>
+/* Node, bridge and static RTOS objects of the CAN task. */
 static n2k_node node;
 static can_bridge bridge;
 static hal_fdcan_handle_t *can;
@@ -18,10 +31,13 @@ static StackType_t stack[2048];
 static StaticQueue_t rx_tcb;
 static uint8_t rx_memory[DIMMER_CAN_RX_DEPTH*sizeof(n2k_frame)];
 static QueueHandle_t rx;
+/* Status for the LEDs, written by the CAN task (and send path), read by the control task. */
 static volatile bool failed=true;
 static volatile uint32_t last_activity;
 static volatile bool activity_seen;
+/** @brief Diagnostic counters for the debugger: queue overflows, lost FIFO frames, bus-off events, foreign replies. */
 volatile uint32_t dimmer_can_rx_dropped, dimmer_can_hw_lost, dimmer_can_bus_offs, dimmer_can_reply_mismatch;
+/** @brief Request id of the last command submitted by the CAN task. */
 static uint32_t request_id;
 /* Identity of bootloader and running image for INFO (schema 2). Only an image linked
    for the boot slot and started by a bootloader with info block can enter update mode. */
@@ -47,13 +63,21 @@ static __attribute__((noreturn)) void enter_bootloader(void) {
     TAMP->BKP0R=BOOT_REQUEST_UPDATE;TAMP->BKP1R=~BOOT_REQUEST_UPDATE;__DSB();
     NVIC_SystemReset();
 }
+/** @brief Current time in ms from the RTOS tick. */
 static uint32_t now_ms(void) { return (uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS); }
+/* n2k_callbacks: send/cancel frames through the HAL2 port, read state, execute commands. */
 static bool send_frame(void *ctx,const n2k_frame *f) {
     (void)ctx;bool ok=n2k_hal2_send(can,f);
     if(ok){last_activity=now_ms();activity_seen=true;}return ok;
 }
 static bool cancel(void *ctx) { (void)ctx;return n2k_hal2_cancel(can); }
 static void state(void *ctx,dimmer_channel out[DIMMER_CHANNELS]) { (void)ctx;dimmer_runtime_get_state(out); }
+/**
+ * @brief Submits a command to the control task and waits for its reply.
+ * @param ctx     Unused.
+ * @param command Command (request_id is assigned here).
+ * @return Result of the execution, or DIMMER_NOT_READY if the queue was full.
+ */
 static dimmer_result execute(void *ctx,const dimmer_command *command) {
     (void)ctx;dimmer_command c=*command;c.request_id=++request_id;
     if(!dimmer_runtime_submit(&c))return DIMMER_NOT_READY;
@@ -68,7 +92,9 @@ static dimmer_result execute(void *ctx,const dimmer_command *command) {
         vTaskDelay(pdMS_TO_TICKS(1));
     }
 }
+/** @brief FDCAN1 interrupt line 0 (RX FIFO 0). */
 void FDCAN1_IT0_IRQHandler(void) { HAL_FDCAN_Line0_IRQHandler(can); }
+/** @brief HAL callback: moves up to 32 received frames into the RX queue, counts losses. */
 void HAL_FDCAN_RxFifo0Callback(hal_fdcan_handle_t *h,uint32_t flags) {
     if(h!=can || !rx)return;
     if(flags&HAL_FDCAN_IT_RX_FIFO_0_MSG_LOST)dimmer_can_hw_lost++;
@@ -77,6 +103,7 @@ void HAL_FDCAN_RxFifo0Callback(hal_fdcan_handle_t *h,uint32_t flags) {
         if(xQueueSendFromISR(rx,&f,&wake)!=pdPASS)dimmer_can_rx_dropped++;
     portYIELD_FROM_ISR(wake);
 }
+/** @brief Enables the RX interrupt, starts FDCAN1 and takes the transceiver out of standby. */
 static bool enable_can(void) {
     if(HAL_FDCAN_SetInterruptGroupsToLine(can,HAL_FDCAN_IT_GROUP_RX_FIFO_0,HAL_FDCAN_IT_LINE_0)!=HAL_OK ||
        HAL_FDCAN_EnableInterrupts(can,HAL_FDCAN_IT_RX_FIFO_0_NEW_MSG|HAL_FDCAN_IT_RX_FIFO_0_MSG_LOST)!=HAL_OK ||
@@ -87,6 +114,14 @@ static bool enable_can(void) {
     GPIOB->BSRR=1u<<(14+16); /* CAN_STBY low: normal operation. */
     return true;
 }
+/**
+ * @brief CAN task body.
+ *
+ * Loads the stored N2K settings (suspends itself if the store is unusable), builds the
+ * identity (NAME unique number from the UID hash if DIMMER_CAN_UNIQUE_NUMBER is 0,
+ * serial = UID), starts the node and runs the loop described in the file header.
+ * @param arg Unused.
+ */
 static void run(void *arg) {
     (void)arg;
     n2k_settings settings={0};settings.address=DIMMER_CAN_PREFERRED_ADDRESS;
@@ -167,6 +202,7 @@ static void run(void *arg) {
         vTaskDelay(pdMS_TO_TICKS(1));
     }
 }
+/* Public API: see can_runtime.h. Activity = frame within the last 80 ms. */
 bool can_runtime_error(void) {return failed;}
 bool can_runtime_activity(uint32_t now) {return activity_seen && (uint32_t)(now-last_activity)<80u;}
 bool can_runtime_start(void) {

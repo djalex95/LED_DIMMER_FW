@@ -1,3 +1,7 @@
+/**
+ * @file test_current_average.c
+ * @brief Host test of the current averaging filter (current_average.c).
+ */
 #include "current_average.h"
 #include <assert.h>
 #include <stdio.h>

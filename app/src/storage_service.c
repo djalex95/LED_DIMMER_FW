@@ -1,3 +1,13 @@
+/**
+ * @file storage_service.c
+ * @brief Storage task: the only user of the M24C04 EEPROM (I2C1).
+ *
+ * At start the task opens the settings store and caches the stored values of
+ * both clients (dimmer, NMEA 2000). Afterwards it executes write requests from
+ * a queue, one inflight request per client, and reports the result in a
+ * per-client completion queue. The EEPROM write protect (PC8) is released only
+ * while a write runs.
+ */
 #include "storage_service.h"
 #include "dimmer_storage.h"
 #include "n2k_m24c04.h"
@@ -6,7 +16,9 @@
 #include "task.h"
 #include "queue.h"
 #include <string.h>
+/** @brief Queued write request. */
 typedef struct { settings_value value; uint32_t revision; } request;
+/* Store state; written by the worker task only (boot values under critical section). */
 static settings_store store;
 static settings_value boot_values[2];
 static store_result boot_status=STORE_NOT_READY;
@@ -16,7 +28,9 @@ static StackType_t task_stack[2048];
 static QueueHandle_t requests, completions[2];
 static StaticQueue_t request_control,completion_control[2];
 static uint8_t request_memory[4*sizeof(request)],completion_memory[2][sizeof(storage_completion)];
+/** @brief Maps a settings key to the client index (0 dimmer, 1 N2K, -1 unknown). */
 static int client(uint8_t key){return key==SETTINGS_KEY_DIMMER ? 0 : key==SETTINGS_KEY_N2K ? 1 : -1;}
+/* EEPROM adapter for n2k_m24c04 on top of the HAL2 I2C master API (20 ms timeout). */
 static bool read_page(void *ctx,uint8_t dev,uint8_t addr,uint8_t *out,size_t len){
     return HAL_I2C_MASTER_MemRead(ctx,(uint32_t)dev<<1,addr,HAL_I2C_MEM_ADDR_8BIT,out,(uint32_t)len,20)==HAL_OK;
 }
@@ -25,12 +39,14 @@ static bool write_page(void *ctx,uint8_t dev,uint8_t addr,const uint8_t *in,size
 }
 static bool ready(void *ctx,uint8_t dev){return HAL_I2C_MASTER_PollForSlaveReady(ctx,(uint32_t)dev<<1,10)==HAL_OK;}
 static n2k_m24c04 eeprom;
+/* settings_io adapter; write_bytes() releases write protect around each write. */
 static bool read_bytes(void *ctx,uint16_t off,uint8_t *out,size_t n){return n2k_m24c04_read(ctx,off,out,n);}
 static bool write_bytes(void *ctx,uint16_t off,const uint8_t *in,size_t n){
     GPIOC->BSRR=1u<<(8+16); /* WP low only for the complete page-write/ACK sequence. */
     bool ok=n2k_m24c04_write(ctx,off,in,n);
     GPIOC->BSRR=1u<<8;return ok;
 }
+/** @brief Checks that the stored records of both clients decode; makes the store read-only otherwise. */
 static store_result validate_loaded(void){
     settings_value v;dimmer_snapshot d;n2k_settings n;
     if(settings_get(&store,SETTINGS_KEY_DIMMER,&v)==STORE_OK){
@@ -43,11 +59,16 @@ static store_result validate_loaded(void){
     }
     return STORE_OK;
 }
+/** @brief Opens the store and validates its content. */
 static store_result open_store(settings_io io){
     store_result r=settings_open(&store,io);
     if(r==STORE_OK){store_result v=validate_loaded();if(v!=STORE_OK){store.writable=false;r=v;}}
     return r;
 }
+/**
+ * @brief Storage task (priority 1). Opens the store (with 5 retries on I2C errors) and serves requests.
+ * @param arg Unused.
+ */
 static void worker(void *arg){
     (void)arg;
     eeprom=(n2k_m24c04){0};eeprom.context=mx_i2c1_i2c_gethandle();eeprom.base_address=0x50;
@@ -73,6 +94,7 @@ static void worker(void *arg){
         if(index>=0)(void)xQueueOverwrite(completions[index],&done);
     }
 }
+/* Public API: see storage_service.h. */
 bool storage_service_start(void){
     if(initialized)return false;
     requests=xQueueCreateStatic(4,sizeof(request),request_memory,&request_control);

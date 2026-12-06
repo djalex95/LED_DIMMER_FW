@@ -1,7 +1,17 @@
-/* Bootloader entry: validate and start the application, or stay and serve the
- * CAN update protocol (schema 2, see docs/CAN_UPDATE_PROTOCOL.md).
+/**
+ * @file boot_main.c
+ * @brief Bootloader entry: validate and start the application, or stay and serve the
+ *        CAN update protocol (schema 2, see docs/CAN_UPDATE_PROTOCOL.md).
+ *
  * The application is always started through a fresh reset, never from a running
- * HAL/CAN state: the fast path below jumps before any peripheral is initialised. */
+ * HAL/CAN state: the fast path below jumps before any peripheral is initialised.
+ *
+ * Update mode is entered when
+ * - no valid image is stored,
+ * - the application requested it via TAMP BKP0R/BKP1R (BOOT_REQUEST_UPDATE),
+ * - a flash ECC error occurred (BOOT_REQUEST_ECC, set by NMI_Handler), or
+ * - button BTN4 (PA7) is held LOW during reset.
+ */
 #include "boot_flash.h"
 #include "boot_proto.h"
 #include "can_config.h"
@@ -12,22 +22,32 @@
 #include "stm32_hal.h"
 #include <string.h>
 
+/** @brief Bootloader version (0x00MMmmpp), kept in the ELF for tools and the debugger. */
 __attribute__((used)) const uint32_t dimmer_bootloader_version = BOOT_VERSION;
-/* Fixed identification block read by the application (INFO) and the updater. */
+/**
+ * @brief Fixed identification block at 0x0800FFE0 (section .boot_info), read by the
+ *        application (INFO) and the updater: magic "LDBT", version, ~version, reserved.
+ */
 __attribute__((used, section(".boot_info"))) const uint32_t dimmer_boot_info[8] = {
     BOOT_INFO_MAGIC, BOOT_VERSION, ~BOOT_VERSION, 0xFFFFFFFFu,
     0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
 
-/* Debugger: 1 validating, 2 update mode, 3 jumping, 4 CPU fault, 5 init failure, 6 ECC reset */
+/** @brief Debugger: 1 validating, 2 update mode, 3 jumping, 4 CPU fault, 5 init failure, 6 ECC reset */
 volatile uint32_t dimmer_boot_state;
+/** @brief Number of CAN bus-off recoveries in update mode (debugger). */
 volatile uint32_t dimmer_boot_bus_offs;
 
+/** @brief Drives @p pin of port @p p as push-pull output with level @p high (register access, no HAL). */
 static void output(GPIO_TypeDef *p, unsigned pin, bool high)
 {
     p->BSRR = 1u << (pin + (high ? 0 : 16));
     p->MODER = (p->MODER & ~(3u << (pin * 2))) | (1u << (pin * 2));
 }
 
+/**
+ * @brief Puts all outputs into their safe state: PWM gates and channel enables off,
+ *        CAN transceiver in standby, EEPROM write-protected, BLE module in reset.
+ */
 static void safe_outputs(void)
 {
     RCC->AHB2ENR |= RCC_AHB2ENR_GPIOAEN | RCC_AHB2ENR_GPIOBEN | RCC_AHB2ENR_GPIOCEN | RCC_AHB2ENR_GPIOEEN;
@@ -42,7 +62,7 @@ static void safe_outputs(void)
     output(GPIOA, 15, false); /* BLE reset, open drain */
 }
 
-/* TAMP backup registers: handover from the application and ECC marker. */
+/** @brief Enables access to the TAMP backup registers (handover from the application, ECC marker). */
 static void backup_access(void)
 {
     RCC->APB3ENR |= RCC_APB3ENR_RTCAPBEN;
@@ -51,6 +71,10 @@ static void backup_access(void)
     __DSB();
 }
 
+/**
+ * @brief Reads and clears the handover request in TAMP BKP0R/BKP1R.
+ * @return The request magic, or 0 if none (BKP1R must be the complement of BKP0R).
+ */
 static uint32_t take_request(void)
 {
     backup_access();
@@ -60,6 +84,7 @@ static uint32_t take_request(void)
     return check == ~magic ? magic : 0;
 }
 
+/** @brief Stores request @p magic in TAMP BKP0R/BKP1R and resets the MCU. */
 static __attribute__((noreturn)) void reset_with(uint32_t magic)
 {
     backup_access();
@@ -69,6 +94,10 @@ static __attribute__((noreturn)) void reset_with(uint32_t magic)
     NVIC_SystemReset();
 }
 
+/**
+ * @brief Starts the application: clears CONTROL/BASEPRI/FAULTMASK and stack limits,
+ *        loads MSP/PSP with @p sp (r0) and branches to @p pc (r1).
+ */
 __attribute__((naked, noreturn)) static void jump_to_app(uint32_t sp __attribute__((unused)),
                                                          uint32_t pc __attribute__((unused)))
 {
@@ -77,6 +106,7 @@ __attribute__((naked, noreturn)) static void jump_to_app(uint32_t sp __attribute
                    "dsb\nisb\ncpsie i\nbx r1\n");
 }
 
+/** @brief NMI: a double ECC error resets into update mode (BOOT_REQUEST_ECC), any other NMI halts safely. */
 void NMI_Handler(void)
 {
     safe_outputs();
@@ -91,6 +121,7 @@ void NMI_Handler(void)
     for (;;) __WFI();
 }
 
+/** @brief CPU fault: safe outputs, then halt (state 4 for the debugger). */
 void HardFault_Handler(void)
 {
     safe_outputs();
@@ -98,11 +129,13 @@ void HardFault_Handler(void)
     for (;;) __WFI();
 }
 
+/** @brief 1 ms HAL time base (update mode only). */
 void SysTick_Handler(void)
 {
     HAL_IncTick();
 }
 
+/** @brief True if BTN4 (PA7) is held LOW: forces update mode even with a valid image. */
 static bool recovery_button(void)
 {
     /* Input with internal pull-up (harmless beside an external one), then settle and
@@ -118,11 +151,13 @@ static bool recovery_button(void)
     return low == 8u;
 }
 
+/** @brief True on the expected device: 512 KiB flash and bank swap not active. */
 static bool hardware_supported(void)
 {
     return *(volatile uint16_t *)FLASHSIZE_BASE == 512u && !(FLASH->OPTSR_CUR & FLASH_OPTSR_CUR_SWAP_BANK);
 }
 
+/** @brief Initialisation failed: ERR LED (PB10) on, halt (state 5). */
 static __attribute__((noreturn)) void halt_error(void)
 {
     dimmer_boot_state = 5;
@@ -132,22 +167,28 @@ static __attribute__((noreturn)) void halt_error(void)
 
 /* ---------------------------------------------------------------- update mode */
 
+/** @brief NMEA 2000 node (address claim, product info, transport). */
 static n2k_node node;
+/** @brief Update protocol state. */
 static boot_proto proto;
+/** @brief FDCAN1 handle from mx_fdcan1_init(). */
 static hal_fdcan_handle_t *can;
 
+/** @brief n2k callback: sends one CAN frame. */
 static bool send_frame(void *ctx, const n2k_frame *f)
 {
     (void)ctx;
     return n2k_hal2_send(can, f);
 }
 
+/** @brief n2k callback: cancels pending transmissions (address change). */
 static bool cancel_tx(void *ctx)
 {
     (void)ctx;
     return n2k_hal2_cancel(can);
 }
 
+/** @brief n2k callback: passes addressed messages to the update protocol and sends the reply. */
 static void on_message(void *ctx, const n2k_message *m)
 {
     (void)ctx;
@@ -156,12 +197,14 @@ static void on_message(void *ctx, const n2k_message *m)
     if (boot_proto_handle(&proto, m, &reply, HAL_GetTick())) (void)n2k_send(&node, &reply);
 }
 
+/** @brief True when no frame is queued in the node or pending in the CAN controller. */
 static bool tx_idle(void)
 {
     return node.tx_count == 0 &&
            HAL_FDCAN_GetTxBufferMessageStatus(can, HAL_FDCAN_TX_BUFFER_ALL) == HAL_FDCAN_TX_BUFFER_NOT_PENDING;
 }
 
+/** @brief Initialises and starts FDCAN1 and enables the transceiver. */
 static bool start_can(void)
 {
     can = mx_fdcan1_init();
@@ -170,6 +213,12 @@ static bool start_can(void)
     return true;
 }
 
+/**
+ * @brief Fills the NMEA 2000 identity of the bootloader.
+ *
+ * Uses the same NAME (manufacturer, unique number from the UID hash) as the
+ * application, so the updater finds the device again after ENTER.
+ */
 static void identity(n2k_identity *i)
 {
     memset(i, 0, sizeof *i);
@@ -199,6 +248,14 @@ static void identity(n2k_identity *i)
     strcpy(i->model_version, "STM32C552RET6");
 }
 
+/**
+ * @brief Update mode main loop: HAL, clock and CAN init, then serve the update protocol
+ *        until a valid image should be started (via reset).
+ *
+ * Handles CAN bus-off (restart after 1 s), drives the status LEDs and leaves
+ * by reset once boot_proto_should_boot() is true.
+ * @param ecc_fault Entered after a flash ECC error: the stored image is not trusted.
+ */
 static __attribute__((noreturn)) void update_mode(bool ecc_fault)
 {
     dimmer_boot_state = 2;
@@ -258,6 +315,12 @@ static __attribute__((noreturn)) void update_mode(bool ecc_fault)
     }
 }
 
+/**
+ * @brief Boot decision directly after reset.
+ *
+ * Starts a valid application without touching any peripheral except GPIO,
+ * otherwise enters update_mode(). Does not return.
+ */
 int main(void)
 {
     safe_outputs();
@@ -287,4 +350,5 @@ int main(void)
 
 /* CMSIS __cmsis_start already copied .data and cleared .bss. No constructors,
    heap, stdio or operating-system calls are used by this boot-stage binary. */
+/** @brief Reset entry called by the CMSIS startup code; replaces the C library start-up. */
 __attribute__((noreturn)) void _start(void) { (void)main(); for (;;) __WFI(); }

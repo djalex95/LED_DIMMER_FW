@@ -1,5 +1,10 @@
+/**
+ * @file current_average.c
+ * @brief Block mean of current samples (see current_average.h).
+ */
 #include "current_average.h"
 #include <stddef.h>
+/* Public API: see current_average.h. */
 bool current_average_begin(current_average *a, uint32_t expected) {
     if (!a) return false;
     *a=(current_average){0};

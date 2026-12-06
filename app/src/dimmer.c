@@ -1,7 +1,26 @@
+/**
+ * @file dimmer.c
+ * @brief Channel state machine and push-button gestures (see dimmer.h).
+ *
+ * All state changes go through apply_level(), which calls the hardware callback
+ * first and updates the state only when the hardware accepted the request.
+ * Every persisted change increments dimmer::revision for the delayed save.
+ */
 #include "dimmer.h"
 #include <string.h>
+/** @brief Wrap-safe time difference in ms. */
 static uint32_t elapsed(uint32_t now, uint32_t then) { return now - then; }
 /* remember=false applies a level without making it the new LAST brightness (MAX start). */
+/**
+ * @brief Applies on/off and a level to one channel.
+ * @param d        Instance.
+ * @param i        Channel.
+ * @param on       Requested state.
+ * @param value    Level in 0.01 %, 0 = keep LAST (only allowed with on=false).
+ * @param remember true: @p value becomes the new LAST brightness.
+ * @param now      Current time in ms.
+ * @return Result of validation or of the hardware callback.
+ */
 static dimmer_result apply_level(dimmer *d, unsigned i, bool on, uint16_t value, bool remember, uint32_t now) {
     if (!d || i >= DIMMER_CHANNELS || value > DIMMER_FULL_SCALE || ((value && value < DIMMER_MIN_LIGHT) || (on && !value))) return DIMMER_INVALID;
     dimmer_channel *c=&d->channels[i];
@@ -22,19 +41,23 @@ static dimmer_result apply_level(dimmer *d, unsigned i, bool on, uint16_t value,
     if(changed) { d->revision++; d->changed_at=now; }
     return DIMMER_OK;
 }
+/** @brief User level change: the applied level also becomes LAST. */
 static dimmer_result set_internal(dimmer *d, unsigned i, bool on, uint16_t value, uint32_t now) {
     return apply_level(d,i,on,value,true,now);
 }
 /* A user command (button, CAN, later BLE) supersedes a pending automatic restore, even if it fails. */
+/** @brief Drops a pending restore of channel @p i (counts as a persisted change). */
 static void cancel_restore(dimmer *d, unsigned i, uint32_t now) {
     dimmer_channel *c=&d->channels[i];
     if(c->restore_pending) { c->restore_pending=false; d->revision++; d->changed_at=now; }
 }
+/** @brief Level change requested by a user (button, CAN, BLE); a failure cancels a pending restore. */
 static dimmer_result user_set(dimmer *d, unsigned i, bool on, uint16_t value, uint32_t now) {
     dimmer_result result=set_internal(d,i,on,value,now);
     if(result!=DIMMER_OK) cancel_restore(d,i,now);
     return result;
 }
+/* Public API: see dimmer.h. */
 void dimmer_init(dimmer *d, dimmer_apply apply, void *context) {
     memset(d,0,sizeof *d); d->apply=apply; d->context=context;
     for (unsigned i=0;i<DIMMER_CHANNELS;i++) {
@@ -70,6 +93,16 @@ dimmer_result dimmer_reset_fault(dimmer *d, unsigned i) {
     if(result==DIMMER_OK) d->channels[i].faults=0;
     return result; /* Clearing never switches a channel on. */
 }
+/*
+ * Gesture evaluation per button:
+ * - debounce raw input for DIMMER_DEBOUNCE_MS,
+ * - short click: toggle with LAST, executed only after DIMMER_DOUBLE_MS without a second click,
+ * - second click within DIMMER_DOUBLE_MS: 100 % (switches on if needed),
+ * - hold >= DIMMER_HOLD_MS from OFF: switch on with the low-light level,
+ * - hold while ON: ramp between DIMMER_MIN_LIGHT and 100 % in DIMMER_RAMP_MS;
+ *   the direction alternates with every new hold (next_down).
+ * suppress blocks the rest of a press that was already handled (e.g. by a CAN command or a trip).
+ */
 void dimmer_buttons_poll(dimmer *d, uint8_t mask, uint32_t now) {
     for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
         dimmer_button *b=&d->buttons[i]; dimmer_channel *c=&d->channels[i];
@@ -137,6 +170,7 @@ void dimmer_saved(dimmer *d, uint32_t revision) {
     if(revision==d->revision) d->saved_revision=revision;
 }
 
+/* Startup restore: validate everything first, then take over (atomic). */
 bool dimmer_restore(dimmer *d,const dimmer_snapshot *s) {
     if(!d || !s)return false;
     for(unsigned i=0;i<DIMMER_CHANNELS;i++) {

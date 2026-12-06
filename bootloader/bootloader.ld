@@ -15,6 +15,14 @@
 ******************************************************************************
 */
 
+/* LED dimmer bootloader (DimmerBoot), derived from the CubeMX2 linker script above.
+ * Flash map (see bootloader/include/boot_image.h):
+ *   0x08000000..0x0800FFDF  bootloader code (ROM, 64 KiB minus info block)
+ *   0x0800FFE0..0x0800FFFF  identification block .boot_info ("LDBT", version)
+ *   0x08010000..0x08011FFF  manifest page (written only by the update, not by this file)
+ *   0x08012000..            application slot
+ * RAM: whole 128 KiB; nothing survives the reset into the application. */
+
 /* Entry Point */
 ENTRY(Reset_Handler)
 

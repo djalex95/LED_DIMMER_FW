@@ -1,4 +1,8 @@
-/* Host test of the CAN update protocol state machine (schema 2) on a flash model. */
+/**
+ * @file test_proto.c
+ * @brief Host test of the CAN update protocol state machine (schema 2) on a flash model:
+ *        normal update, lost ACKs, foreign senders, timeouts, ECC flag and power loss.
+ */
 #include "boot_proto.h"
 #include <assert.h>
 #include <stdio.h>
@@ -13,8 +17,10 @@ static uint8_t image[1000], header[48];
 static int remaining = -1; /* >=0: number of byte mutations before simulated power loss */
 static unsigned mutations;
 
+/** @brief Writes a little-endian 32-bit value. */
 static void put(uint8_t *p, uint32_t v) { for (unsigned i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i)); }
 
+/** @brief Flash model read. */
 static bool read_mem(void *c, uint32_t a, void *p, size_t n)
 {
     (void)c;
@@ -23,6 +29,7 @@ static bool read_mem(void *c, uint32_t a, void *p, size_t n)
     return true;
 }
 
+/** @brief Erases or programs bytes of the model, stopping at the simulated power loss. */
 static bool change(uint32_t a, const uint8_t *p, size_t n, bool erase)
 {
     assert(a >= BOOT_META_BASE && a <= BOOT_FLASH_END && n <= BOOT_FLASH_END - a);
@@ -53,6 +60,7 @@ static bool program(void *c, uint32_t a, const void *p, size_t n)
 
 static const boot_io io = {NULL, read_mem, erase_mem, program};
 
+/** @brief Fills image[] and builds a matching manifest header. */
 static void make_image(uint8_t fill, uint32_t version)
 {
     memset(image, fill, sizeof image);
@@ -70,6 +78,7 @@ static void make_image(uint8_t fill, uint32_t version)
     put(header + 32, boot_crc32(header, 32));
 }
 
+/** @brief Request head (vendor, schema, opcode, id) from sender @p src. */
 static n2k_message msg(uint8_t src, uint32_t pgn, uint8_t op, uint8_t id)
 {
     n2k_message m;
@@ -90,6 +99,7 @@ static n2k_message msg(uint8_t src, uint32_t pgn, uint8_t op, uint8_t id)
 static n2k_message reply;
 static uint32_t now;
 
+/** @brief Passes a request to the protocol; returns the result code of the reply, -1 if none. */
 static int send(boot_proto *p, const n2k_message *m)
 {
     memset(&reply, 0, sizeof reply);
@@ -100,8 +110,10 @@ static int send(boot_proto *p, const n2k_message *m)
     return reply.data[5];
 }
 
+/** @brief Next offset of the last control reply in 16-byte units. */
 static unsigned next_units(void) { return reply.data[6] | (unsigned)reply.data[7] << 8; }
 
+/** @brief Sends a control request with a 3-byte tag. */
 static int control(boot_proto *p, uint8_t src, uint8_t op, uint8_t id, const char *tag)
 {
     n2k_message m = msg(src, BOOT_PGN_CONTROL, op, id);
@@ -109,6 +121,7 @@ static int control(boot_proto *p, uint8_t src, uint8_t op, uint8_t id, const cha
     return send(p, &m);
 }
 
+/** @brief Sends BEGIN with the current header. */
 static int begin(boot_proto *p, uint8_t src, uint8_t id)
 {
     n2k_message m = msg(src, BOOT_PGN_DATA, BOOT_OP_BEGIN, id);
@@ -118,6 +131,7 @@ static int begin(boot_proto *p, uint8_t src, uint8_t id)
     return send(p, &m);
 }
 
+/** @brief Sends one DATA block; @p corrupt sends a wrong CRC. */
 static int block(boot_proto *p, uint8_t src, uint8_t id, uint32_t off, size_t n, bool corrupt)
 {
     n2k_message m = msg(src, BOOT_PGN_DATA, BOOT_OP_DATA, id);
@@ -130,6 +144,7 @@ static int block(boot_proto *p, uint8_t src, uint8_t id, uint32_t off, size_t n,
 }
 
 /* Complete transfer; returns first non-OK result or BOOT_RES_OK. */
+/** @brief Sends the whole image and FINISH. */
 static int transfer(boot_proto *p, uint8_t src, uint8_t id)
 {
     int r = begin(p, src, id);
@@ -143,6 +158,7 @@ static int transfer(boot_proto *p, uint8_t src, uint8_t id)
     return control(p, src, BOOT_OP_FINISH, id, NULL);
 }
 
+/** @brief Normal update, INFO, lost ACKs, duplicates, foreign sender, BOOT. */
 static void test_basic(void)
 {
     boot_proto p;
@@ -241,6 +257,7 @@ static void test_basic(void)
     assert(boot_proto_should_boot(&p, now + BOOT_IDLE_TIMEOUT_MS));
 }
 
+/** @brief Session timeout and takeover by another sender. */
 static void test_timeout_and_takeover(void)
 {
     boot_proto p;
@@ -274,6 +291,7 @@ static void test_timeout_and_takeover(void)
     assert(block(&p, SENDER, 6, 0, 128, false) == BOOT_RES_NOT_ACTIVE);
 }
 
+/** @brief Start after an ECC error: image never trusted until replaced. */
 static void test_ecc_flag(void)
 {
     boot_proto p;
@@ -291,6 +309,7 @@ static void test_ecc_flag(void)
 
 /* Power loss after every k-th flash byte mutation of a complete protocol update:
  * after "reset" the device either has the new valid image or none, never a mix. */
+/** @brief Power loss at every byte change during a protocol update. */
 static void test_power_loss(void)
 {
     unsigned total;
@@ -329,6 +348,7 @@ static void test_power_loss(void)
     printf("boot_proto: %u power-loss scenarios of %u mutations\n", scenarios, total);
 }
 
+/** @brief Runs all tests; aborts via assert() on the first failure. */
 int main(void)
 {
     test_basic();

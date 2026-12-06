@@ -1,10 +1,13 @@
-/* Host simulator of the dimmer on the CAN bus for end-to-end tests of can_update.py.
+/**
+ * @file sim_device.c
+ * @brief Host simulator of the dimmer on the CAN bus for end-to-end tests of can_update.py.
  * Runs the real n2k.c and boot_proto.c/boot_image.c on a RAM flash model.
  * stdin/stdout: one frame per line, "<29-bit id hex> <data hex>".
  * Options: --image  start with a valid application image (version 0.1.0)
  *          --drop N  drop every N-th frame received from the tool (bus errors)
  * The "application" only answers INFO/ENTER like can_bridge.c; resets are modelled
- * by re-initialising the node (app at address 45, bootloader at its default 40). */
+ * by re-initialising the node (app at address 45, bootloader at its default 40).
+ */
 #define _POSIX_C_SOURCE 200809L
 #include "boot_proto.h"
 #include <poll.h>
@@ -19,6 +22,7 @@ static n2k_node node;
 static boot_proto proto;
 static bool app_mode, enter_pending;
 
+/** @brief Monotonic time in ms. */
 static uint32_t now_ms(void)
 {
     struct timespec t;
@@ -26,6 +30,7 @@ static uint32_t now_ms(void)
     return (uint32_t)(t.tv_sec * 1000u + t.tv_nsec / 1000000u);
 }
 
+/** @brief Flash model read. */
 static bool read_mem(void *c, uint32_t a, void *p, size_t n)
 {
     (void)c;
@@ -34,6 +39,7 @@ static bool read_mem(void *c, uint32_t a, void *p, size_t n)
     return true;
 }
 
+/** @brief Flash model erase with realistic page erase time. */
 static bool erase_mem(void *c, uint32_t a, size_t n)
 {
     (void)c;
@@ -43,6 +49,7 @@ static bool erase_mem(void *c, uint32_t a, size_t n)
     return true;
 }
 
+/** @brief Flash model program; refuses to write a byte twice without erase. */
 static bool program(void *c, uint32_t a, const void *p, size_t n)
 {
     (void)c;
@@ -54,6 +61,7 @@ static bool program(void *c, uint32_t a, const void *p, size_t n)
 
 static const boot_io io = {NULL, read_mem, erase_mem, program};
 
+/** @brief Writes one frame as a line on stdout. */
 static bool send_frame(void *c, const n2k_frame *f)
 {
     (void)c;
@@ -66,6 +74,7 @@ static bool send_frame(void *c, const n2k_frame *f)
 
 static void put32(uint8_t *p, uint32_t v) { for (unsigned i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i)); }
 
+/** @brief "Application" mode: answers INFO and ENTER like can_bridge.c. */
 static void app_message(const n2k_message *m)
 {
     if (m->pgn != BOOT_PGN_CONTROL || m->len != 8 || m->data[2] != BOOT_SCHEMA) return;
@@ -96,6 +105,7 @@ static void app_message(const n2k_message *m)
     (void)n2k_send(&node, &r);
 }
 
+/** @brief Routes addressed messages to the application model or the bootloader protocol. */
 static void on_message(void *c, const n2k_message *m)
 {
     (void)c;
@@ -109,6 +119,7 @@ static void on_message(void *c, const n2k_message *m)
     if (boot_proto_handle(&proto, m, &reply, now_ms())) (void)n2k_send(&node, &reply);
 }
 
+/** @brief Models a device reset into the application or the bootloader. */
 static void reset(bool app)
 {
     app_mode = app;
@@ -129,6 +140,7 @@ static void reset(bool app)
     if (!app) boot_proto_init(&proto, &io, VENDOR, false, now_ms());
 }
 
+/** @brief Frame loop between stdin/stdout and the node; see the file comment for options. */
 int main(int argc, char **argv)
 {
     unsigned drop = 0, received = 0;

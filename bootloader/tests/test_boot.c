@@ -1,11 +1,22 @@
+/**
+ * @file test_boot.c
+ * @brief Host test of boot_image.c: CRC, header checks, update sequence and power loss
+ *        at every erased/programmed byte.
+ *
+ * With one argument (a .factory.bin file) it only checks that the C validator
+ * accepts the package written by package_image.py.
+ */
 #include "boot_image.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 static uint8_t flash[BOOT_FLASH_END-BOOT_FLASH_BASE],saved[sizeof flash],image[317],header[48];
+/* remaining >= 0: byte changes left before the simulated power loss; mutations counts all changes. */
 static int remaining=-1;static unsigned mutations;
 static void put(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(i*8));}
+/** @brief Flash model read. */
 static bool read_mem(void *c,uint32_t a,void *p,size_t n){(void)c;if(a<BOOT_FLASH_BASE || a>BOOT_FLASH_END || n>BOOT_FLASH_END-a)return false;memcpy(p,flash+a-BOOT_FLASH_BASE,n);return true;}
+/** @brief Erases or programs bytes of the model, stopping at the simulated power loss. */
 static bool change(uint32_t a,const uint8_t *p,size_t n,bool erase){
     assert(a>=BOOT_META_BASE && a<=BOOT_FLASH_END && n<=BOOT_FLASH_END-a);
     for(size_t i=0;i<n;i++){
@@ -18,16 +29,19 @@ static bool change(uint32_t a,const uint8_t *p,size_t n,bool erase){
 static bool erase_mem(void *c,uint32_t a,size_t n){(void)c;assert(a%BOOT_PAGE_SIZE==0 && n%BOOT_PAGE_SIZE==0);return change(a,NULL,n,true);}
 static bool program(void *c,uint32_t a,const void *p,size_t n){(void)c;assert(a%16==0 && n%16==0);return change(a,p,n,false);}
 static boot_io io={NULL,read_mem,erase_mem,program};
+/** @brief Builds a valid manifest header for image[] with @p version. */
 static void make_header(uint32_t version){
     memset(header,0,48);memcpy(header,"LDIM",4);put(header+4,1);put(header+8,BOOT_PRODUCT);put(header+12,BOOT_APP_BASE);
     put(header+16,version);put(header+20,BOOT_VERSION);put(header+24,sizeof image);put(header+28,boot_crc32(image,sizeof image));put(header+32,boot_crc32(header,32));
 }
+/** @brief Runs a complete update of image[] in 128-byte blocks. */
 static boot_result install(void){
     boot_update u;boot_update_init(&u,&io);boot_result r=boot_update_begin(&u,header);if(r!=BOOT_OK)return r;
     for(uint32_t pos=0;pos<sizeof image;){size_t n=sizeof image-pos;if(n>128)n=128;
         r=boot_update_write(&u,pos,image+pos,n,boot_crc32(image+pos,n));if(r!=BOOT_OK)return r;pos+=(uint32_t)n;}
     return boot_update_finish(&u);
 }
+/** @brief Runs all checks; aborts via assert() on the first failure. */
 int main(int argc,char **argv){
     if(argc==2){
         memset(flash,255,sizeof flash);FILE *f=fopen(argv[1],"rb");assert(f);

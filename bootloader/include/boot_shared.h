@@ -1,3 +1,7 @@
+/**
+ * @file boot_shared.h
+ * @brief Constants shared by bootloader, application and updater (PGNs, operations, results, modes, handover).
+ */
 #ifndef BOOT_SHARED_H
 #define BOOT_SHARED_H
 /* Contract shared by bootloader, application and the PC/Cerbo updater.
@@ -19,6 +23,7 @@
 #define BOOT_SCHEMA         2u
 #define BOOT_REPLY          0x80u
 
+/** @brief Operation code (byte 3 of a request; replies set BOOT_REPLY). */
 typedef enum {
     BOOT_OP_INFO   = 1, /* 61184, reply 126720 (26 bytes) */
     BOOT_OP_ENTER  = 2, /* 61184, bytes 5..7 = 'U','P','D' */
@@ -29,6 +34,7 @@ typedef enum {
     BOOT_OP_BOOT   = 7  /* 61184, bytes 5..7 = 'R','U','N' */
 } boot_op;
 
+/** @brief Result code in replies (byte 5). */
 typedef enum {
     BOOT_RES_OK = 0,
     BOOT_RES_INVALID = 1,       /* malformed request or rejected image header */
@@ -41,6 +47,7 @@ typedef enum {
     BOOT_RES_NO_IMAGE = 8       /* BOOT requested without a valid image */
 } boot_res;
 
+/** @brief Mode reported by INFO and control replies. */
 typedef enum {
     BOOT_MODE_APP = 0,       /* application answers */
     BOOT_MODE_WAIT = 1,      /* bootloader, no valid image: waits forever */
@@ -49,7 +56,9 @@ typedef enum {
     BOOT_MODE_DONE = 4       /* image committed, waiting for BOOT or timeout */
 } boot_mode;
 
+/** @brief A session without request from its owner is dropped after this time. */
 #define BOOT_SESSION_TIMEOUT_MS 10000u
+/** @brief With a valid image the bootloader starts it after this time without schema-2 request. */
 #define BOOT_IDLE_TIMEOUT_MS    30000u
 
 #endif
