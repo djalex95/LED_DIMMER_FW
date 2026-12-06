@@ -609,7 +609,7 @@
   "export": {
     "configurations": {
       "CMake": {
-        "outputPath": "generated",
+        "outputPath": ".",
         "toolchain": "GCC",
         "buildTarget": ".debug_GCC+STM32C552RET6",
         "buildProfile": "Debug",
@@ -6818,6 +6818,6 @@ project:
 }"""
 
 ["Project Description"]
-workingAreaId = "77cb19df-4fe8-4e1a-8931-23d3027682f8"
+workingAreaId = "7720929e-0fd9-49ca-806e-bf4f6e8d0508"
 version = "1"
 mx2Version = "1.2.0"

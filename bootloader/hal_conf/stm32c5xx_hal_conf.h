@@ -1,9 +1,9 @@
 /* Bootloader HAL configuration: the Cube-generated application configuration plus
  * the flash erase/program services that only the bootloader may use. Found before
- * generated/generated/hal in the include path, so CubeMX regeneration stays valid. */
+ * generated/hal in the include path, so CubeMX regeneration stays valid. */
 #ifndef BOOT_HAL_CONF_WRAPPER_H
 #define BOOT_HAL_CONF_WRAPPER_H
-#include "../../generated/generated/hal/stm32c5xx_hal_conf.h"
+#include "../../generated/hal/stm32c5xx_hal_conf.h"
 
 #undef USE_HAL_FLASH_PROGRAM_BY_ADDR
 #define USE_HAL_FLASH_PROGRAM_BY_ADDR 1U

@@ -1,4 +1,5 @@
-generated/build/
+/build/
+mx.scratch
 __pycache__/
 build-host/
 build-target/
@@ -13,3 +14,4 @@ review/*.zip
 build-*/
 _transfer/
 *.pyc
+*.code-workspace

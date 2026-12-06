@@ -37,8 +37,8 @@ Mittelung tatsächlicher Stromsamples, keine Stromberechnung aus PWM-Duty.
 Classic CAN 250 kbit/s, NMEA-Interoperabilität ohne behauptete Zertifizierung.
 Proteus-IV-Command-Mode, 115200 8N1 RTS/CTS. Ein Firmware-Slot, CRC zunächst ohne
 Signatur, versionierter Bootloader, bei ungültigem Image auf neues Update warten.
-Ausführliche Originalentscheidungen: REVIEW_ANFORDERUNGEN_2026-12-04.md und
-REVIEW_STROMMESSUNG_2026-12-04.md. Bestückungsänderungen sind weiter nur dokumentiert.
+Ausführliche Originalentscheidungen: docs/reviews/REVIEW_ANFORDERUNGEN_2026-12-04.md und
+docs/reviews/REVIEW_STROMMESSUNG_2026-12-04.md. Bestückungsänderungen sind weiter nur dokumentiert.
 
 ## Prüfbereich 1: Kanalsteuerung und Schutzgrenzen
 

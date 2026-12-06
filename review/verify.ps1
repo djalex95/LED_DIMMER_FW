@@ -33,7 +33,7 @@ try {
     Invoke-Checked 'cmake' @('-S',"$fwRoot/bootloader",'-B',"$fwRoot/build-bootloader",'-G','Ninja','-DCMAKE_TOOLCHAIN_FILE=arm-toolchain.cmake')
     Invoke-Checked 'cmake' @('--build',"$fwRoot/build-bootloader",'-j','6')
     foreach ($variant in @(@('build-target','OFF'),@('build-app-slot','ON'))) {
-        Invoke-Checked 'cmake' @('-S',"$fwRoot/generated",'-B',"$fwRoot/$($variant[0])",'-G','Ninja','-DCMAKE_BUILD_TYPE=debug_GCC_STM32C552RET6','-DTOOLCHAIN_FILE=GCC.14.3.1.cmake',"-DDIMMER_BOOT_LAYOUT=$($variant[1])")
+        Invoke-Checked 'cmake' @('-S',"$fwRoot",'-B',"$fwRoot/$($variant[0])",'-G','Ninja','-DCMAKE_BUILD_TYPE=debug_GCC_STM32C552RET6','-DTOOLCHAIN_FILE=GCC.14.3.1.cmake',"-DDIMMER_BOOT_LAYOUT=$($variant[1])")
         Invoke-Checked 'cmake' @('--build',"$fwRoot/$($variant[0])",'-j','6')
     }
     Invoke-Checked "$CompilerBin/arm-none-eabi-objcopy.exe" @('-O','binary',"$fwRoot/build-app-slot/LED_Dimmer.elf","$fwRoot/build-app-slot/LED_Dimmer.bin")

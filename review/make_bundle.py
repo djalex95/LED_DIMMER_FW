@@ -11,19 +11,19 @@ def git(*args):return subprocess.check_output(["git","-C",str(lib),*args])
 base=git("rev-parse","HEAD").decode().strip()
 allowed={".c",".h",".s",".S",".ld",".cmake",".txt",".md",".py",".ps1",".json",".ioc2",".yml",".yaml"}
 files=[]
-for folder in ["app","bootloader","tests","docs","generated","review"]:
+for folder in ["app","bootloader","tests","docs","cmake","generated","user_modifiable","review","tools"]:
     for p in (fw/folder).rglob("*"):
         if not p.is_file():continue
         rel=p.relative_to(fw)
         if any(x.startswith("build") or x in {"__pycache__","artifacts",".vscode",".git"} for x in rel.parts):continue
         if p.name in {"source-manifest.json","artifact-manifest.json","nmea-working-tree.patch","nmea-status.txt"}:continue
         if p.suffix in allowed or p.name=="CMakeLists.txt":files.append(p)
-files += [p for p in fw.iterdir() if p.is_file() and (p.suffix in {".md",".ioc2",".cmake"} or p.name==".gitignore")]
+files += [p for p in fw.iterdir() if p.is_file() and (p.suffix in {".md",".ioc2",".cmake",".c",".h",".json"} or p.name in {".gitignore","CMakeLists.txt",".clangd"})]
 for name in git("ls-files","-co","--exclude-standard","-z").decode().split("\0"):
     if name and (lib/name).is_file():files.append(lib/name)
 files=sorted(set(files))
-source_manifest={"date":"2026-12-05","library_base":base,"firmware_git_repository":False,
-                 "note":"Source snapshot; build folders and old integrate_freertos.py intentionally excluded.",
+source_manifest={"date":"2026-12-05","library_base":base,"firmware_git_repository":True,
+                 "note":"Source snapshot; build folders intentionally excluded.",
                  "files":{p.relative_to(parent).as_posix():{"sha256":sha(p.read_bytes()),"bytes":p.stat().st_size} for p in files}}
 (review/"source-manifest.json").write_text(json.dumps(source_manifest,indent=2)+"\n")
 for src,name in [("build-bootloader/DimmerBoot.elf","boot-review.elf"),("build-bootloader/DimmerBoot.map","boot-review.map"),

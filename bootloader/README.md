@@ -125,7 +125,7 @@ Vom Firmwareordner, ARM-GCC/Ninja im PATH:
 ```powershell
 cmake -S bootloader -B build-bootloader -G Ninja '-DCMAKE_TOOLCHAIN_FILE=arm-toolchain.cmake'
 cmake --build build-bootloader
-cmake -S generated -B build-app-slot -G Ninja '-DCMAKE_BUILD_TYPE=debug_GCC_STM32C552RET6' '-DTOOLCHAIN_FILE=GCC.14.3.1.cmake' '-DDIMMER_BOOT_LAYOUT=ON'
+cmake -S . -B build-app-slot -G Ninja '-DCMAKE_BUILD_TYPE=debug_GCC_STM32C552RET6' '-DTOOLCHAIN_FILE=GCC.14.3.1.cmake' '-DDIMMER_BOOT_LAYOUT=ON'
 cmake --build build-app-slot
 arm-none-eabi-objcopy -O binary build-app-slot/LED_Dimmer.elf build-app-slot/LED_Dimmer.bin
 python bootloader/tools/package_image.py build-app-slot/LED_Dimmer.bin --version 0x200 --output build-app-slot/LED_Dimmer.ldimg

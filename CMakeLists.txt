@@ -45,4 +45,4 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PUBLIC
 )
 
 # Preserve this application hook when regenerating Cube user/project files.
-include("${CMAKE_CURRENT_LIST_DIR}/../firmware.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/firmware.cmake")
