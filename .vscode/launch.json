@@ -1,0 +1,31 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Bootloader + App debuggen",
+            "type": "stlinkgdbtarget",
+            "request": "launch",
+            "origin": "snippet",
+            "cwd": "${workspaceFolder}",
+            "preBuild": "${command:st-stm32-ide-debug-launch.build}",
+            "runEntry": "main",
+            "imagesAndSymbols": [
+                { "imageFileName": "${workspaceFolder}/build/boot_app/bootloader/DimmerBoot.elf" },
+                { "imageFileName": "${workspaceFolder}/build/boot_app/LED_Dimmer.factory.elf" },
+                { "symbolFileName": "${workspaceFolder}/build/boot_app/LED_Dimmer.elf" }
+            ]
+        },
+        {
+            "name": "An laufendes Geraet anhaengen (ohne Reset)",
+            "type": "stlinkgdbtarget",
+            "request": "attach",
+            "origin": "snippet",
+            "cwd": "${workspaceFolder}",
+            "serverReset": "none",
+            "imagesAndSymbols": [
+                { "symbolFileName": "${workspaceFolder}/build/boot_app/bootloader/DimmerBoot.elf" },
+                { "symbolFileName": "${workspaceFolder}/build/boot_app/LED_Dimmer.elf" }
+            ]
+        }
+    ]
+}

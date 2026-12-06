@@ -1,4 +1,4 @@
-# Application-owned build integration. Include once at the END of generated/CMakeLists.txt.
+# Application-owned build integration. Include once at the END of the root CMakeLists.txt (CubeMX2 export).
 set(DIMMER_APP_DIR "${CMAKE_CURRENT_LIST_DIR}/app")
 target_sources(LED_Dimmer PRIVATE "${DIMMER_APP_DIR}/src/dimmer.c" "${DIMMER_APP_DIR}/src/current_average.c" "${DIMMER_APP_DIR}/src/dimmer_runtime.c")
 target_include_directories(LED_Dimmer PRIVATE "${DIMMER_APP_DIR}/include" "${CMAKE_CURRENT_LIST_DIR}/bootloader/include")
@@ -29,3 +29,39 @@ endif()
 # The user linker file is also an input: changing it must trigger a relink.
 set_property(TARGET LED_Dimmer APPEND PROPERTY LINK_DEPENDS
  "${CMAKE_CURRENT_SOURCE_DIR}/user_modifiable/Device/STM32C552RET6/stm32c552xe_flash.ld")
+
+# STM32Cube Build Analyzer looks for <workspace folder>/build/<preset>/<folder name>.elf/.map
+# and does not ask CMake. Keep a copy under that name so it can show the memory usage.
+get_filename_component(DIMMER_FOLDER_NAME "${CMAKE_CURRENT_SOURCE_DIR}" NAME)
+if(NOT DIMMER_FOLDER_NAME STREQUAL "LED_Dimmer")
+ add_custom_command(TARGET LED_Dimmer POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different LED_Dimmer.elf "${DIMMER_FOLDER_NAME}.elf"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different LED_Dimmer.map "${DIMMER_FOLDER_NAME}.map"
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+  VERBATIM)
+endif()
+
+# VS Code (STM32Cube extension): one CMake tree that also builds the bootloader and a
+# debug image of manifest + app, so Build and Run/Debug work without extra scripts.
+# Enabled by the "boot_app" preset in CMakeUserPresets.json; verify.ps1 leaves it OFF.
+option(DIMMER_WITH_BOOTLOADER "Also build bootloader and LED_Dimmer.factory.elf (needs DIMMER_BOOT_LAYOUT)" OFF)
+if(DIMMER_WITH_BOOTLOADER)
+ if(NOT DIMMER_BOOT_LAYOUT)
+  message(FATAL_ERROR "DIMMER_WITH_BOOTLOADER requires DIMMER_BOOT_LAYOUT=ON")
+ endif()
+ add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/bootloader" bootloader)
+ find_package(Python3 REQUIRED COMPONENTS Interpreter)
+ set(DIMMER_APP_VERSION "0x200" CACHE STRING "Application version written into the manifest")
+ add_custom_command(TARGET LED_Dimmer POST_BUILD
+  COMMAND ${CMAKE_OBJCOPY} -O binary LED_Dimmer.elf LED_Dimmer.bin
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_LIST_DIR}/bootloader/tools/package_image.py"
+          LED_Dimmer.bin --version ${DIMMER_APP_VERSION} --output LED_Dimmer.ldimg
+  # Manifest page + app as ELF at 0x08010000, so the debugger can load it like any image.
+  COMMAND ${CMAKE_OBJCOPY} -I binary -O elf32-littlearm -B arm LED_Dimmer.factory.bin LED_Dimmer.factory.o
+  COMMAND ${CMAKE_C_COMPILER} -nostdlib -nostartfiles
+          "-T${CMAKE_CURRENT_LIST_DIR}/bootloader/tools/factory_image.ld"
+          LED_Dimmer.factory.o -o LED_Dimmer.factory.elf
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+  BYPRODUCTS LED_Dimmer.bin LED_Dimmer.ldimg LED_Dimmer.factory.bin LED_Dimmer.factory.o LED_Dimmer.factory.elf
+  VERBATIM)
+endif()

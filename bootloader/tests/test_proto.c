@@ -79,7 +79,7 @@ static n2k_message msg(uint8_t src, uint32_t pgn, uint8_t op, uint8_t id)
     m.dst = 40;
     m.priority = 6;
     m.len = 8;
-    m.data[0] = (uint8_t)VENDOR;
+    m.data[0] = (uint8_t)(VENDOR & 0xFFu);
     m.data[1] = (uint8_t)(VENDOR >> 8);
     m.data[2] = BOOT_SCHEMA;
     m.data[3] = op;
@@ -95,7 +95,7 @@ static int send(boot_proto *p, const n2k_message *m)
     memset(&reply, 0, sizeof reply);
     if (!boot_proto_handle(p, m, &reply, now)) return -1;
     assert(reply.dst == m->src);
-    assert(reply.data[0] == (uint8_t)VENDOR && reply.data[2] == BOOT_SCHEMA);
+    assert(reply.data[0] == (uint8_t)(VENDOR & 0xFFu) && reply.data[2] == BOOT_SCHEMA);
     assert(reply.data[3] == (m->data[3] | BOOT_REPLY) && reply.data[4] == m->data[4]);
     return reply.data[5];
 }
@@ -156,7 +156,7 @@ static void test_basic(void)
     assert(control(&p, SENDER, BOOT_OP_INFO, 7, NULL) == BOOT_RES_OK);
     assert(reply.pgn == BOOT_PGN_DATA && reply.len == 26 && reply.data[6] == BOOT_MODE_WAIT);
     assert(reply.data[7] == 0 && reply.data[24] == 128 && reply.data[25] == 0);
-    assert(reply.data[8] == (uint8_t)BOOT_VERSION && reply.data[10] == 1);
+    assert(reply.data[8] == (uint8_t)(BOOT_VERSION & 0xFFu) && reply.data[10] == 1);
 
     /* Foreign traffic is ignored without reply. */
     n2k_message m = msg(SENDER, BOOT_PGN_CONTROL, BOOT_OP_INFO, 1);
@@ -226,7 +226,7 @@ static void test_basic(void)
     assert(control(&p, OTHER, BOOT_OP_FINISH, 3, NULL) == BOOT_RES_NOT_ACTIVE);
     assert(control(&p, SENDER, BOOT_OP_INFO, 1, NULL) == BOOT_RES_OK);
     assert(reply.data[7] == 1 && reply.data[12] == 0x00 && reply.data[13] == 0x01 && reply.data[14] == 0x02);
-    assert(reply.data[16] == (uint8_t)sizeof image && reply.data[17] == (uint8_t)(sizeof image >> 8));
+    assert(reply.data[16] == (uint8_t)(sizeof image & 0xFFu) && reply.data[17] == (uint8_t)(sizeof image >> 8));
     assert(!boot_proto_should_boot(&p, now));
     assert(control(&p, SENDER, BOOT_OP_BOOT, 1, "RUN") == BOOT_RES_OK && reply.data[6] == BOOT_MODE_DONE);
     assert(boot_proto_should_boot(&p, now));

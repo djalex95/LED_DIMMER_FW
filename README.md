@@ -1,6 +1,6 @@
 # Firmware-Entwicklung: geprüfter Entwicklungsstand
 
-Stand 05.12.2026. Entwicklung auf dem sauberen CubeMX2-Export. Das alte integrate_freertos.py wird nicht verwendet; es darf für diesen Code nicht ausgeführt werden.
+Stand 05.12.2026. Entwicklung auf dem sauberen CubeMX2-Export.
 
 ## Implementiert
 
@@ -30,22 +30,22 @@ Die vorhandene IOC2 erlaubt derzeit dynamische FreeRTOS-Allokation; unsere Tasks
 - app/include und app/src: eigener Anwendungscode, außerhalb des Cube-Exports.
 - firmware.cmake: eigene Build-Einbindung.
 - tests: Hosttests ohne HAL und FreeRTOS.
-- generated: Cube-Unterbau, weiterhin direkt in VS Code öffnen.
+- CMakeLists.txt, CMakePresets.json, cmake/, generated/, user_modifiable/, main.c, main.h, .settings/: CubeMX2-Export aus LED_Dimmer.ioc2 direkt im Wurzelordner. In VS Code LED_DIMMER_FW öffnen.
 - docs/BESTUECKUNGSAENDERUNGEN_2026-12-04.md: Bauteiländerungen als Entwurf, nicht umgesetzt.
 
 Zwei bewusst kleine Integrationsstellen liegen in Anwenderdateien des Exports:
 
-1. generated/main.c bindet dimmer_runtime.h ein und ruft nach erfolgreichem mx_system_init() dimmer_runtime_start() auf.
-2. Am Ende von generated/CMakeLists.txt steht include("${CMAKE_CURRENT_LIST_DIR}/../firmware.cmake").
+1. main.c bindet dimmer_runtime.h ein und ruft nach erfolgreichem mx_system_init() dimmer_runtime_start() auf.
+2. Am Ende von CMakeLists.txt steht include("${CMAKE_CURRENT_LIST_DIR}/firmware.cmake").
 
-Bei CubeMX2-Neugenerierung diese geänderten Anwender-/Projektdateien erhalten. Bei bewusstem Überschreiben die beiden dokumentierten Integrationsstellen erneut übernehmen. Cube-generierte Peripheriedateien nicht manuell ändern. Es gibt keinen automatisch patchenden Python-Schritt. firmware.cmake nimmt die bekannte mx_freertos_app.c aus dem Build; nach Generatorupdates Pfad und FreeRTOS-Integration prüfen.
+Neu generieren nur mit `tools\cube_generate.ps1` (CubeMX2-GUI vorher speichern und schließen): Das Skript sichert die eigenen Dateien im Export (main.c, CMakeLists.txt, Linkerskript, Presets, .vscode, .settings/bundles*), exportiert per CLI mit --force, stellt sie wieder her und meldet, wo Cube sie ändern wollte (Cube-Fassung unter build/cube-generate/). Danach `git diff` prüfen. Cube-generierte Peripheriedateien nicht manuell ändern. firmware.cmake nimmt die bekannte mx_freertos_app.c aus dem Build; nach Generatorupdates Pfad und FreeRTOS-Integration prüfen.
 
 ## Build und Prüfung
 
-In VS Code generated öffnen, debug_GCC_STM32C552RET6 konfigurieren und Build starten. Für den geprüften separaten Build (GCC/Ninja im PATH):
+In VS Code LED_DIMMER_FW öffnen, Preset „Bootloader + App (Debug)“ (boot_app) wählen und Build starten; F5 flasht und debuggt Bootloader + App. Für den geprüften separaten Build (GCC/Ninja im PATH):
 
 ```powershell
-cmake -S generated -B build-target -G Ninja '-DCMAKE_BUILD_TYPE=debug_GCC_STM32C552RET6' '-DTOOLCHAIN_FILE=GCC.14.3.1.cmake'
+cmake -S . -B build-target -G Ninja '-DCMAKE_BUILD_TYPE=debug_GCC_STM32C552RET6' '-DTOOLCHAIN_FILE=GCC.14.3.1.cmake'
 cmake --build build-target
 ```
 

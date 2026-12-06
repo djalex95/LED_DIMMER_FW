@@ -1,0 +1,39 @@
+{
+    "version": 3,
+    "configurePresets": [
+        {
+            "name": "boot_app",
+            "displayName": "Bootloader + App (Debug)",
+            "inherits": "debug_GCC_STM32C552RET6",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "debug_GCC_STM32C552RET6",
+                "DIMMER_BOOT_LAYOUT": "ON",
+                "DIMMER_WITH_BOOTLOADER": "ON",
+                "Python3_EXECUTABLE": "C:/Program Files/KiCad/10.0/bin/python.exe"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "boot_app",
+            "displayName": "Bootloader + App (Debug)",
+            "configurePreset": "boot_app"
+        },
+        {
+            "name": "boot_app_bootloader",
+            "displayName": "Nur Bootloader",
+            "configurePreset": "boot_app",
+            "targets": [
+                "DimmerBoot"
+            ]
+        },
+        {
+            "name": "boot_app_app",
+            "displayName": "Nur App",
+            "configurePreset": "boot_app",
+            "targets": [
+                "LED_Dimmer"
+            ]
+        }
+    ]
+}
