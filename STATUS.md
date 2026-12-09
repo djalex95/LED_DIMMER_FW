@@ -9,8 +9,8 @@ Stand: 09.12.2026. Laufender Arbeitsstand; Funktionsumfang und bewusste Grenzen 
 
 ## Abhängigkeiten
 
-- NMEA2000-STM32 wird als Nachbarordner `../NMEA2000-STM32` eingebunden (`firmware.cmake`), CI-Referenz `tools/ci/nmea2000.ref` = `5572a94`.
-- Die Bibliothek steht inzwischen auf `24b249d` (Tag v0.2.0). Lokal baut die Firmware gegen den Arbeitsstand des Nachbarordners, die CI gegen `5572a94` – bei Gelegenheit angleichen.
+- NMEA2000-STM32 wird als Nachbarordner `../NMEA2000-STM32` eingebunden (`firmware.cmake`), CI-Referenz `tools/ci/nmea2000.ref` = `24b249d` (Tag v0.2.0).
+- Lokal baut die Firmware gegen den Arbeitsstand des Nachbarordners; der liegt nur um eine Statusdatei hinter v0.2.0 (kein Codeunterschied zur CI).
 - Hardware: `../CAN_LEDDIMMER` (STM32C552RET6, Rev 0.6).
 
 ## Letzte Prüfung
@@ -24,5 +24,4 @@ Stand: 09.12.2026. Laufender Arbeitsstand; Funktionsumfang und bewusste Grenzen 
 3. Schutzkonzept vor Leistungsfreigabe: direkter Abschaltpfad, Reaktionszeiten, Fault-Reset gegen aktive Fehler, Watchdog.
 4. BLE-Router (Proteus-IV) und vollständiger Update-Bootloader (Flash-/CAN-/BLE-Adapter).
 5. FreeRTOS rein statisch konfigurieren (IOC2 erlaubt derzeit dynamische Allokation).
-6. NMEA2000-Referenz auf v0.2.0 (`24b249d`) anheben und testen.
-7. Erste Hardwaretests über Debug-UART J11 (115200 8N1), sobald Platine bestückt.
+6. Erste Hardwaretests über Debug-UART J11 (115200 8N1), sobald Platine bestückt.
