@@ -1,10 +1,10 @@
 # Arbeitsstand LED_DIMMER_FW
 
-Stand: 09.12.2026. Laufender Arbeitsstand; Funktionsumfang und bewusste Grenzen stehen in der `README.md`, Details unter `docs/`.
+Stand: 10.12.2026. Laufender Arbeitsstand; Funktionsumfang und bewusste Grenzen stehen in der `README.md`, Details unter `docs/`.
 
 ## Git
 
-- `main` = `80b5508` („Bestückungsänderungen Sense: 1,2k-Variante als durch Rev 0.6 überholt markiert“), gepusht; keine offenen Änderungen.
+- `main` = `4b36da4` („NMEA-Referenz der CI auf v0.2.0 (24b249d)“), gepusht; keine offenen Änderungen.
 - Versionen (einzige Quelle `app/include/dimmer_version.h`): App 0.2.0, Bootloader 1.1.0. Release-Workflow: `.github/workflows/release.yml`, Ablauf in `docs/RELEASE.md`.
 
 ## Abhängigkeiten
@@ -12,6 +12,62 @@ Stand: 09.12.2026. Laufender Arbeitsstand; Funktionsumfang und bewusste Grenzen 
 - NMEA2000-STM32 wird als Nachbarordner `../NMEA2000-STM32` eingebunden (`firmware.cmake`), CI-Referenz `tools/ci/nmea2000.ref` = `24b249d` (Tag v0.2.0).
 - Lokal baut die Firmware gegen den Arbeitsstand des Nachbarordners; der liegt nur um eine Statusdatei hinter v0.2.0 (kein Codeunterschied zur CI).
 - Hardware: `../CAN_LEDDIMMER` (STM32C552RET6, Rev 0.6).
+
+## Anforderungen
+
+Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/reviews/REVIEW_ANFORDERUNGEN_2026-12-04.md` und `docs/reviews/REVIEW_STROMMESSUNG_2026-12-04.md` (dort Begründung und Herleitung). In eckigen Klammern der Umsetzungsstand; „Host-getestet“ heißt: auf dem PC mit Fake-Hardware geprüft, nicht auf der Platine.
+
+### Kanäle und Ausgänge
+
+- Vier einzeln steuerbare Kanäle, bedienbar über CAN, Bluetooth (Proteus IV) und vier Taster. [CAN und Taster umgesetzt, BLE offen]
+- PWM über separate MOSFETs (TIM8), BTS7020-2EPA nur für Freigabe, Schutz und Messung. PWM zunächst 1 kHz, per Define konfigurierbar. [offen, Ausgabe akzeptiert nur OFF]
+- Maximal 5 A pro Kanal als Auslegungsgrenze; keine Freigabe für 4 × 5 A gleichzeitig. Summe je Versorgung, Abschaltschwelle und -zeit noch festzulegen.
+- Einsatz nur im 12-V-Bordnetz.
+- Bis Versorgung, Datensatz und Diagnose freigegeben sind, bleiben alle Ausgänge aus.
+
+### Bedienung über Taster (vorläufig akzeptiert, als Konfigurationskonstanten)
+
+- Entprellung 30 ms. Kurzer Druck toggelt erst nach Ablauf des Doppelklickfensters, die letzte Nichtnull-Helligkeit bleibt erhalten.
+- Doppeldruck innerhalb 350 ms: einschalten auf 100 %, ohne vorheriges Toggle.
+- Halten ≥ 600 ms aus AUS: Low-Light (Default 5 % lineares Duty, keine Gamma-Korrektur). Halten aus EIN: Rampe über 4 s Gesamtbereich, Richtung wechselt je Haltevorgang, Stopp an Minimum (1 %) bzw. 100 %.
+- Ein zentraler Kanalcontroller besitzt den Zustand; zuletzt angenommener Befehl gewinnt, ein externer SET beendet eine laufende Tasterrampe. Schutzsperren haben Vorrang.
+- [umgesetzt, Host-getestet]
+
+### Speicherung und Start
+
+- Nach Versorgungsausfall Ein/Aus und Helligkeit wiederherstellen. Startoption je Kanal LAST oder MAX; bei MAX bleibt ein zuvor ausgeschalteter Kanal aus. [umgesetzt, Host-getestet]
+- Speichern nach 10 s Ruhe seit der letzten Änderung; jede weitere Änderung startet die Frist neu. [umgesetzt, Host-getestet]
+- Das EEPROM (M24C04) gehört einem zentralen FreeRTOS-Storage-Dienst; die NMEA-Bibliothek ist Client über versionierte Datensätze. Zwei wechselnde Records für stromausfallsicheres Speichern. Ungültiger Datensatz: alle Kanäle aus. [umgesetzt, Hardwaretest offen]
+- Ob Watchdog- oder Software-Reset wie ein 12-V-Kaltstart behandelt wird, ist noch festzulegen.
+
+### Strommessung, Schutz und Fehler
+
+- Angezeigt und gemeldet wird der zeitliche Mittelwert des real gemessenen Laststroms je Kanal. Keine Berechnung aus PWM-Duty, Sollhelligkeit oder Vollaststrom, kein RMS. Offset und Verstärkung dürfen kalibriert werden. [Mittelungsbaustein umgesetzt, ADC/DMA-Anbindung offen]
+- Messwerte mit Qualitätsstatus; ein ungültiger Wert wird nie als 0 A gemeldet.
+- Schnelle Schutzauswertung strikt getrennt vom langsamen Anzeige-Mittelwert.
+- Überstrom: betroffenen Kanal sofort abschalten (PWM 0, BTS aus), verriegeln, ERR-LED, Meldung mit Kanal und Ursache an CAN/BLE. Kein automatischer Retry, normales Einschalten/Dimmen hebt die Sperre nicht auf. Andere Kanäle bleiben aktiv. [Verriegelung umgesetzt, Erkennung offen]
+- Fault-Reset über Neustart, App oder CAN (Aktion in den Cerbo-GX-Einstellungen über D-Bus-Bridge). Kanalbezogen, idempotent, mit Request-ID; der Kanal bleibt nach dem Reset aus, bei weiter bestehendem Fehler erneut verriegeln. [CAN/D-Bus umgesetzt, GX-Oberfläche und App offen]
+- Software ersetzt keinen Hardware-Kurzschlussschutz; Watchdog-Resets dürfen keine endlose Wiedereinschaltschleife erzeugen (Bootfehlerzähler). [offen]
+
+### Kommunikation
+
+- Classic CAN 250 kbit/s mit NMEA2000-Interoperabilität über `djalex95/NMEA2000-STM32`; keine formelle Zertifizierung. [umgesetzt]
+- Bluetooth: Proteus IV 2621011024000, UART 115200 8N1 mit RTS/CTS, Command-Mode. Darüber ein eigenes, versioniertes und dokumentiertes App-Protokoll (`BLE_PROTOCOL.md`) als Vertrag für die App-Entwicklung. [offen]
+
+### Bootloader und Update
+
+- Gemeinsamer, versionierter Bootloader für CAN und BLE (Konzept akzeptiert), ein Anwendungsslot. Ungültiges oder unvollständiges Image führt in den Update-Wartezustand, alle Ausgänge aus. [Grundlage mit Imageprüfung vorhanden, Flash-/CAN-/BLE-Adapter offen]
+- Updates nur mit Prüfsumme gegen Beschädigung, ohne digitale Signatur.
+- Bootloader- und App-Version getrennt geführt und abfragbar. [Versionen getrennt umgesetzt]
+
+### LEDs
+
+- ERR-LED (D22, PB10) für Fehler. DIAG-LED (D17, PB15) mit langsamem Heartbeat, CAN-Aktivität zusätzlich sichtbar. [umgesetzt, Hardwaretest offen]
+
+### Software-Aufbau
+
+- Anwendung auf dem sauberen CubeMX2-Export, eigener Code außerhalb des Exports; kein `integrate_freertos.py` als dauerhafte Architektur. [umgesetzt]
+- FreeRTOS mit statischer Allokation (siehe offener Punkt 5).
 
 ## Letzte Prüfung
 
