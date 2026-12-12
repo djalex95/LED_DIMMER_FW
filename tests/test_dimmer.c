@@ -100,5 +100,15 @@ int main(void) {
     h.result=DIMMER_OK;dimmer_restore_try(&d,800);
     assert(d.channels[0].on && h.duty[0]==4200 && !d.channels[1].on && !d.channels[2].on);
     dimmer_get_snapshot(&d,&snapshot);assert(snapshot.channels[0].on && !snapshot.channels[1].on && !snapshot.channels[2].on);
+    /* A rejected ON (outputs locked) cancels the restore once: exactly one save, then nothing is due. */
+    init(&d,&h);assert(dimmer_restore(&d,&rs));h.result=DIMMER_NOT_READY;
+    assert(dimmer_set(&d,0,true,5000,1000)==DIMMER_NOT_READY && !d.channels[0].restore_pending);
+    assert(d.revision!=d.saved_revision && dimmer_save_due(&d,1000+DIMMER_SAVE_DELAY_MS));
+    dimmer_get_snapshot(&d,&snapshot);dimmer_saved(&d,snapshot.revision);
+    assert(!dimmer_save_due(&d,1000+2*DIMMER_SAVE_DELAY_MS));
+    for(uint32_t k=0;k<10;k++){ /* repeated rejected ONs and restore retries change nothing */
+        assert(dimmer_set(&d,0,true,5000,20000+k*100)==DIMMER_NOT_READY);dimmer_restore_try(&d,20000+k*100);
+    }
+    assert(d.revision==snapshot.revision && !dimmer_save_due(&d,100000));
     puts("PASS: buttons, ramps, arbitration, fault latch, persistence deadline, wraparound and output failures");return 0;
 }

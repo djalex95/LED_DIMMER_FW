@@ -591,7 +591,8 @@ static void events(void) {
         else out("[%lu.%03lu] Storage: save failed (%s)\r\n",(unsigned long)(t/1000u),(unsigned long)(t%1000u),store_text(st));
     } else if(st!=storage) out("[%lu.%03lu] Storage: %s\r\n",(unsigned long)(t/1000u),(unsigned long)(t%1000u),store_text(st));
     if(ce!=can_error) out("[%lu.%03lu] CAN: %s\r\n",(unsigned long)(t/1000u),(unsigned long)(t%1000u),ce ? "ERROR" : "ok");
-    memcpy(last,s,sizeof last); buttons=mask; storage=st; can_error=ce;
+    /* Take over the save count too, otherwise one completion would be logged every cycle. */
+    memcpy(last,s,sizeof last); buttons=mask; storage=st; saves=sv; can_error=ce;
 }
 
 /** @brief Periodic one-line status ("mon"). */
