@@ -8,10 +8,10 @@
             "origin": "snippet",
             "cwd": "${workspaceFolder}",
             "preBuild": "${command:st-stm32-ide-debug-launch.build}",
-            "runEntry": "main",
+            "runEntry": "main.c:main",
             "imagesAndSymbols": [
-                { "imageFileName": "${workspaceFolder}/build/boot_app/bootloader/DimmerBoot.elf" },
                 { "imageFileName": "${workspaceFolder}/build/boot_app/LED_Dimmer.factory.elf" },
+                { "imageFileName": "${workspaceFolder}/build/boot_app/bootloader/DimmerBoot.elf" },
                 { "symbolFileName": "${workspaceFolder}/build/boot_app/LED_Dimmer.elf" }
             ]
         },

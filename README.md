@@ -43,7 +43,7 @@ Neu generieren nur mit `tools\cube_generate.ps1` (CubeMX2-GUI vorher speichern u
 
 ## Build und Prüfung
 
-In VS Code LED_DIMMER_FW öffnen, Preset „Bootloader + App (Debug)“ (boot_app) wählen und Build starten; F5 flasht und debuggt Bootloader + App. Für den geprüften separaten Build (GCC/Ninja im PATH):
+In VS Code LED_DIMMER_FW öffnen, Preset „Bootloader + App (Debug)“ (boot_app) wählen und Build starten; F5 flasht und debuggt Bootloader + App und hält in `main()` der App. Einrichtung, Debugkonfiguration und bekannte Fehlerbilder: [docs/VSCODE.md](docs/VSCODE.md). Für den geprüften separaten Build (GCC/Ninja im PATH):
 
 ```powershell
 cmake -S . -B build-target -G Ninja '-DCMAKE_BUILD_TYPE=debug_GCC_STM32C552RET6' '-DTOOLCHAIN_FILE=GCC.14.3.1.cmake'

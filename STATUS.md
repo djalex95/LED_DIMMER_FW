@@ -1,10 +1,11 @@
 # Arbeitsstand LED_DIMMER_FW
 
-Stand: 10.12.2026. Laufender Arbeitsstand; Funktionsumfang und bewusste Grenzen stehen in der `README.md`, Details unter `docs/`.
+Stand: 12.12.2026. Laufender Arbeitsstand; Funktionsumfang und bewusste Grenzen stehen in der `README.md`, Details unter `docs/`.
 
 ## Git
 
-- `main` = `4b36da4` („NMEA-Referenz der CI auf v0.2.0 (24b249d)“), gepusht; keine offenen Änderungen.
+- `main` = `cdc131c` („EEPROM: Lese-Timeout 100 ms statt 20 ms“), 2 Commits vor `origin/main` (nicht gepusht).
+- Nicht committet (12.12.): VS-Code-Debugstart über Bootloader (`.vscode/launch.json`, `firmware.cmake`, `bootloader/tools/factory_image.ld`), neue `docs/VSCODE.md`, Verweis in `README.md`, diese Datei. `.settings/bundles*.store.json` hat die STM32Cube-Erweiterung selbst geändert.
 - Versionen (einzige Quelle `app/include/dimmer_version.h`): App 0.2.0, Bootloader 1.1.0. Release-Workflow: `.github/workflows/release.yml`, Ablauf in `docs/RELEASE.md`.
 
 ## Abhängigkeiten
@@ -12,6 +13,12 @@ Stand: 10.12.2026. Laufender Arbeitsstand; Funktionsumfang und bewusste Grenzen 
 - NMEA2000-STM32 wird als Nachbarordner `../NMEA2000-STM32` eingebunden (`firmware.cmake`), CI-Referenz `tools/ci/nmea2000.ref` = `24b249d` (Tag v0.2.0).
 - Lokal baut die Firmware gegen den Arbeitsstand des Nachbarordners; der liegt nur um eine Statusdatei hinter v0.2.0 (kein Codeunterschied zur CI).
 - Hardware: `../CAN_LEDDIMMER` (STM32C552RET6, Rev 0.6).
+
+## Entwicklungsumgebung
+
+- VS Code mit STM32Cube for VS Code und CMake Tools in einem eigenen Profil „STM32“; Workspace über `LED_DIMMER_FW.code-workspace` öffnen. Details: `docs/VSCODE.md`.
+- Bauen: Preset „Bootloader + App (Debug)“ (`boot_app`), Build in der Statusleiste. Flashen + Debuggen: F5 mit „Bootloader + App debuggen“, Halt in `main()` der App.
+- Debugkonfiguration seit 12.12.: Factory-ELF (Manifest + App) wird ohne Symbole gebaut (`-s`) und zuerst geladen, `DimmerBoot.elf` zuletzt, damit der Start über den Reset_Handler des Bootloaders läuft; `runEntry` = `main.c:main` (eindeutig gegenüber `main()` des Bootloaders). Vorher stand der Programmzähler nach dem Laden auf 0 (HardFault IBUSERR) und die App-Symbole waren verdeckt.
 
 ## Anforderungen
 
@@ -71,7 +78,9 @@ Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/rev
 
 ## Letzte Prüfung
 
-- Validierung 05.12.2026: `docs/VALIDATION_2026-12-05.json`, `docs/VALIDATION_CAN_2026-12-05.json`. In dieser Sitzung (09.12.) nicht erneut gebaut oder getestet.
+- Validierung 05.12.2026: `docs/VALIDATION_2026-12-05.json`, `docs/VALIDATION_CAN_2026-12-05.json`.
+- 12.12.2026, erste Inbetriebnahme Platine Rev 0.6 mit ST-Link-V3SET (Target 3,28 V, STM32C5x Rev Y, 512 KB): Bootloader und Manifest + App über VS Code geflasht. Ohne Debugger startet die Firmware über den Bootloader (Nutzerbeobachtung). Debugstart hielt in `main()` der App, damals noch mit Zwischenlösung (`monitor reset` und `remove-symbol-file` in `preRunCommands`).
+- 12.12.2026, endgültige Variante auf der Platine bestätigt: Build + F5 flasht Factory-ELF (nur Sektion `.factory`, keine Symboltabelle) und `DimmerBoot.elf` (Startadresse 0x080015e4), Start über den Bootloader, Halt in `main()` der App (`main.c:38`) ohne HardFault. Hosttests und `verify.ps1` am 12.12. nicht ausgeführt.
 
 ## Offene Punkte
 
@@ -80,4 +89,5 @@ Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/rev
 3. Schutzkonzept vor Leistungsfreigabe: direkter Abschaltpfad, Reaktionszeiten, Fault-Reset gegen aktive Fehler, Watchdog.
 4. BLE-Router (Proteus-IV) und vollständiger Update-Bootloader (Flash-/CAN-/BLE-Adapter).
 5. FreeRTOS rein statisch konfigurieren (IOC2 erlaubt derzeit dynamische Allokation).
-6. Erste Hardwaretests über Debug-UART J11 (115200 8N1), sobald Platine bestückt.
+6. Hardwaretests über Debug-UART J11 (115200 8N1): Platine bestückt, Flashen und Debuggen laufen (12.12.); Funktionstests (Taster, LEDs, EEPROM, CAN, Strommessung) stehen aus.
+7. VS-Code-Debugkonfiguration (12.12., auf der Platine bestätigt) committen.

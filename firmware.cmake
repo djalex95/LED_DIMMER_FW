@@ -74,8 +74,12 @@ if(DIMMER_WITH_BOOTLOADER)
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_LIST_DIR}/bootloader/tools/package_image.py"
           LED_Dimmer.bin --version ${DIMMER_APP_VERSION_HEX} --output LED_Dimmer.ldimg
   # Manifest page + app as ELF at 0x08010000, so the debugger can load it like any image.
+  # Linked without symbols (-s): the objcopy symbols (_binary_..._start) would otherwise
+  # cover the app address range and hide the real symbols of LED_Dimmer.elf in the debugger.
+  # No entry point either: .vscode/launch.json loads this image first and DimmerBoot.elf
+  # last, so the debugger starts at the bootloader's Reset_Handler.
   COMMAND ${CMAKE_OBJCOPY} -I binary -O elf32-littlearm -B arm LED_Dimmer.factory.bin LED_Dimmer.factory.o
-  COMMAND ${CMAKE_C_COMPILER} -nostdlib -nostartfiles
+  COMMAND ${CMAKE_C_COMPILER} -nostdlib -nostartfiles -s
           "-T${CMAKE_CURRENT_LIST_DIR}/bootloader/tools/factory_image.ld"
           LED_Dimmer.factory.o -o LED_Dimmer.factory.elf
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
