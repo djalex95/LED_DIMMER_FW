@@ -30,9 +30,10 @@ static StaticQueue_t request_control,completion_control[2];
 static uint8_t request_memory[4*sizeof(request)],completion_memory[2][sizeof(storage_completion)];
 /** @brief Maps a settings key to the client index (0 dimmer, 1 N2K, -1 unknown). */
 static int client(uint8_t key){return key==SETTINGS_KEY_DIMMER ? 0 : key==SETTINGS_KEY_N2K ? 1 : -1;}
-/* EEPROM adapter for n2k_m24c04 on top of the HAL2 I2C master API (20 ms timeout). */
+/* EEPROM adapter for n2k_m24c04 on top of the HAL2 I2C master API. The HAL2 timeout covers the whole
+   transfer: a 256-byte read takes ~23 ms at 100 kHz, so reads get 100 ms; 16-byte page writes keep 20 ms. */
 static bool read_page(void *ctx,uint8_t dev,uint8_t addr,uint8_t *out,size_t len){
-    return HAL_I2C_MASTER_MemRead(ctx,(uint32_t)dev<<1,addr,HAL_I2C_MEM_ADDR_8BIT,out,(uint32_t)len,20)==HAL_OK;
+    return HAL_I2C_MASTER_MemRead(ctx,(uint32_t)dev<<1,addr,HAL_I2C_MEM_ADDR_8BIT,out,(uint32_t)len,100)==HAL_OK;
 }
 static bool write_page(void *ctx,uint8_t dev,uint8_t addr,const uint8_t *in,size_t len){
     return HAL_I2C_MASTER_MemWrite(ctx,(uint32_t)dev<<1,addr,HAL_I2C_MEM_ADDR_8BIT,in,(uint32_t)len,20)==HAL_OK;
