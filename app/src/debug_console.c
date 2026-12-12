@@ -14,6 +14,14 @@
  *   optional periodic status line.
  * The ADC is read only here (polling, scheduler suspended for the 4 conversions);
  * no other module uses ADC1 yet.
+ *
+ * Bench helpers for the first boards (debug builds only):
+ * - "ble": drives /RESET (PA15) and UART_ENABLE (PC10, active low) of the Proteus IV and
+ *   talks to it on USART1 by register polling (hardware RTS/CTS stays on), see the
+ *   Proteus-IV user manual: frame 0x02 CMD LEN_L LEN_H payload XOR.
+ * - "load": switches one channel really on (BTS IN + DEN, TIM8 duty) for at most
+ *   LOAD_TIMEOUT_MS, supervised every console cycle (10 ms) by the IS reading. It
+ *   bypasses the dimmer controller; any OFF of the dimmer for that channel ends it.
  */
 #include "debug_console.h"
 #if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
@@ -43,6 +51,8 @@
 #define VIN_DIVIDER 11u
 /** @brief ADC reference (VREF+ = 3V3) in mV. */
 #define ADC_VREF_MV 3300u
+/** @brief "load" switches off automatically after this time. */
+#define LOAD_TIMEOUT_MS 60000u
 
 #define TX_SIZE 2048u /**< TX ring size, power of two. */
 #define RX_SIZE 64u   /**< RX ring size, power of two. */
@@ -204,6 +214,8 @@ static void help(void) {
         "  mon <ms>        Statuszeile alle ms (100..10000, 0 = aus)\r\n"
         "  log on|off      Ereignisse (Taster, Kanaele, Speicher, CAN)\r\n"
         "  reset           Neustart\r\n");
+    out("  ble [on|off|state]  BLE-Modul: Pins, Reset freigeben/halten, Zustand abfragen\r\n"
+        "  load <n> <0..100> [mA], load off  Lasttest: BTS EIN + PWM, max. 60 s, Abschaltung ab mA (Std. 1000)\r\n");
 }
 /** @brief Channel states (one line per channel). */
 static void channels(void) {
@@ -251,16 +263,10 @@ static void bts_cmd(void) {
         (unsigned long)(TIM8->ARR+1u));
     adc_cmd();
 }
-/** @brief "pwm": raw TIM8 duty for one channel, or all PWM off. BTS7020 inputs are not touched. */
-static void pwm_cmd(int ch, uint32_t pct) {
-    if(ch<0) {
-        taskENTER_CRITICAL();
-        TIM8->CCR1=0; TIM8->CCR2=0; TIM8->CCR3=0; TIM8->CCR4=0;
-        TIM8->BDTR&=~TIM_BDTR_MOE; TIM8->CR1&=~TIM_CR1_CEN;
-        taskEXIT_CRITICAL();
-        out("PWM aus\r\n");
-        return;
-    }
+static void load_stop(const char *reason);
+
+/** @brief Sets the TIM8 duty of channel @p ch (0..3) to @p pct percent and starts the timer. @return CCR value. */
+static uint32_t pwm_set(int ch, uint32_t pct) {
     static const uint32_t enable[DIMMER_CHANNELS]={TIM_CCER_CC1E,TIM_CCER_CC2E,TIM_CCER_CC3E,TIM_CCER_CC4E};
     uint32_t value=(TIM8->ARR+1u)*pct/100u;
     taskENTER_CRITICAL();
@@ -269,11 +275,26 @@ static void pwm_cmd(int ch, uint32_t pct) {
     TIM8->BDTR|=TIM_BDTR_MOE;
     TIM8->CR1|=TIM_CR1_CEN;
     taskEXIT_CRITICAL();
+    return value;
+}
+/** @brief "pwm": raw TIM8 duty for one channel, or all PWM off. BTS7020 inputs are not touched. */
+static void pwm_cmd(int ch, uint32_t pct) {
+    if(ch<0) {
+        load_stop("pwm off");
+        taskENTER_CRITICAL();
+        TIM8->CCR1=0; TIM8->CCR2=0; TIM8->CCR3=0; TIM8->CCR4=0;
+        TIM8->BDTR&=~TIM_BDTR_MOE; TIM8->CR1&=~TIM_CR1_CEN;
+        taskEXIT_CRITICAL();
+        out("PWM aus\r\n");
+        return;
+    }
+    uint32_t value=pwm_set(ch,pct);
     out("PWM K%d = %lu %% (CCR %lu), BTS bleibt aus\r\n",ch+1,(unsigned long)pct,(unsigned long)value);
 }
 /** @brief "diag": DEN/DSEL so that IS of the BTS shows channel @p ch; -1 switches DEN of both off. */
 static void diag_cmd(int ch) {
     if(ch<0) {
+        load_stop("diag off");
         GPIOB->BSRR=1u<<(9+16); GPIOC->BSRR=1u<<(14+16);
         out("DEN A/B aus\r\n");
         return;
@@ -283,6 +304,140 @@ static void diag_cmd(int ch) {
     if(ch<2) { GPIOD->BSRR=high ? 1u<<2 : 1u<<(2+16); GPIOB->BSRR=1u<<9; }
     else { GPIOC->BSRR=high ? 1u<<15 : 1u<<(15+16); GPIOC->BSRR=1u<<14; }
     out("DEN %c an, DSEL %c = %u -> IS_%c zeigt K%d\r\n",ch<2 ? 'A' : 'B',ch<2 ? 'A' : 'B',high ? 1u : 0u,ch<2 ? 'A' : 'B',ch+1);
+}
+
+/* ------------------------------------------------------------------ load test */
+
+/** @brief BTS input pin of each channel: K1 IN1_A PB8, K2 IN0_A PB7, K3 IN1_B PC13, K4 IN0_B PE2. */
+static GPIO_TypeDef *const in_port[DIMMER_CHANNELS]={GPIOB,GPIOB,GPIOC,GPIOE};
+static const unsigned in_pin[DIMMER_CHANNELS]={8u,7u,13u,2u};
+static int load_ch=-1;          /* channel under test, -1 = none */
+static uint32_t load_limit_ma, load_start, load_peak_mv;
+
+/** @brief Ends a running load test (IN low, duty 0, DEN low) and prints @p reason. */
+static void load_stop(const char *reason) {
+    if(load_ch<0) return;
+    int ch=load_ch;
+    load_ch=-1;
+    in_port[ch]->BSRR=1u<<(in_pin[ch]+16u);
+    (void)pwm_set(ch,0u);
+    if(ch<2) GPIOB->BSRR=1u<<(9+16); else GPIOC->BSRR=1u<<(14+16);
+    uint32_t t=now_ms()-load_start;
+    out("Lasttest K%d beendet: %s (nach %lu.%lu s, IS max. %lu mV = ca. %lu mA)\r\n",ch+1,reason,
+        (unsigned long)(t/1000u),(unsigned long)(t%1000u/100u),(unsigned long)load_peak_mv,(unsigned long)is_ma(load_peak_mv));
+}
+/** @brief "load": switch channel @p ch on with @p pct duty, switch off above @p limit_ma; ch -1 = off. */
+static void load_cmd(int ch, uint32_t pct, uint32_t limit_ma) {
+    if(ch<0) {
+        if(load_ch<0) out("Kein Lasttest aktiv\r\n"); else load_stop("load off");
+        return;
+    }
+    if(!adc_ok) { out("Lasttest nicht moeglich: ADC laeuft nicht (keine Ueberwachung)\r\n"); return; }
+    load_stop("neuer Lasttest");
+    bool high=(ch%2)==0; /* DSEL: K1/K3 high, K2/K4 low */
+    (void)pwm_set(ch,pct);
+    if(ch<2) { GPIOD->BSRR=high ? 1u<<2 : 1u<<(2+16); GPIOB->BSRR=1u<<9; }
+    else { GPIOC->BSRR=high ? 1u<<15 : 1u<<(15+16); GPIOC->BSRR=1u<<14; }
+    load_ch=ch; load_limit_ma=limit_ma; load_start=now_ms(); load_peak_mv=0;
+    in_port[ch]->BSRR=1u<<in_pin[ch];
+    out("Lasttest K%d: BTS EIN, PWM %lu %%, Abschaltung ab %lu mA oder IS >= %u mV, max. %u s. 'load off' beendet.\r\n",
+        ch+1,(unsigned long)pct,(unsigned long)limit_ma,IS_SATURATION_MV,LOAD_TIMEOUT_MS/1000u);
+}
+/** @brief Supervises a running load test (every console cycle). */
+static void load_poll(void) {
+    if(load_ch<0) return;
+    if(!((in_port[load_ch]->ODR>>in_pin[load_ch])&1u)) { load_stop("AUS-Befehl des Dimmers"); return; }
+    if((uint32_t)(now_ms()-load_start)>=LOAD_TIMEOUT_MS) { load_stop("Zeit abgelaufen"); return; }
+    uint16_t raw[AIN_COUNT];
+    if(!adc_read(raw)) { load_stop("ADC-Fehler"); return; }
+    uint32_t mv=to_mv(raw[load_ch<2 ? AIN_IS_A : AIN_IS_B]);
+    if(mv>load_peak_mv) load_peak_mv=mv;
+    if(mv>=IS_SATURATION_MV) load_stop("ABSCHALTUNG, IS in Saettigung (BTS-Fehler/Ueberstrom)");
+    else if(is_ma(mv)>load_limit_ma) load_stop("ABSCHALTUNG, Strom ueber Grenze");
+}
+
+/* ------------------------------------------------------------------ BLE (Proteus IV on USART1) */
+
+/** @brief Level of input pin @p pin of port @p p (IDR). */
+static unsigned idr(const GPIO_TypeDef *p, unsigned pin) { return (p->IDR>>pin)&1u; }
+/** @brief Discards received bytes and clears USART1 error flags. */
+static void ble_flush(void) {
+    USART1->ICR=USART_ICR_ORECF|USART_ICR_FECF|USART_ICR_NECF|USART_ICR_PECF;
+    for(unsigned i=0;i<64u && (USART1->ISR&USART_ISR_RXNE_RXFNE);i++) (void)USART1->RDR;
+}
+/** @brief Receives bytes from the module for @p ms and prints them as hex. Hardware RTS throttles the module. */
+static unsigned ble_receive(uint8_t *buf, unsigned size, uint32_t ms) {
+    unsigned n=0;
+    uint32_t start=now_ms(), polled=start;
+    while((uint32_t)(now_ms()-start)<ms) {
+        if((uint32_t)(now_ms()-polled)>=10u) { polled=now_ms(); load_poll(); } /* keep a load test supervised */
+        uint32_t isr=USART1->ISR;
+        if(isr&(USART_ISR_ORE|USART_ISR_FE|USART_ISR_NE)) USART1->ICR=USART_ICR_ORECF|USART_ICR_FECF|USART_ICR_NECF;
+        if(isr&USART_ISR_RXNE_RXFNE) { uint8_t b=(uint8_t)USART1->RDR; if(n<size) buf[n++]=b; }
+        else taskYIELD();
+    }
+    return n;
+}
+/** @brief Prints @p n bytes as hex and decodes known Proteus frames. */
+static void ble_print(const uint8_t *b, unsigned n) {
+    if(!n) { out("  keine Antwort\r\n"); return; }
+    char line[3*32+1]; unsigned len=0;
+    for(unsigned i=0;i<n && i<32u;i++) len+=(unsigned)snprintf(&line[len],sizeof line-len,"%02X ",b[i]);
+    out("  %u Bytes: %s%s\r\n",n,line,n>32u ? "..." : "");
+    for(unsigned i=0;i+4u<n;i++) {
+        if(b[i]!=0x02u) continue;
+        unsigned plen=b[i+2]|(unsigned)b[i+3]<<8, end=i+4u+plen;
+        if(end>=n) continue;
+        uint8_t cs=0; for(unsigned k=i;k<end;k++) cs^=b[k];
+        const char *ok=cs==b[end] ? "" : " (Pruefsumme falsch)";
+        if(b[i+1]==0x81u && plen>=1u) out("  STARTUP_IND, Modus 0x%02X%s\r\n",b[i+4],ok);
+        else if(b[i+1]==0x41u && plen>=3u) out("  GETSTATE_CNF: Status 0x%02X, Modus 0x%02X, Info 0x%02X%s\r\n",b[i+4],b[i+5],b[i+6],ok);
+        else out("  Rahmen CMD 0x%02X, Laenge %u%s\r\n",b[i+1],plen,ok);
+        i=end;
+    }
+}
+/** @brief "ble": status, reset release (on), reset hold (off), CMD_GETSTATE_REQ (state). */
+static void ble_cmd(uint32_t sub) {
+    uint8_t buf[64];
+    if(sub==DEBUG_BLE_OFF) {
+        GPIOA->BSRR=1u<<(15+16); GPIOC->BSRR=1u<<10; /* /RESET low, UART_ENABLE high (off) */
+        out("BLE: Modul im Reset, UART aus\r\n");
+        return;
+    }
+    if(sub==DEBUG_BLE_ON) {
+        USART1->CR1|=USART_CR1_TE|USART_CR1_RE|USART_CR1_UE;
+        GPIOA->BSRR=1u<<(15+16);
+        GPIOC->BSRR=1u<<(11+16); GPIOC->BSRR=1u<<(12+16); /* MODE_0/1 low: command mode */
+        GPIOC->BSRR=1u<<(10+16);                          /* UART_ENABLE low: on */
+        vTaskDelay(pdMS_TO_TICKS(10));
+        ble_flush();
+        GPIOA->BSRR=1u<<15;                               /* release /RESET: module starts */
+        out("BLE: Reset freigegeben, warte 1 s auf Startmeldung\r\n");
+        ble_print(buf,ble_receive(buf,sizeof buf,1000u));
+        out("  D16 (LED_0) sollte jetzt blinken (Advertising, 1 s an/aus), Name in nRF Connect z. B. \"Proteus-IV\"\r\n");
+        return;
+    }
+    if(sub==DEBUG_BLE_STATE) {
+        static const uint8_t req[]={0x02u,0x01u,0x00u,0x00u,0x03u}; /* CMD_GETSTATE_REQ */
+        if(!odr(GPIOA,15) || odr(GPIOC,10)) { out("BLE: Modul ist im Reset oder UART aus, zuerst 'ble on'\r\n"); return; }
+        ble_flush();
+        for(unsigned i=0;i<sizeof req;i++) {
+            uint32_t start=now_ms();
+            load_poll();
+            while(!(USART1->ISR&USART_ISR_TXE_TXFNF)) {
+                if((uint32_t)(now_ms()-start)>100u) { out("BLE: Senden blockiert (CTS vom Modul fehlt?)\r\n"); return; }
+                taskYIELD();
+            }
+            USART1->TDR=req[i];
+        }
+        out("BLE: GETSTATE_REQ gesendet\r\n");
+        ble_print(buf,ble_receive(buf,sizeof buf,300u));
+        return;
+    }
+    out("BLE: /RESET (PA15) %u, UART_EN (PC10, 0 = an) %u, MODE_0 %u, MODE_1 %u\r\n",
+        odr(GPIOA,15),odr(GPIOC,10),odr(GPIOC,11),odr(GPIOC,12));
+    out("     LED_0 (PC6) %u, LED_1 (PC7) %u, CTS-Eingang (PA11) %u, RTS-Ausgang (PA12) %u, USART1 CR1 0x%08lX\r\n",
+        idr(GPIOC,6),idr(GPIOC,7),idr(GPIOA,11),idr(GPIOA,12),(unsigned long)USART1->CR1);
 }
 
 /* ------------------------------------------------------------------ task */
@@ -305,6 +460,8 @@ static void execute(const char *line) {
     case DEBUG_CMD_DIAG: diag_cmd(c.channel); break;
     case DEBUG_CMD_MON: monitor_ms=c.value; monitor_last=now_ms(); out("Monitor %s\r\n",c.value ? "an" : "aus"); break;
     case DEBUG_CMD_LOG: log_on=c.value!=0u; out("Ereignisse %s\r\n",log_on ? "an" : "aus"); break;
+    case DEBUG_CMD_BLE: ble_cmd(c.value); break;
+    case DEBUG_CMD_LOAD: load_cmd(c.channel,c.value,c.limit); break;
     case DEBUG_CMD_CH: {
         dimmer_command cmd={DIMMER_CMD_SET,++request_id,(unsigned)c.channel,c.value>0u,(uint16_t)(c.value*100u),0,false};
         if(dimmer_runtime_debug_submit(&cmd)) out("K%d: Befehl gesendet (%lu %%)\r\n",c.channel+1,(unsigned long)c.value);
@@ -312,6 +469,7 @@ static void execute(const char *line) {
         break;
     }
     case DEBUG_CMD_RESET: {
+        load_stop("reset");
         out("Neustart...\r\n");
         for(unsigned i=0;i<20u && tx_head!=tx_tail;i++) vTaskDelay(pdMS_TO_TICKS(5));
         NVIC_SystemReset();
@@ -408,6 +566,7 @@ static void console_task(void *arg) {
         input();
         dimmer_reply r;
         while(dimmer_runtime_debug_reply(&r)) out("K%u: %s\r\n",r.channel+1u,result_text(r.result));
+        load_poll();
         events();
         if(monitor_ms && (uint32_t)(now_ms()-monitor_last)>=monitor_ms) { monitor_last=now_ms(); monitor(); }
         vTaskDelay(pdMS_TO_TICKS(10));

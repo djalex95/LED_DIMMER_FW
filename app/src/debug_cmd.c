@@ -51,14 +51,15 @@ static bool channel(const char *s, int *out) {
 bool debug_cmd_parse(const char *line, debug_cmd *out) {
     char buf[DEBUG_CMD_MAX_LINE+2u];
     const char *w[4]={NULL,NULL,NULL,NULL};
-    debug_cmd c={DEBUG_CMD_EMPTY,-1,0};
+    debug_cmd c={DEBUG_CMD_EMPTY,-1,0,0};
     if(!out) return false;
     unsigned n=line ? split(line,buf,w) : 0u;
     if(n==0u) { *out=c; return false; }
     static const struct { const char *word; debug_cmd_kind kind; } table[]={
         {"help",DEBUG_CMD_HELP},{"?",DEBUG_CMD_HELP},{"stat",DEBUG_CMD_STAT},{"adc",DEBUG_CMD_ADC},
         {"bts",DEBUG_CMD_BTS},{"reset",DEBUG_CMD_RESET},{"ch",DEBUG_CMD_CH},{"pwm",DEBUG_CMD_PWM},
-        {"diag",DEBUG_CMD_DIAG},{"mon",DEBUG_CMD_MON},{"log",DEBUG_CMD_LOG}};
+        {"diag",DEBUG_CMD_DIAG},{"mon",DEBUG_CMD_MON},{"log",DEBUG_CMD_LOG},{"ble",DEBUG_CMD_BLE},
+        {"load",DEBUG_CMD_LOAD}};
     debug_cmd_kind kind=DEBUG_CMD_UNKNOWN;
     for(unsigned i=0; i<sizeof table/sizeof table[0]; i++) if(same(w[0],table[i].word)) kind=table[i].kind;
     c.kind=kind==DEBUG_CMD_UNKNOWN ? DEBUG_CMD_UNKNOWN : DEBUG_CMD_BAD_ARGS;
@@ -88,10 +89,23 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         if(n==2u && same(w[1],"on")) { c.value=1; c.kind=kind; }
         else if(n==2u && same(w[1],"off")) { c.value=0; c.kind=kind; }
         break;
+    case DEBUG_CMD_BLE:
+        if(n==1u) { c.value=DEBUG_BLE_STATUS; c.kind=kind; }
+        else if(n==2u && same(w[1],"on")) { c.value=DEBUG_BLE_ON; c.kind=kind; }
+        else if(n==2u && same(w[1],"off")) { c.value=DEBUG_BLE_OFF; c.kind=kind; }
+        else if(n==2u && same(w[1],"state")) { c.value=DEBUG_BLE_STATE; c.kind=kind; }
+        break;
+    case DEBUG_CMD_LOAD:
+        if(n==2u && same(w[1],"off")) { c.channel=-1; c.kind=kind; }
+        else if((n==3u || n==4u) && channel(w[1],&c.channel) && number(w[2],100u,&c.value)) {
+            c.limit=DEBUG_LOAD_DEFAULT_MA;
+            if(n==3u || (number(w[3],DEBUG_LOAD_MAX_MA,&c.limit) && c.limit>=100u)) c.kind=kind;
+        }
+        break;
     default:
         break;
     }
-    if(c.kind==DEBUG_CMD_BAD_ARGS) { c.channel=-1; c.value=0; }
+    if(c.kind==DEBUG_CMD_BAD_ARGS) { c.channel=-1; c.value=0; c.limit=0; }
     *out=c;
     return c.kind!=DEBUG_CMD_BAD_ARGS;
 }

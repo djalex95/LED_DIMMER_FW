@@ -1,6 +1,6 @@
 # Debug-UART (J11): Anschluss und Befehlsreferenz
 
-Stand 06.12.2026, App 0.2.0-dev, Bootloader 1.1.0-dev. Der Debug-UART ist eine Hilfe für die ersten Hardwaretests. Er ist nur in Debug-Builds enthalten; ein Release (`DIMMER_RELEASE=ON`, GitHub-Workflow) enthält den Code nicht.
+Stand 11.12.2026 (Befehle `ble` und `load` ergänzt), App 0.2.0-dev, Bootloader 1.1.0-dev. Der Debug-UART ist eine Hilfe für die ersten Hardwaretests. Er ist nur in Debug-Builds enthalten; ein Release (`DIMMER_RELEASE=ON`, GitHub-Workflow) enthält den Code nicht.
 
 ## 1. Anschluss
 
@@ -221,6 +221,48 @@ Ereignisausgabe an oder aus (Standard: an).
 | CAN-Zustand | `[20.100] CAN: FEHLER`, `[21.300] CAN: ok` |
 
 Zeitstempel in Sekunden seit Start der App. Damit lassen sich Tasterzeiten (350/600/4000 ms) und die 10-s-Speicherung direkt ablesen.
+
+### `load <n> <0..100> [mA]` und `load off` – Lasttest
+
+Schaltet Kanal n **wirklich ein**, an der Bring-up-Sperre des Dimmers vorbei: BTS-Eingang (IN), DEN und DSEL des Kanals HIGH bzw. passend, PWM (TIM8) mit dem angegebenen Duty. Gedacht für den ersten Lasttest auf dem Labortisch, **nur mit Netzteil-Strombegrenzung**.
+
+```
+> load 1 50 800
+Lasttest K1: BTS EIN, PWM 50 %, Abschaltung ab 800 mA oder IS >= 3000 mV, max. 60 s. 'load off' beendet.
+> load off
+Lasttest K1 beendet: load off (nach 12.4 s, IS max. 205 mV = ca. 421 mA)
+```
+
+- Stromgrenze 100..6000 mA, ohne Angabe **1000 mA**. Prozent 0 ist erlaubt (BTS ein, PWM-FET aus: Offen-Last-Verhalten).
+- Überwachung im 10-ms-Raster der Konsole: Abschaltung bei IS ≥ 3,0 V (Sättigung = BTS-Fehler/Überstrom) oder Strom über der Grenze; Umrechnung mit R_SENSE wie bei `adc`. Gemessen wird der Augenblickswert; bei kleinem Duty trifft die Messung nicht jede Einschaltphase.
+- Automatisches Ende nach **60 s**. Ebenso bei `load off`, `pwm off`, `diag off`, `reset`, einem neuen `load` und sobald der Dimmer den Ausgang dieses Kanals auf AUS setzt (z. B. AUS über Taster, CAN oder `ch n off`).
+- Am Ende steht der höchste gemessene IS-Wert (Spitzenwert). Während des Tests zeigen `bts` und `mon` die Pegel und Messwerte; die Kanalanzeige `K:` von `mon` bleibt `-`, weil der Dimmer den Kanal weiter als AUS führt.
+- Die Software-Abschaltung ersetzt keine Strombegrenzung am Netzteil. Nur im Debug-Build vorhanden.
+
+### `ble`, `ble on`, `ble off`, `ble state` – Proteus IV
+
+Die App hält das Modul bis zum BLE-Treiber im Reset (/RESET = PA15 LOW, UART_ENABLE = PC10 HIGH = aus). Diese Befehle steuern das Modul direkt (USART1 115200 8N1 mit RTS/CTS, Registerzugriff, Protokoll laut Proteus-IV-Handbuch).
+
+| Befehl | Wirkung |
+|---|---|
+| `ble` | Pegel von /RESET, UART_EN, MODE_0/1, LED_0 (PC6), LED_1 (PC7), CTS/RTS |
+| `ble on` | MODE_0/1 LOW (Command-Mode), UART_EN LOW, 10 ms Reset-Puls, dann Reset frei; zeigt 1 s lang empfangene Bytes |
+| `ble state` | sendet `CMD_GETSTATE_REQ` (`02 01 00 00 03`) und zeigt die Antwort 300 ms lang |
+| `ble off` | Modul wieder in Reset, UART aus |
+
+```
+> ble on
+BLE: Reset freigegeben, warte 1 s auf Startmeldung
+  6 Bytes: 02 81 01 00 01 83
+  STARTUP_IND, Modus 0x01
+  D16 (LED_0) sollte jetzt blinken (Advertising, 1 s an/aus), Name in nRF Connect z. B. "Proteus-IV"
+> ble state
+BLE: GETSTATE_REQ gesendet
+  8 Bytes: 02 41 03 00 00 01 01 40
+  GETSTATE_CNF: Status 0x00, Modus 0x01, Info 0x01
+```
+
+Erwartet: `STARTUP_IND` (0x81) nach dem Reset, `GETSTATE_CNF` (0x41) mit Status 0x00, Modus 0x01 (Command-Mode), Info 0x01 (Advertising). D16 (LED_0) blinkt beim Advertising, D15 (LED_1) leuchtet bei bestehender Verbindung. `keine Antwort` bzw. `Senden blockiert (CTS vom Modul fehlt?)`: Versorgung, Lötstellen und RTS/CTS-Leitungen (PA11/PA12 ↔ IC1 Pin 16/17) prüfen. Ein laufender `load`-Test wird auch während des Wartens überwacht.
 
 ### `reset`
 

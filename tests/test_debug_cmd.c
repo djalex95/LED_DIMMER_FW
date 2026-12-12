@@ -17,6 +17,14 @@ static void expect(const char *line, debug_cmd_kind kind, int channel, uint32_t 
     assert(ok==(kind!=DEBUG_CMD_EMPTY && kind!=DEBUG_CMD_UNKNOWN && kind!=DEBUG_CMD_BAD_ARGS));
 }
 
+/** @brief Like expect(), additionally checks the current limit. */
+static void expect_limit(const char *line, debug_cmd_kind kind, int channel, uint32_t value, uint32_t limit) {
+    debug_cmd c;
+    expect(line,kind,channel,value);
+    (void)debug_cmd_parse(line,&c);
+    if(c.limit!=limit) { printf("FAIL '%s': limit %u\n",line,(unsigned)c.limit); fflush(stdout); assert(0); }
+}
+
 int main(void) {
     expect(NULL,DEBUG_CMD_EMPTY,-1,0);
     expect("",DEBUG_CMD_EMPTY,-1,0);
@@ -71,6 +79,27 @@ int main(void) {
     expect("ch 1 0000000000000000000000000000000000000000050",DEBUG_CMD_CH,0,50);
     expect("ch 1 00000000000000000000000000000000000000000050 x",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ch 1 0000000000000000000000000000000000000000050 x",DEBUG_CMD_BAD_ARGS,-1,0);
+    /* ble */
+    expect("ble",DEBUG_CMD_BLE,-1,DEBUG_BLE_STATUS);
+    expect("BLE On",DEBUG_CMD_BLE,-1,DEBUG_BLE_ON);
+    expect("ble off",DEBUG_CMD_BLE,-1,DEBUG_BLE_OFF);
+    expect("ble state",DEBUG_CMD_BLE,-1,DEBUG_BLE_STATE);
+    expect("ble 1",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("ble on now",DEBUG_CMD_BAD_ARGS,-1,0);
+    /* load */
+    expect_limit("load 1 50",DEBUG_CMD_LOAD,0,50,DEBUG_LOAD_DEFAULT_MA);
+    expect_limit("load 4 0",DEBUG_CMD_LOAD,3,0,DEBUG_LOAD_DEFAULT_MA);
+    expect_limit("load 2 100 500",DEBUG_CMD_LOAD,1,100,500);
+    expect_limit("load 2 100 6000",DEBUG_CMD_LOAD,1,100,6000);
+    expect_limit("load off",DEBUG_CMD_LOAD,-1,0,0);
+    expect_limit("load 2 100 6001",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("load 2 100 99",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("load 2 101",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("load 5 50",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("load 1",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("load 1 off",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("load 1 50 1000 x",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("pwm 1 50",DEBUG_CMD_PWM,0,50,0);
     assert(!debug_cmd_parse("help",NULL));
     puts("debug_cmd: all tests passed");
     return 0;
