@@ -7,6 +7,7 @@
 #                           a debug image of manifest + app and the release files
 #   DIMMER_RELEASE          release build (see version.cmake)
 #   DIMMER_DEBUG_UART       debug UART console on J11 (default ON, always off for releases)
+#   DIMMER_IS_RSENSE_OHM    sense resistor R18/R20 for the debug current display (default 1800)
 include("${CMAKE_CURRENT_LIST_DIR}/version.cmake")
 if(DIMMER_RELEASE)
  target_compile_definitions(LED_Dimmer PRIVATE DIMMER_RELEASE)
@@ -15,6 +16,9 @@ endif()
 option(DIMMER_DEBUG_UART "Debug UART console (app) and start lines (bootloader); ignored for releases" ON)
 if(DIMMER_DEBUG_UART AND NOT DIMMER_RELEASE)
  target_compile_definitions(LED_Dimmer PRIVATE DIMMER_DEBUG_UART=1)
+ # Sense resistor R18/R20 for the current display of the debug console (Rev 0.6: 1800).
+ set(DIMMER_IS_RSENSE_OHM 1800 CACHE STRING "Sense resistor R18/R20 in ohm (debug current display)")
+ target_compile_definitions(LED_Dimmer PRIVATE DIMMER_IS_RSENSE_OHM=${DIMMER_IS_RSENSE_OHM}u)
  target_sources(LED_Dimmer PRIVATE "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_console.c" "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_cmd.c")
 endif()
 set(DIMMER_APP_DIR "${CMAKE_CURRENT_LIST_DIR}/app")

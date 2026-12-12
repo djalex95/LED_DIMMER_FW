@@ -45,7 +45,7 @@ Nach `reset` (oder NRST/12 V aus-an) müssen die Bootloader-Zeilen und die App-S
 - CMake-Option `DIMMER_DEBUG_UART`, Standard **ON**, gilt für App und Bootloader.
 - Bei `DIMMER_RELEASE=ON` immer aus. Werden beide gesetzt, bricht der Build mit `#error` ab.
 - Abschalten im Debug-Build: `-DDIMMER_DEBUG_UART=OFF`.
-- Strom-Umrechnung für eine nicht umgebaute Rev-0.5-Platine (R_SENSE 180 Ω): `-DDIMMER_IS_RSENSE_OHM=180` als Compile-Definition (Standard 1800 = Rev 0.6).
+- Strom-Umrechnung bei anderem R_SENSE (R18/R20): CMake-Option `-DDIMMER_IS_RSENSE_OHM=<Ohm>` beim Konfigurieren, z. B. 1500 (Prototyp 1, 1,5 kΩ) oder 180 (unveränderte Rev 0.5). Standard 1800 = Rev 0.6. Die Startmeldung zeigt den eingestellten Wert.
 
 ## 4. Bootloader: Startzeilen
 
