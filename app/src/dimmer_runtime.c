@@ -13,6 +13,8 @@
  *
  * Output stage (bring-up guard): ON is answered with DIMMER_NOT_READY until
  * measurement and overcurrent protection are validated on hardware; OFF is real.
+ * Debug builds: the console command "unlock" lifts the guard per channel until the
+ * next reset; the console then supervises the IS reading of that channel.
  */
 #include "dimmer_runtime.h"
 #include "can_runtime.h"
@@ -41,11 +43,15 @@ static QueueHandle_t commands, replies;
 static StaticQueue_t debug_command_tcb, debug_reply_tcb;
 static uint8_t debug_command_memory[4*sizeof(dimmer_command)], debug_reply_memory[4*sizeof(dimmer_reply)];
 static QueueHandle_t debug_commands, debug_replies;
+/* Channels unlocked by the debug console (bit i = channel i); RAM only, a reset locks again. */
+static volatile uint32_t debug_unlocked;
 #endif
 /** @brief Number of control task cycles; read with the debugger to check the task runs. */
 volatile uint32_t dimmer_control_cycles;
 /** @brief Last result of the settings store (boot load or last save); drives the ERR LED. */
 volatile store_result dimmer_storage_status=STORE_NOT_READY;
+/** @brief Number of completed dimmer save operations (any result), for the debug console. */
+volatile uint32_t dimmer_storage_saves;
 /** @brief Switches all outputs off directly in the registers (PWM off, enables low). Safe in any context. */
 static void all_off(void) {
     TIM8->BDTR &= ~TIM_BDTR_MOE; TIM8->CR1 &= ~TIM_CR1_CEN;
@@ -70,6 +76,24 @@ static void fatal(void) {
  */
 static dimmer_result apply_output(void *ctx, unsigned ch, bool on, uint16_t duty) {
     (void)ctx; (void)duty;
+#if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
+    if(on && ch<DIMMER_CHANNELS && ((debug_unlocked>>ch)&1u)) {
+        /* K1 = IN1_A PB8 (DSEL_A high), K2 = IN0_A PB7 (DSEL_A low), K3 = IN1_B PC13 (DSEL_B high), K4 = IN0_B PE2 (DSEL_B low). */
+        static GPIO_TypeDef *const in_port[DIMMER_CHANNELS]={GPIOB,GPIOB,GPIOC,GPIOE};
+        static const unsigned in_pin[DIMMER_CHANNELS]={8u,7u,13u,2u};
+        static const uint32_t enable[DIMMER_CHANNELS]={TIM_CCER_CC1E,TIM_CCER_CC2E,TIM_CCER_CC3E,TIM_CCER_CC4E};
+        uint32_t ccr=(TIM8->ARR+1u)*(uint32_t)(duty>DIMMER_FULL_SCALE ? DIMMER_FULL_SCALE : duty)/DIMMER_FULL_SCALE;
+        bool high=(ch%2u)==0u;
+        taskENTER_CRITICAL();
+        if(ch<2u) { GPIOD->BSRR=high ? 1u<<2 : 1u<<(2+16); GPIOB->BSRR=1u<<9; }
+        else { GPIOC->BSRR=high ? 1u<<15 : 1u<<(15+16); GPIOC->BSRR=1u<<14; }
+        switch(ch) { case 0: TIM8->CCR1=ccr; break; case 1: TIM8->CCR2=ccr; break; case 2: TIM8->CCR3=ccr; break; default: TIM8->CCR4=ccr; break; }
+        TIM8->CCER|=enable[ch]; TIM8->BDTR|=TIM_BDTR_MOE; TIM8->CR1|=TIM_CR1_CEN;
+        in_port[ch]->BSRR=1u<<in_pin[ch];
+        taskEXIT_CRITICAL();
+        return DIMMER_OK;
+    }
+#endif
     if(on) return DIMMER_NOT_READY;
     switch(ch) {
     case 0: GPIOB->BSRR=1u<<(8+16); TIM8->CCR1=0; break;
@@ -142,7 +166,8 @@ static void control_task(void *arg) {
         dimmer_buttons_poll(&controller,mask,now);
         storage_completion completion;
         if(storage_service_poll(SETTINGS_KEY_DIMMER,&completion)) {
-            dimmer_storage_status=completion.result;
+            /* Together, so the debug console never sees a new status without its save count. */
+            taskENTER_CRITICAL(); dimmer_storage_status=completion.result; dimmer_storage_saves++; taskEXIT_CRITICAL();
             if(completion.result==STORE_OK){dimmer_saved(&controller,completion.revision);store_backoff=1000u;}
             else if(store_backoff<60000u)store_backoff*=2u; /* limit EEPROM wear on persistent errors */
         }
@@ -170,6 +195,12 @@ void dimmer_runtime_trip(unsigned channel, uint32_t faults) {
 #if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
 bool dimmer_runtime_debug_submit(const dimmer_command *c) { return c && debug_commands && xQueueSend(debug_commands,c,0)==pdPASS; }
 bool dimmer_runtime_debug_reply(dimmer_reply *r) { return r && debug_replies && xQueueReceive(debug_replies,r,0)==pdPASS; }
+bool dimmer_runtime_debug_unlock(unsigned ch) {
+    if(ch>=DIMMER_CHANNELS) return false;
+    taskENTER_CRITICAL(); debug_unlocked|=1u<<ch; taskEXIT_CRITICAL();
+    return true;
+}
+uint32_t dimmer_runtime_debug_unlocked(void) { return debug_unlocked; }
 #endif
 void dimmer_runtime_get_state(dimmer_channel out[DIMMER_CHANNELS]) {
     if(!out) return;

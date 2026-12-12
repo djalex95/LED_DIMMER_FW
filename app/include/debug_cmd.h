@@ -28,6 +28,7 @@ typedef enum {
     DEBUG_CMD_RESET,   /**< reset: software reset. */
     DEBUG_CMD_BLE,     /**< ble: Proteus IV reset/UART (value: DEBUG_BLE_*). */
     DEBUG_CMD_LOAD,    /**< load: bench load test of one channel (BTS + PWM), channel = -1: off. */
+    DEBUG_CMD_UNLOCK,  /**< unlock: lift the bring-up guard of one channel until reset (limit = trip current). */
     DEBUG_CMD_UNKNOWN, /**< Unknown command word. */
     DEBUG_CMD_BAD_ARGS /**< Known command, wrong or missing arguments. */
 } debug_cmd_kind;
@@ -50,7 +51,7 @@ typedef struct {
     debug_cmd_kind kind; /**< What to do. */
     int channel;         /**< Zero-based channel 0..3, or -1 for "off"/"all". */
     uint32_t value;      /**< ch/pwm/load: percent 0..100; mon: period in ms; log: 0/1; ble: DEBUG_BLE_*. */
-    uint32_t limit;      /**< load: current limit in mA (100..DEBUG_LOAD_MAX_MA), otherwise 0. */
+    uint32_t limit;      /**< load/unlock: current limit in mA (100..DEBUG_LOAD_MAX_MA), otherwise 0. */
 } debug_cmd;
 
 /** @brief Longest accepted command line without terminator. */
@@ -63,4 +64,44 @@ typedef struct {
  * @return true for an executable command (not EMPTY, UNKNOWN or BAD_ARGS).
  */
 bool debug_cmd_parse(const char *line, debug_cmd *out);
+
+/** @brief Number of remembered command lines (arrow up/down). */
+#define DEBUG_LINE_HISTORY 8u
+/** @brief Largest echo produced by one call of debug_line_feed() (redraw of a full line). */
+#define DEBUG_LINE_ECHO_MAX (DEBUG_CMD_MAX_LINE+8u)
+
+/** @brief Line editor state: input line, escape sequence parser and history. Zero-initialise. */
+typedef struct {
+    char line[DEBUG_CMD_MAX_LINE+1u];                        /**< Current input (NUL-terminated). */
+    unsigned len;                                            /**< Characters in line. */
+    bool overflow;                                           /**< Line got longer than DEBUG_CMD_MAX_LINE. */
+    unsigned char esc;                                       /**< 0 none, 1 after ESC, 2 inside ESC [ / ESC O. */
+    char history[DEBUG_LINE_HISTORY][DEBUG_CMD_MAX_LINE+1u]; /**< Ring of executed lines. */
+    unsigned count;                                          /**< Valid history entries. */
+    unsigned newest;                                         /**< Index of the newest entry. */
+    int browse;                                              /**< -1 = editing, k = k-th newest entry shown. */
+} debug_line;
+
+/** @brief Result of debug_line_feed(). */
+typedef enum {
+    DEBUG_LINE_NONE,     /**< Nothing to execute yet. */
+    DEBUG_LINE_READY,    /**< Complete line in @p cmd (may be empty). */
+    DEBUG_LINE_TOO_LONG  /**< Line was longer than DEBUG_CMD_MAX_LINE; discarded. */
+} debug_line_event;
+
+/**
+ * @brief Feeds one received character into the line editor.
+ *
+ * Printable characters are echoed, Backspace/DEL removes one, CR or LF ends the line
+ * (LF right after CR is ignored). ANSI arrow up/down (ESC [ A/B or ESC O A/B) browse the
+ * history; the line is then redrawn with CR + ESC [ K. Other escape sequences are ignored.
+ * Non-empty lines are added to the history unless they repeat the newest entry.
+ * @param l    Editor state.
+ * @param ch   Received character.
+ * @param cmd  Receives the complete line on DEBUG_LINE_READY (DEBUG_CMD_MAX_LINE+1 bytes).
+ * @param echo Receives the text to send back (DEBUG_LINE_ECHO_MAX bytes, not terminated).
+ * @param echo_len Receives the number of echo bytes.
+ * @return What happened.
+ */
+debug_line_event debug_line_feed(debug_line *l, char ch, char *cmd, char *echo, unsigned *echo_len);
 #endif

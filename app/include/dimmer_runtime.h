@@ -85,6 +85,19 @@ bool dimmer_runtime_debug_submit(const dimmer_command *);
  * @return true if a reply was available.
  */
 bool dimmer_runtime_debug_reply(dimmer_reply *);
+
+/**
+ * @brief Debug console only ("unlock"): lifts the bring-up guard for channel @p ch until the next reset.
+ *
+ * ON of this channel is then really applied (BTS IN + DEN/DSEL, TIM8 duty from the level).
+ * The caller must supervise the IS reading and report an overcurrent with dimmer_runtime_trip().
+ * @param ch Zero-based channel.
+ * @return false for an invalid channel.
+ */
+bool dimmer_runtime_debug_unlock(unsigned ch);
+
+/** @brief Debug console only: bit i set = channel i unlocked. */
+uint32_t dimmer_runtime_debug_unlocked(void);
 #endif
 
 /**

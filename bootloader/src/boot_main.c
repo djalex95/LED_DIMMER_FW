@@ -402,7 +402,7 @@ int main(void)
     boot_io io;
     boot_flash_read_only(&io);
     if (!hardware_supported()) {
-        log_text("Hardware nicht unterstuetzt (Flashgroesse/SWAP_BANK) -> Halt\r\n");
+        log_text("Hardware not supported (flash size/SWAP_BANK) -> halt\r\n");
         log_stop();
         halt_error();
     }
@@ -411,7 +411,7 @@ int main(void)
     if (valid) {
         log_text("App ");
         log_version(manifest.version);
-        log_text(" gueltig -> Start\r\n");
+        log_text(" valid -> start\r\n");
         log_stop();
         __disable_irq();
         SysTick->CTRL = 0; SysTick->LOAD = 0; SysTick->VAL = 0;
@@ -425,9 +425,9 @@ int main(void)
         dimmer_boot_state = 3;
         jump_to_app(*(volatile uint32_t *)BOOT_APP_BASE, *(volatile uint32_t *)(BOOT_APP_BASE + 4));
     }
-    log_text(recovery ? "Taster BTN4 gedrueckt" : request == BOOT_REQUEST_ECC ? "Flash-ECC-Fehler"
-             : request ? "Update-Anforderung der App" : "kein gueltiges App-Image");
-    log_text(" -> Update-Modus (CAN)\r\n");
+    log_text(recovery ? "button BTN4 pressed" : request == BOOT_REQUEST_ECC ? "flash ECC error"
+             : request ? "update request from app" : "no valid app image");
+    log_text(" -> update mode (CAN)\r\n");
     log_stop();
     update_mode(request == BOOT_REQUEST_ECC);
 }

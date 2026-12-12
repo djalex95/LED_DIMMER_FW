@@ -53,44 +53,45 @@ Direkt nach dem Reset, blockierend, ca. 5–8 ms:
 
 ```
 LED-Dimmer Bootloader 1.1.0-dev
-App 0.2.0 gueltig -> Start
+App 0.2.0 valid -> start
 ```
 
 Statt der zweiten Zeile kommt eine dieser Meldungen:
 
 | Ausgabe | Bedeutung |
 |---|---|
-| `Taster BTN4 gedrueckt -> Update-Modus (CAN)` | Recovery per Taster 4 beim Reset |
-| `Update-Anforderung der App -> Update-Modus (CAN)` | ENTER per CAN (TAMP „LDUP“) |
-| `Flash-ECC-Fehler -> Update-Modus (CAN)` | Doppel-ECC-Fehler im letzten Lauf |
-| `kein gueltiges App-Image -> Update-Modus (CAN)` | Manifest oder CRC ungültig, Slot leer |
-| `Hardware nicht unterstuetzt (Flashgroesse/SWAP_BANK) -> Halt` | falsches Bauteil oder SWAP_BANK gesetzt |
+| `button BTN4 pressed -> update mode (CAN)` | Recovery per Taster 4 beim Reset |
+| `update request from app -> update mode (CAN)` | ENTER per CAN (TAMP „LDUP“) |
+| `flash ECC error -> update mode (CAN)` | Doppel-ECC-Fehler im letzten Lauf |
+| `no valid app image -> update mode (CAN)` | Manifest oder CRC ungültig, Slot leer |
+| `Hardware not supported (flash size/SWAP_BANK) -> halt` | falsches Bauteil oder SWAP_BANK gesetzt |
 
 Danach setzt der Bootloader USART2 zurück. Im Update-Modus gibt es keine weiteren Ausgaben.
 
 ## 5. App: Startmeldung
 
 ```
-=== LED-Dimmer App 0.2.0-dev (Bootloader-Schnittstelle 1.1.0-dev) ===
+=== LED-Dimmer App 0.2.0-dev (bootloader interface 1.1.0-dev) ===
 Reset: POR/BOR PIN (RSR 0x........)
-Start: ueber Bootloader (VTOR 0x08012000), R_SENSE 1800 Ohm
-Ausgaenge: EIN ist gesperrt (Bring-up), AUS ist echt. 'help' fuer Befehle.
-[0.020] CAN: FEHLER
-[0.031] Speicher: OK
+Start: via bootloader (VTOR 0x08012000), R_SENSE 1800 Ohm
+Outputs: ON is locked (bring-up), OFF is real. 'help' lists commands.
+[0.020] CAN: ERROR
+[0.031] Storage: OK
 [0.250] CAN: ok
 ```
 
 - **Reset**: Ursachen aus RCC_RSR (`POR/BOR`, `PIN`, `SOFTWARE`, `IWDG`, `WWDG`, `LOW-POWER`). Die Flags werden danach gelöscht. Welche Kombination bei welchem Reset kommt, beim ersten Test notieren (Einschalten, NRST/ST-Link, `reset`).
-- **Start**: `ueber Bootloader` (VTOR 0x08012000) oder `direkt (ohne Bootloader)` beim Debuggen nur der App.
-- `CAN: FEHLER` direkt nach dem Start ist normal, bis der CAN-Task läuft. `Speicher: LEER` oder `NICHT GEFUNDEN` beim allerersten Start mit leerem EEPROM.
+- **Start**: `via bootloader` (VTOR 0x08012000) oder `direct (no bootloader)` beim Debuggen nur der App.
+- `CAN: ERROR` direkt nach dem Start ist normal, bis der CAN-Task läuft. `Storage: EMPTY` oder `NOT FOUND` beim allerersten Start mit leerem EEPROM.
 
 ## 6. Befehlsreferenz
 
 Allgemein:
 
 - Eine Zeile, Wörter durch Leerzeichen getrennt, Groß-/Kleinschreibung egal, max. 48 Zeichen.
-- Kanalnummern **1..4** wie auf der Platine (K1..K4). Prozentwerte ganze Zahlen 0..100.
+- Kanalnummern **1..4** wie auf der Platine (K1..K4, in der Ausgabe CH1..CH4). Prozentwerte ganze Zahlen 0..100.
 - Backspace löscht das letzte Zeichen.
+- Pfeil hoch/runter blättert durch die letzten 8 Befehle (wie in einer Linux-Shell; ANSI `ESC [ A`/`ESC [ B`, die Zeile wird mit `CR ESC [ K` neu gezeichnet). Die geholte Zeile lässt sich mit Backspace ändern und mit Enter ausführen. Leere Zeilen und direkte Wiederholungen werden nicht gespeichert. Pfeil links/rechts und andere Sondertasten werden ignoriert. Das Terminal muss ANSI/VT100 verstehen (PuTTY, Tera Term, VS Code Serial Monitor im Terminal-Modus).
 
 ### `help` (oder `?`)
 
@@ -102,23 +103,23 @@ Gesamtstatus.
 
 ```
 > stat
-App 0.2.0-dev, Laufzeit 12.345 s, Regelzyklen 2469
-Speicher: OK
-CAN: ok, RX verworfen 0, HW verloren 0, Bus-off 0, Antwortfehler 0
-Debug-UART: TX verworfen 0, RX verloren 0
-  K1 AUS 100.00 % (LAST 100.00 %, Low-Light 5.00 %) Fehler 0x0
-  K2 AUS 100.00 % (LAST 100.00 %, Low-Light 5.00 %) Fehler 0x0
-  K3 AUS 100.00 % (LAST 100.00 %, Low-Light 5.00 %) Fehler 0x0
-  K4 AUS 100.00 % (LAST 100.00 %, Low-Light 5.00 %) Fehler 0x0
+App 0.2.0-dev, uptime 12.345 s, control cycles 2469
+Storage: OK
+CAN: ok, RX dropped 0, HW lost 0, bus-off 0, reply mismatch 0
+Debug UART: TX dropped 0, RX lost 0
+  CH1 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0
+  CH2 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0
+  CH3 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0
+  CH4 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0
 ```
 
 | Feld | Bedeutung |
 |---|---|
-| Regelzyklen | Durchläufe des Control-Tasks (5 ms); muss steigen |
-| Speicher | letztes Ergebnis Laden/Speichern EEPROM: OK, LEER, DEFEKT, IO-FEHLER, NICHT GEFUNDEN, NICHT BEREIT … |
-| CAN | `ok` oder `FEHLER` (Bus-off, Init), Zähler verworfener/verlorener Frames, Bus-off-Ereignisse, falsch zugeordnete Antworten |
-| Debug-UART | wegen vollem Sendepuffer verworfene Zeilen, verlorene Empfangszeichen |
-| Kn | EIN/AUS, angesteuerte (bei AUS: zuletzt angesteuerte) Helligkeit, LAST, Low-Light, Fehlerbits (1 Überstrom, 2 Treiber, 4 Ausgang) |
+| control cycles | Durchläufe des Control-Tasks (5 ms); muss steigen |
+| Storage | letztes Ergebnis Laden/Speichern EEPROM: OK, EMPTY, CORRUPT, IO ERROR, NOT FOUND, NOT READY … |
+| CAN | `ok` oder `ERROR` (Bus-off, Init), Zähler verworfener/verlorener Frames, Bus-off-Ereignisse, falsch zugeordnete Antworten |
+| Debug UART | wegen vollem Sendepuffer verworfene Zeilen, verlorene Empfangszeichen |
+| CHn | ON/OFF, angesteuerte (bei AUS: zuletzt angesteuerte) Helligkeit, LAST, Low-Light, Fehlerbits (1 Überstrom, 2 Treiber, 4 Ausgang) |
 
 ### `adc`
 
@@ -126,16 +127,16 @@ Einmalmessung aller vier ADC-Eingänge.
 
 ```
 > adc
-  VIN1 raw 1360 = 1096 mV am Pin, Versorgung ca. 12.05 V
-  VIN2 raw 1357 = 1093 mV am Pin, Versorgung ca. 12.02 V
-  IS_A raw    3 =    2 mV, Strom ca. 4 mA
-  IS_B raw    2 =    1 mV, Strom ca. 2 mA
+  VIN1 raw 1360 = 1096 mV at pin, supply approx. 12.05 V
+  VIN2 raw 1357 = 1093 mV at pin, supply approx. 12.02 V
+  IS_A raw    3 =    2 mV, current approx. 4 mA
+  IS_B raw    2 =    1 mV, current approx. 2 mA
 ```
 
 - VIN1/VIN2 (PC0/PC1): Versorgung = mV × 11 (Teiler 1:11). Mit Multimeter vergleichen.
 - IS_A/IS_B (PC2/PC3): Strom = mV × 3700 / R_SENSE (typisches kILIS). Nur gültig, wenn DEN des BTS an ist (`diag`).
-- Ab 3,0 V am IS-Pin steht dahinter `SAETTIGUNG (BTS-Fehler/Ueberstrom?)`.
-- Fehlermeldung: `ADC: keine Messung (nicht gestartet oder Timeout)`.
+- Ab 3,0 V am IS-Pin steht dahinter `SATURATED (BTS fault/overcurrent?)`.
+- Fehlermeldung: `ADC: no reading (not started or timeout)`.
 
 ### `bts`
 
@@ -143,9 +144,9 @@ Pegel der BTS7020-Steuerpins, welcher Kanal gerade auf IS liegt, PWM-Zustand, da
 
 ```
 > bts
-BTS A (Q1): IN0(K2) 0 IN1(K1) 0 DEN 1 DSEL 1 -> IS_A zeigt K1
-BTS B (Q2): IN0(K4) 0 IN1(K3) 0 DEN 0 DSEL 0 -> IS_B zeigt K4
-PWM TIM8: aus, CCR1..4 0 0 0 0 von 1000
+BTS A (Q1): IN0(CH2) 0 IN1(CH1) 0 DEN 1 DSEL 1 -> IS_A shows CH1
+BTS B (Q2): IN0(CH4) 0 IN1(CH3) 0 DEN 0 DSEL 0 -> IS_B shows CH4
+PWM TIM8: off, CCR1..4 0 0 0 0 of 1000
   VIN1 raw 1360 = ...
 ```
 
@@ -157,14 +158,14 @@ Schaltbefehl über den Dimmer, gleicher Weg wie ein CAN-Befehl (inkl. Speichern 
 
 ```
 > ch 1 50
-K1: Befehl gesendet (50 %)
-K1: NOT_READY (Ausgaenge gesperrt)
+CH1: command sent (50 %)
+CH1: NOT READY (outputs locked)
 > ch 1 off
-K1: Befehl gesendet (0 %)
-K1: OK
+CH1: command sent (0 %)
+CH1: OK
 ```
 
-Mögliche Antworten: `OK`, `UNGUELTIG`, `GESPERRT (Fehler)` (Fehlerbit gesetzt), `NOT_READY (Ausgaenge gesperrt)`, `IO-FEHLER`. EIN ist bis zur Freigabe in Phase 4 absichtlich gesperrt. `K1: Warteschlange voll` = mehr als 4 Befehle in Folge.
+Mögliche Antworten: `OK`, `INVALID`, `LOCKED (fault)` (Fehlerbit gesetzt), `NOT READY (outputs locked)`, `IO ERROR`. EIN ist bis zur Freigabe in Phase 4 absichtlich gesperrt. `CH1: queue full` = mehr als 4 Befehle in Folge.
 
 ### `pwm <n> <0..100>` und `pwm off`
 
@@ -172,9 +173,9 @@ Setzt **nur** die PWM (TIM8, 1 kHz, PB3..PB6) eines Kanals. Die BTS7020-Eingäng
 
 ```
 > pwm 2 25
-PWM K2 = 25 % (CCR 250), BTS bleibt aus
+PWM CH2 = 25 % (CCR 250), BTS stays off
 > pwm off
-PWM aus
+PWM off
 ```
 
 `pwm off` setzt alle vier Kanäle auf 0 und schaltet den Timer-Ausgang ab (Zustand nach dem Start). Ein AUS-Befehl für diesen Kanal (Taster, CAN, `ch`, Restore) setzt dessen PWM ebenfalls auf 0.
@@ -185,11 +186,11 @@ Schaltet DEN des zugehörigen BTS ein und DSEL so, dass IS den Kanal n zeigt. Di
 
 ```
 > diag 1
-DEN A an, DSEL A = 1 -> IS_A zeigt K1
+DEN A on, DSEL A = 1 -> IS_A shows CH1
 > diag 4
-DEN B an, DSEL B = 0 -> IS_B zeigt K4
+DEN B on, DSEL B = 0 -> IS_B shows CH4
 > diag off
-DEN A/B aus
+DEN A/B off
 ```
 
 K1/K3: DSEL = 1, K2/K4: DSEL = 0. Nach dem Umschalten 1 ms warten, bevor gemessen wird (IS-Einschwingzeit bis 400 µs).
@@ -200,14 +201,14 @@ Statuszeile alle 100..10000 ms, `mon 0` schaltet aus.
 
 ```
 > mon 500
-Monitor an
-[12.340] VIN1 12.05 V VIN2 12.02 V IS_A 2 mV IS_B 1 mV K:----
-[12.840] VIN1 12.05 V VIN2 12.02 V IS_A 3012 mV! IS_B 1 mV K:1---
+Monitor on
+[12.340] VIN1 12.05 V VIN2 12.02 V IS_A 2 mV IS_B 1 mV CH:----
+[12.840] VIN1 12.05 V VIN2 12.02 V IS_A 3012 mV! IS_B 1 mV CH:1---
 > mon 0
-Monitor aus
+Monitor off
 ```
 
-`!` hinter einem IS-Wert = Sättigung (≥ 3,0 V). `K:` zeigt eingeschaltete Kanäle (`1`..`4`, `-` = aus).
+`!` hinter einem IS-Wert = Sättigung (≥ 3,0 V). `CH:` zeigt eingeschaltete Kanäle (`1`..`4`, `-` = aus).
 
 ### `log on` / `log off`
 
@@ -215,10 +216,11 @@ Ereignisausgabe an oder aus (Standard: an).
 
 | Ereignis | Beispiel |
 |---|---|
-| Taster (Rohpegel PA4..PA7, vor der Entprellung, 10-ms-Raster) | `[3.210] Taster 1 gedrueckt`, `[3.420] Taster 1 losgelassen` |
-| Kanaländerung (Taster, CAN, `ch`, Restore) | `[3.560] K1 EIN 5.00 % (LAST 5.00 %) Fehler 0x0` |
-| Speicher | `[13.570] Speicher: OK` |
-| CAN-Zustand | `[20.100] CAN: FEHLER`, `[21.300] CAN: ok` |
+| Taster (Rohpegel PA4..PA7, vor der Entprellung, 10-ms-Raster) | `[3.210] Button 1 pressed`, `[3.420] Button 1 released` |
+| Kanaländerung (Taster, CAN, `ch`, Restore, Low-Light, Startoption) | `[3.560] CH1 ON 5.00 % (LAST 5.00 %, low light 5.00 %, start LAST) faults 0x0` |
+| Speichervorgang abgeschlossen (ca. 10 s nach der letzten Änderung) | `[13.570] Storage: saved (OK)`, bei Fehler `[13.570] Storage: save failed (<Status>)` |
+| Speicherstatus ohne neuen Speichervorgang (z. B. Laden beim Start) | `[0.120] Storage: OK` |
+| CAN-Zustand | `[20.100] CAN: ERROR`, `[21.300] CAN: ok` |
 
 Zeitstempel in Sekunden seit Start der App. Damit lassen sich Tasterzeiten (350/600/4000 ms) und die 10-s-Speicherung direkt ablesen.
 
@@ -228,16 +230,36 @@ Schaltet Kanal n **wirklich ein**, an der Bring-up-Sperre des Dimmers vorbei: BT
 
 ```
 > load 1 50 800
-Lasttest K1: BTS EIN, PWM 50 %, Abschaltung ab 800 mA oder IS >= 3000 mV, max. 60 s. 'load off' beendet.
+Load test CH1: BTS ON, PWM 50 %, trips above 800 mA or IS >= 3000 mV, max. 60 s. 'load off' ends it.
 > load off
-Lasttest K1 beendet: load off (nach 12.4 s, IS max. 205 mV = ca. 421 mA)
+Load test CH1 ended: load off (after 12.4 s, IS max. 205 mV = approx. 421 mA)
 ```
 
 - Stromgrenze 100..6000 mA, ohne Angabe **1000 mA**. Prozent 0 ist erlaubt (BTS ein, PWM-FET aus: Offen-Last-Verhalten).
 - Überwachung im 10-ms-Raster der Konsole: Abschaltung bei IS ≥ 3,0 V (Sättigung = BTS-Fehler/Überstrom) oder Strom über der Grenze; Umrechnung mit R_SENSE wie bei `adc`. Gemessen wird der Augenblickswert; bei kleinem Duty trifft die Messung nicht jede Einschaltphase.
 - Automatisches Ende nach **60 s**. Ebenso bei `load off`, `pwm off`, `diag off`, `reset`, einem neuen `load` und sobald der Dimmer den Ausgang dieses Kanals auf AUS setzt (z. B. AUS über Taster, CAN oder `ch n off`).
-- Am Ende steht der höchste gemessene IS-Wert (Spitzenwert). Während des Tests zeigen `bts` und `mon` die Pegel und Messwerte; die Kanalanzeige `K:` von `mon` bleibt `-`, weil der Dimmer den Kanal weiter als AUS führt.
+- Am Ende steht der höchste gemessene IS-Wert (Spitzenwert). Während des Tests zeigen `bts` und `mon` die Pegel und Messwerte; die Kanalanzeige `CH:` von `mon` bleibt `-`, weil der Dimmer den Kanal weiter als AUS führt.
 - Die Software-Abschaltung ersetzt keine Strombegrenzung am Netzteil. Nur im Debug-Build vorhanden.
+
+### `unlock <n> [mA]` – Bring-up-Sperre eines Kanals aufheben
+
+Hebt die Sperre für Kanal n bis zum nächsten Reset auf. Danach schaltet der Dimmer den Kanal **wirklich**: Taster, `ch`, CAN und die Wiederherstellung nach dem Start setzen BTS-Eingang (IN), DEN/DSEL und den PWM-Duty aus der Helligkeit. Damit lassen sich Taster-Logik, Dimmen, Speichern und Wiederherstellen mit echter Last testen.
+
+```
+> unlock 1 800
+CH1 unlocked until reset: ON via buttons/ch/CAN is real, trips above 800 mA or IS >= 3000 mV.
+  Fault of CH1 is cleared if it is OFF. A pending restore switches it on within 100 ms.
+CH1: OK
+> ch 1 40
+CH1: command sent (40 %)
+CH1: OK
+```
+
+- Stromgrenze 100..6000 mA, ohne Angabe **1000 mA**. Solange der Kanal EIN ist, prüft die Konsole IS alle 10 ms wie bei `load`. Bei IS ≥ 3,0 V oder Strom über der Grenze geht IN sofort auf LOW, und der Dimmer verriegelt den Kanal mit Fault (ERR-LED, CAN-Status): `CH1 TRIPPED: ...`. In den ersten 30 ms nach dem Einschalten wird nicht ausgelöst (Einschaltstrom von LED-Netzteilen/Kondensatoren; der BTS7020 begrenzt selbst), der Spitzenwert zählt trotzdem mit. Ein erneutes `unlock n` löscht den Fault (nur bei AUS), ebenso `reset` oder CAN (Op 1).
+- Pro BTS7020 nur ein freigegebener Kanal (CH1 oder CH2, CH3 oder CH4), weil DSEL nur einen IS-Wert zeigt. Ein laufender `load`-Test auf demselben BTS wird beendet, `load` auf einem BTS mit freigegebenem Kanal abgelehnt.
+- Die Freigabe liegt nur im RAM. Nach jedem Reset ist wieder alles gesperrt. `stat` markiert freigegebene Kanäle mit `UNLOCKED`.
+- War der Kanal vor dem Start EIN gespeichert, schaltet die Wiederherstellung ihn spätestens 100 ms nach `unlock` ein.
+- Wie bei `load`: Augenblickswert, bei kleinem Duty wird nicht jede Einschaltphase gemessen; ersetzt keine Strombegrenzung am Netzteil. Nur im Debug-Build vorhanden.
 
 ### `ble`, `ble on`, `ble off`, `ble state` – Proteus IV
 
@@ -252,23 +274,23 @@ Die App hält das Modul bis zum BLE-Treiber im Reset (/RESET = PA15 LOW, UART_EN
 
 ```
 > ble on
-BLE: Reset freigegeben, warte 1 s auf Startmeldung
+BLE: reset released, waiting 1 s for startup message
   6 Bytes: 02 81 01 00 01 83
-  STARTUP_IND, Modus 0x01
-  D16 (LED_0) sollte jetzt blinken (Advertising, 1 s an/aus), Name in nRF Connect z. B. "Proteus-IV"
+  STARTUP_IND, mode 0x01
+  D16 (LED_0) should blink now (advertising, 1 s on/off), name in nRF Connect e.g. "Proteus-IV"
 > ble state
-BLE: GETSTATE_REQ gesendet
+BLE: GETSTATE_REQ sent
   8 Bytes: 02 41 03 00 00 01 01 40
-  GETSTATE_CNF: Status 0x00, Modus 0x01, Info 0x01
+  GETSTATE_CNF: status 0x00, mode 0x01, info 0x01
 ```
 
-Erwartet: `STARTUP_IND` (0x81) nach dem Reset, `GETSTATE_CNF` (0x41) mit Status 0x00, Modus 0x01 (Command-Mode), Info 0x01 (Advertising). D16 (LED_0) blinkt beim Advertising, D15 (LED_1) leuchtet bei bestehender Verbindung. `keine Antwort` bzw. `Senden blockiert (CTS vom Modul fehlt?)`: Versorgung, Lötstellen und RTS/CTS-Leitungen (PA11/PA12 ↔ IC1 Pin 16/17) prüfen. Ein laufender `load`-Test wird auch während des Wartens überwacht.
+Erwartet: `STARTUP_IND` (0x81) nach dem Reset, `GETSTATE_CNF` (0x41) mit Status 0x00, Modus 0x01 (Command-Mode), Info 0x01 (Advertising). D16 (LED_0) blinkt beim Advertising, D15 (LED_1) leuchtet bei bestehender Verbindung. `no response` bzw. `send blocked (CTS from module missing?)`: Versorgung, Lötstellen und RTS/CTS-Leitungen (PA11/PA12 ↔ IC1 Pin 16/17) prüfen. Ein laufender `load`-Test wird auch während des Wartens überwacht.
 
 ### `reset`
 
 ```
 > reset
-Neustart...
+Restarting...
 ```
 
 Software-Reset; danach folgen Bootloader-Zeilen und Startmeldung.
@@ -277,9 +299,9 @@ Software-Reset; danach folgen Bootloader-Zeilen und Startmeldung.
 
 | Ausgabe | Ursache |
 |---|---|
-| `Unbekannter Befehl, 'help' zeigt alle` | Befehlswort unbekannt |
-| `Falsche Parameter, 'help' zeigt alle` | Kanal nicht 1..4, Wert außerhalb, Parameter fehlt oder zu viele |
-| `Zeile zu lang (max. 48 Zeichen)` | Zeile verworfen |
+| `Unknown command, 'help' lists all` | Befehlswort unbekannt |
+| `Bad arguments, 'help' lists all` | Kanal nicht 1..4, Wert außerhalb, Parameter fehlt oder zu viele |
+| `Line too long (max. 48 characters)` | Zeile verworfen |
 
 ## 7. Fehlersuche
 
@@ -289,7 +311,7 @@ Software-Reset; danach folgen Bootloader-Zeilen und Startmeldung.
 | Nur Zeichensalat | Baudrate; 3,3-V-Adapter; bei Bootloader-Zeilen: Resettakt 48 MHz vorausgesetzt |
 | Ausgabe ja, Eingabe nein | Adapter-TX an J11-3? Flusssteuerung aus? |
 | Doppelte Zeichen | lokales Echo im Terminal ausschalten |
-| `TX verworfen` steigt | Terminal zu langsam oder `mon` zu schnell; `mon` langsamer stellen oder `log off` |
+| `TX dropped` steigt | Terminal zu langsam oder `mon` zu schnell; `mon` langsamer stellen oder `log off` |
 
 ## 8. Umrechnung und Grenzen
 

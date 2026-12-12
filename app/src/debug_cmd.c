@@ -48,6 +48,66 @@ static bool channel(const char *s, int *out) {
     return true;
 }
 
+/** @brief Copies @p n bytes. */
+static void copy(char *dst, const char *src, unsigned n) { for(unsigned i=0;i<n;i++) dst[i]=src[i]; }
+/** @brief Length of a NUL-terminated string. */
+static unsigned length(const char *s) { unsigned n=0; while(s[n]) n++; return n; }
+/** @brief Shows history entry @p k (0 = newest) or an empty line (k < 0) and redraws it. */
+static unsigned show(debug_line *l, int k, char *echo) {
+    l->browse=k;
+    if(k<0) { l->len=0; l->line[0]='\0'; }
+    else {
+        const char *h=l->history[(l->newest+DEBUG_LINE_HISTORY-(unsigned)k)%DEBUG_LINE_HISTORY];
+        l->len=length(h); copy(l->line,h,l->len+1u);
+    }
+    l->overflow=false;
+    copy(echo,"\r\x1b[K",4u);
+    copy(echo+4,l->line,l->len);
+    return 4u+l->len;
+}
+
+debug_line_event debug_line_feed(debug_line *l, char ch, char *cmd, char *echo, unsigned *echo_len) {
+    *echo_len=0;
+    if(l->esc==1u) { l->esc=(ch=='[' || ch=='O') ? 2u : 0u; return DEBUG_LINE_NONE; }
+    if(l->esc==2u) {
+        if(ch>='@' && ch<='~') { /* final byte */
+            l->esc=0;
+            if(ch=='A' && l->count && l->browse+1<(int)l->count) *echo_len=show(l,l->browse+1,echo);
+            else if(ch=='B' && l->browse>=0) *echo_len=show(l,l->browse-1,echo);
+        }
+        return DEBUG_LINE_NONE;
+    }
+    if(ch==0x1b) { l->esc=1u; return DEBUG_LINE_NONE; }
+    if(ch=='\r' || ch=='\n') {
+        if(ch=='\n' && l->len==0u && !l->overflow) return DEBUG_LINE_NONE; /* CR LF from the terminal */
+        copy(echo,"\r\n",2u); *echo_len=2u;
+        bool too_long=l->overflow;
+        l->line[l->len]='\0';
+        if(!too_long) {
+            copy(cmd,l->line,l->len+1u);
+            const char *newest=l->history[l->newest];
+            bool repeat=l->count && length(newest)==l->len;
+            for(unsigned i=0; repeat && i<l->len; i++) if(newest[i]!=l->line[i]) repeat=false;
+            if(l->len && !repeat) {
+                l->newest=l->count ? (l->newest+1u)%DEBUG_LINE_HISTORY : 0u;
+                copy(l->history[l->newest],l->line,l->len+1u);
+                if(l->count<DEBUG_LINE_HISTORY) l->count++;
+            }
+        }
+        l->len=0; l->line[0]='\0'; l->overflow=false; l->browse=-1;
+        return too_long ? DEBUG_LINE_TOO_LONG : DEBUG_LINE_READY;
+    }
+    if(ch=='\b' || ch==0x7f) {
+        if(l->len) { l->len--; l->line[l->len]='\0'; copy(echo,"\b \b",3u); *echo_len=3u; }
+        return DEBUG_LINE_NONE;
+    }
+    if(ch>=' ' && ch<0x7f) {
+        if(l->len<DEBUG_CMD_MAX_LINE) { l->line[l->len++]=ch; l->line[l->len]='\0'; echo[0]=ch; *echo_len=1u; }
+        else l->overflow=true;
+    }
+    return DEBUG_LINE_NONE;
+}
+
 bool debug_cmd_parse(const char *line, debug_cmd *out) {
     char buf[DEBUG_CMD_MAX_LINE+2u];
     const char *w[4]={NULL,NULL,NULL,NULL};
@@ -59,7 +119,7 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         {"help",DEBUG_CMD_HELP},{"?",DEBUG_CMD_HELP},{"stat",DEBUG_CMD_STAT},{"adc",DEBUG_CMD_ADC},
         {"bts",DEBUG_CMD_BTS},{"reset",DEBUG_CMD_RESET},{"ch",DEBUG_CMD_CH},{"pwm",DEBUG_CMD_PWM},
         {"diag",DEBUG_CMD_DIAG},{"mon",DEBUG_CMD_MON},{"log",DEBUG_CMD_LOG},{"ble",DEBUG_CMD_BLE},
-        {"load",DEBUG_CMD_LOAD}};
+        {"load",DEBUG_CMD_LOAD},{"unlock",DEBUG_CMD_UNLOCK}};
     debug_cmd_kind kind=DEBUG_CMD_UNKNOWN;
     for(unsigned i=0; i<sizeof table/sizeof table[0]; i++) if(same(w[0],table[i].word)) kind=table[i].kind;
     c.kind=kind==DEBUG_CMD_UNKNOWN ? DEBUG_CMD_UNKNOWN : DEBUG_CMD_BAD_ARGS;
@@ -100,6 +160,12 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         else if((n==3u || n==4u) && channel(w[1],&c.channel) && number(w[2],100u,&c.value)) {
             c.limit=DEBUG_LOAD_DEFAULT_MA;
             if(n==3u || (number(w[3],DEBUG_LOAD_MAX_MA,&c.limit) && c.limit>=100u)) c.kind=kind;
+        }
+        break;
+    case DEBUG_CMD_UNLOCK:
+        if((n==2u || n==3u) && channel(w[1],&c.channel)) {
+            c.limit=DEBUG_LOAD_DEFAULT_MA;
+            if(n==2u || (number(w[2],DEBUG_LOAD_MAX_MA,&c.limit) && c.limit>=100u)) c.kind=kind;
         }
         break;
     default:
