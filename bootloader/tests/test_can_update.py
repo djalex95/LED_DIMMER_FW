@@ -49,6 +49,12 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("mode APP", out)
         self.assertIn("application 0.1.0", out)
 
+    def test_monitor_keeps_running(self):
+        code, out = self.run_tool("monitor", "--interval", "0", "--count", "3", sim_args=["--image"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count("mode APP"), 3, out)
+        self.assertIn("(3/3 ok)", out)
+
     def test_flash_from_app(self):
         path = self.write(image(0x00020300))
         code, out = self.run_tool("flash", path, sim_args=["--image"])

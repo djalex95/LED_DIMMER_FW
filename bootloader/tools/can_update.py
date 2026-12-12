@@ -7,6 +7,7 @@ Examples (PEAK PCAN-USB on Windows, python-can installed):
   python can_update.py info
   python can_update.py flash build-app-slot/LED_Dimmer.ldimg
   python can_update.py --address 40 abort
+  python can_update.py monitor            (continuous status, Ctrl+C ends)
 Cerbo/Venus OS (no python-can; raw SocketCAN):
   python3 can_update.py --interface socketcan-raw --channel can0 flash LED_Dimmer.ldimg
 """
@@ -53,7 +54,8 @@ class PythonCanTransport:
         """Opens the python-can bus (lazy import of python-can)."""
         import can  # imported lazily: not needed for the other transports
         self.can = can
-        self.bus = can.Bus(interface=interface, channel=channel, bitrate=bitrate)
+        extra = {"auto_reset": True} if interface == "pcan" else {}  # leave bus-off by itself
+        self.bus = can.Bus(interface=interface, channel=channel, bitrate=bitrate, **extra)
 
     def send(self, can_id, data):
         """Sends one extended CAN frame; waits while the TX queue is full."""
@@ -68,7 +70,10 @@ class PythonCanTransport:
 
     def recv(self, timeout):
         """Returns (can_id, data) of the next extended data frame, or None after timeout."""
-        msg = self.bus.recv(timeout)
+        try:
+            msg = self.bus.recv(timeout)
+        except self.can.CanError as e:  # adapter error state: report as "nothing received"
+            raise UpdateError(f"CAN adapter: {e}")
         if msg is None or not msg.is_extended_id or msg.is_remote_frame or msg.is_error_frame:
             return None
         return msg.arbitration_id, bytes(msg.data)
@@ -188,6 +193,7 @@ class Node:
         self.rx = {}
         self.claims = {}  # address -> NAME seen on the bus
         self.pending = []
+        self.seen = {}  # source address -> frames received (for monitor)
 
     def raw_send(self, pgn, dst, data, priority=6):
         """Sends one message; PGNs in FAST_PACKET are split into fast-packet frames."""
@@ -222,6 +228,7 @@ class Node:
             return None
         i, data = frame
         pgn, src, dst = decode_id(i)
+        self.seen[src] = self.seen.get(src, 0) + 1
         if dst not in (255, self.address):
             return None
         if pgn == PGN_CLAIM and len(data) == 8:
@@ -440,6 +447,38 @@ class Updater:
         progress(f"Done: application {version_text(version)} running at address {self.address}")
 
 
+def monitor(node, up, address=None, interval=2.0, count=None, out=print):
+    """Continuous status for development: queries INFO every interval seconds and never stops on errors.
+
+    Each line shows the time, the dimmer mode and versions, and how many frames the dimmer sent since the
+    previous line (heartbeat, claims, ...). count limits the number of queries (tests); None runs until Ctrl+C.
+    """
+    n = ok = 0
+    while count is None or n < count:
+        n += 1
+        start = time.monotonic()
+        stamp = time.strftime("%H:%M:%S")
+        try:
+            if up.address is None or (address is not None and up.address != address):
+                up.discover(address, timeout=1.0)
+            s = up.info()
+            ok += 1
+            frames = node.seen.get(up.address, 0)
+            out(f"{stamp} #{n} address {up.address} mode {s['mode']}, application {version_text(s['app_version'])}, "
+                f"bootloader {version_text(s['boot_version'])}, {frames} frames from dimmer ({ok}/{n} ok)")
+        except UpdateError as e:
+            out(f"{stamp} #{n} {e} ({ok}/{n} ok)")
+            up.address = None  # discover again next time (device may have reset or changed address)
+        node.seen.clear()
+        if count is not None and n >= count:
+            break
+        try:
+            node.wait(lambda m: False, max(0.0, interval - (time.monotonic() - start)))  # keep answering requests
+        except UpdateError:
+            time.sleep(0.2)
+    return ok
+
+
 def parse_image(data):
     """Checks an .ldimg file (header fields and CRCs) and returns (header, payload)."""
     if len(data) < HEADER_SIZE + 8:
@@ -473,6 +512,9 @@ def main(argv=None):
     sub.add_parser("enter", help="switch a running application into the bootloader")
     sub.add_parser("boot", help="leave the bootloader and start the installed image")
     sub.add_parser("abort", help="abort a running update session of this tool")
+    mo = sub.add_parser("monitor", help="continuous status (INFO every --interval s), keeps running on errors")
+    mo.add_argument("--interval", type=float, default=2.0, help="seconds between queries (default 2)")
+    mo.add_argument("--count", type=int, help="stop after this many queries (default: run until Ctrl+C)")
     a = p.parse_args(argv)
 
     if a.interface == "pipe":
@@ -486,6 +528,12 @@ def main(argv=None):
         node = Node(transport, a.manufacturer, verbose=a.verbose)
         node.start()
         up = Updater(node, a.manufacturer, verbose=a.verbose)
+        if a.command == "monitor":
+            try:
+                ok = monitor(node, up, a.address, a.interval, a.count)
+            except KeyboardInterrupt:
+                return 0
+            return 0 if ok else 1
         up.discover(a.address)
         if a.command == "info":
             s = up.info()

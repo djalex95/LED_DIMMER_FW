@@ -62,6 +62,8 @@ Erwartet: App läuft wie bisher (Heartbeat-LED 1×/s, ERR aus), CAN-Claim auf Ad
 | g | Falsches Image (Standalone-.bin umbenannt) flashen | Werkzeug lehnt lokal ab |
 | h | Manifestseite löschen: `& $cli -c port=SWD mode=UR -e 8 -rst` | ERR an, BOOT_WAIT, `flash` → Erfolg |
 
+Dauerbetrieb für die Entwicklung: `& $py bootloader\tools\can_update.py monitor` fragt alle 2 s INFO ab (`--interval`), läuft bei Fehlern weiter und zeigt je Zeile Modus, Versionen und die Zahl der Frames vom Dimmer. Ende mit Strg+C.
+
 Neue Version für (d):
 
 ```powershell
