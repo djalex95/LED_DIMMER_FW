@@ -16,6 +16,20 @@
             ]
         },
         {
+            "name": "Nur flashen + debuggen (ohne Build)",
+            "type": "stlinkgdbtarget",
+            "request": "launch",
+            "origin": "snippet",
+            "cwd": "${workspaceFolder}",
+            "preBuild": "",
+            "runEntry": "main.c:main",
+            "imagesAndSymbols": [
+                { "imageFileName": "${workspaceFolder}/build/boot_app/LED_Dimmer.factory.elf" },
+                { "imageFileName": "${workspaceFolder}/build/boot_app/bootloader/DimmerBoot.elf" },
+                { "symbolFileName": "${workspaceFolder}/build/boot_app/LED_Dimmer.elf" }
+            ]
+        },
+        {
             "name": "An laufendes Geraet anhaengen (ohne Reset)",
             "type": "stlinkgdbtarget",
             "request": "attach",

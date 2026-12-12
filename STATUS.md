@@ -4,8 +4,7 @@ Stand: 12.12.2026. Laufender Arbeitsstand; Funktionsumfang und bewusste Grenzen 
 
 ## Git
 
-- `main` = `cdc131c` („EEPROM: Lese-Timeout 100 ms statt 20 ms“), 2 Commits vor `origin/main` (nicht gepusht).
-- Nicht committet (12.12.): VS-Code-Debugstart über Bootloader (`.vscode/launch.json`, `firmware.cmake`, `bootloader/tools/factory_image.ld`), neue `docs/VSCODE.md`, Verweis in `README.md`, diese Datei. `.settings/bundles*.store.json` hat die STM32Cube-Erweiterung selbst geändert.
+- `origin/main` = `d903122` („VS Code: Debugstart über Bootloader, Factory-ELF ohne Symbole“). Lokal darauf, noch nicht gepusht (Push durch Alex): `3dc588c` (EEPROM Ready-Polling), `188b82d` (Debug-Konsole: englische Meldungen, `unlock`, Befehls-History, Speicher-Log), dann `can_update.py monitor` und VS-Code-Konfiguration (Debugkonfiguration „Nur flashen + debuggen (ohne Build)“, Aufgabe „Flashen ohne Debug“, beide noch nicht auf der Platine getestet) samt dieser Datei.
 - Versionen (einzige Quelle `app/include/dimmer_version.h`): App 0.2.0, Bootloader 1.1.0. Release-Workflow: `.github/workflows/release.yml`, Ablauf in `docs/RELEASE.md`.
 
 ## Abhängigkeiten
@@ -90,4 +89,3 @@ Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/rev
 4. BLE-Router (Proteus-IV) und vollständiger Update-Bootloader (Flash-/CAN-/BLE-Adapter).
 5. FreeRTOS rein statisch konfigurieren (IOC2 erlaubt derzeit dynamische Allokation).
 6. Hardwaretests über Debug-UART J11 (115200 8N1): Platine bestückt, Flashen und Debuggen laufen (12.12.); Funktionstests (Taster, LEDs, EEPROM, CAN, Strommessung) stehen aus.
-7. VS-Code-Debugkonfiguration (12.12., auf der Platine bestätigt) committen.

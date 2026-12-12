@@ -1,0 +1,28 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build (boot_app)",
+            "type": "cmake",
+            "command": "build",
+            "preset": "boot_app",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Flashen ohne Debug (Build + Bootloader + App)",
+            "detail": "Baut boot_app und schreibt Manifest + App und Bootloader per ST-Link, danach Reset; kein Debugger",
+            "type": "process",
+            "command": "${env:LOCALAPPDATA}/stm32cube/bundles/programmer/2.24.0+st.1/bin/STM32_Programmer_CLI.exe",
+            "args": [
+                "-c", "port=SWD", "mode=UR",
+                "-w", "${workspaceFolder}/build/boot_app/LED_Dimmer.factory.elf", "-v",
+                "-w", "${workspaceFolder}/build/boot_app/bootloader/DimmerBoot.elf", "-v",
+                "-rst"
+            ],
+            "dependsOn": "Build (boot_app)",
+            "problemMatcher": [],
+            "group": { "kind": "build", "isDefault": true },
+            "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+        }
+    ]
+}

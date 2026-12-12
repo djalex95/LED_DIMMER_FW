@@ -24,7 +24,9 @@ Stand 12.12.2026. VS Code 1.150, STM32Cube for VS Code 3.12 (ST-Link-GDB-Server 
 
 Platine mit 12 V aus Labornetzteil mit Strombegrenzung, ST-Link an SWD.
 
-- Ausführen und Debuggen → **Bootloader + App debuggen** → F5: baut, flasht Manifest + App und Bootloader, startet über den Bootloader und hält in `main()` der App (`main.c`). Strg+F5 flasht und startet ohne Anhalten.
+- Ausführen und Debuggen → **Bootloader + App debuggen** → F5: baut, flasht Manifest + App und Bootloader, startet über den Bootloader und hält in `main()` der App (`main.c`).
+- **Nur flashen + debuggen (ohne Build)**: wie oben, aber ohne Build-Schritt (`"preBuild": ""`); flasht den vorhandenen Stand aus `build/boot_app/`.
+- **Nur flashen, ohne Debugger**: **Strg+Umschalt+B** (Standard-Build-Aufgabe) oder Befehlspalette → „Tasks: Run Task“ → „Flashen ohne Debug (Build + Bootloader + App)“ (`.vscode/tasks.json`). Die STM32Cube-Erweiterungen 3.12/1.6 haben dafür keinen eigenen Befehl (nur Debugstart, Reset Target, Full chip erase); geprüft am 12.12.2026. Baut `boot_app`, schreibt per STM32_Programmer_CLI Manifest + App und Bootloader (mit Verify), dann Reset; die Firmware läuft danach frei. Der Pfad nutzt das Programmer-Bundle der STM32Cube-Erweiterung (`${env:LOCALAPPDATA}/stm32cube/bundles/programmer/2.24.0+st.1`) und muss nach einem Update des Bundles angepasst werden. Strg+F5 ist dafür nicht geeignet: die ST-Debugkonfiguration kennt keinen Start ohne Debugger und hält wie F5.
 - **An laufendes Geraet anhaengen (ohne Reset)**: nur Symbole laden, laufende Firmware nicht zurücksetzen.
 - Haltepunkte im Bootloader (`bootloader/src/boot_main.c`) vor F5 setzen.
 - Live Watch und „STM32Cube Fault Status Registers“ links im Debug-Fenster.
