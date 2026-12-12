@@ -38,7 +38,16 @@ static bool read_page(void *ctx,uint8_t dev,uint8_t addr,uint8_t *out,size_t len
 static bool write_page(void *ctx,uint8_t dev,uint8_t addr,const uint8_t *in,size_t len){
     return HAL_I2C_MASTER_MemWrite(ctx,(uint32_t)dev<<1,addr,HAL_I2C_MEM_ADDR_8BIT,in,(uint32_t)len,20)==HAL_OK;
 }
-static bool ready(void *ctx,uint8_t dev){return HAL_I2C_MASTER_PollForSlaveReady(ctx,(uint32_t)dev<<1,10)==HAL_OK;}
+/* HAL2 PollForSlaveReady makes a single attempt and fails on the first NACK. The M24C04 NACKs its
+   address during the internal write cycle (tW max 5 ms), so poll every millisecond for up to 20 ms. */
+static bool ready(void *ctx,uint8_t dev){
+    TickType_t start=xTaskGetTickCount();
+    for(;;){
+        if(HAL_I2C_MASTER_PollForSlaveReady(ctx,(uint32_t)dev<<1,5)==HAL_OK)return true;
+        if(xTaskGetTickCount()-start>=pdMS_TO_TICKS(20))return false;
+        vTaskDelay(1);
+    }
+}
 static n2k_m24c04 eeprom;
 /* settings_io adapter; write_bytes() releases write protect around each write. */
 static bool read_bytes(void *ctx,uint16_t off,uint8_t *out,size_t n){return n2k_m24c04_read(ctx,off,out,n);}

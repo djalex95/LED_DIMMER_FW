@@ -88,7 +88,9 @@ store_result settings_open(settings_store *s,settings_io io){
         s->values[0].key=SETTINGS_KEY_N2K;s->values[0].schema=1;s->values[0].length=134;
         memcpy(s->values[0].data,blocks[slot]+12,134);s->active_slot=slot;s->generation=get32(blocks[slot]+8);s->writable=true;return STORE_OK;
     }
-    for(unsigned i=0;i<2;i++)for(unsigned j=0;j<SLOT;j++)if(blocks[i][j]!=0xff)return STORE_CORRUPT;
+    /* A slot counts only once its commit marker is set (written last). A slot with marker but broken
+       content is corrupt; slots without marker are only interrupted first writes and count as empty. */
+    for(unsigned i=0;i<2;i++)if(blocks[i][255]==MARK)return STORE_CORRUPT;
     s->writable=true;return STORE_EMPTY;
 }
 store_result settings_get(const settings_store *s,uint8_t key,settings_value *out){

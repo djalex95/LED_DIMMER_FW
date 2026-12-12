@@ -64,7 +64,12 @@ int main(void){
     writes=m.written;assert(settings_put(&store,&changed)==STORE_OK && writes==m.written);
     m=original;m.read_error=true;assert(settings_open(&store,io(&m))==STORE_IO_ERROR);writes=m.written;
     assert(settings_put(&store,&v)==STORE_NOT_READY && writes==m.written);
-    fresh(&m);m.bytes[0]=0;assert(settings_open(&store,io(&m))==STORE_CORRUPT && !store.writable);
+    /* Interrupted first commit (no marker anywhere) counts as empty and stays writable. */
+    fresh(&m);m.bytes[0]=0;assert(settings_open(&store,io(&m))==STORE_EMPTY && store.writable);
+    fresh(&m);m.bytes[511]=0;assert(settings_open(&store,io(&m))==STORE_EMPTY && store.writable);
+    assert(settings_put(&store,&v)==STORE_OK && settings_open(&store,io(&m))==STORE_OK);
+    /* A committed slot with broken content stays corrupt and read-only. */
+    fresh(&m);m.bytes[0]=0;m.bytes[255]=0xa5;assert(settings_open(&store,io(&m))==STORE_CORRUPT && !store.writable);
     m=original;assert(settings_open(&store,io(&m))==STORE_OK);int slot=store.active_slot;
     m.bytes[slot*256+4]=2;put32(m.bytes+slot*256+248,settings_crc32(m.bytes+slot*256,248));
     assert(settings_open(&store,io(&m))==STORE_UNSUPPORTED && !store.writable);
