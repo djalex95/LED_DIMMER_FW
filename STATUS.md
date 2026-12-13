@@ -1,17 +1,27 @@
 # Arbeitsstand LED_DIMMER_FW
 
-Stand: 12.12.2026. Laufender Arbeitsstand; Funktionsumfang und bewusste Grenzen stehen in der `README.md`, Details unter `docs/`.
+Stand 13.12.2026. Abgleich mit dem lokalen Quellstand. Die README beschreibt teilweise noch den früheren Stand ohne Leistungstreiber und BLE. Hardwaretests sind nur dort bestätigt, wo ausdrücklich vermerkt.
 
 ## Git
 
-- `origin/main` = `d903122` („VS Code: Debugstart über Bootloader, Factory-ELF ohne Symbole“). Lokal darauf, noch nicht gepusht (Push durch Alex): `3dc588c` (EEPROM Ready-Polling), `188b82d` (Debug-Konsole: englische Meldungen, `unlock`, Befehls-History, Speicher-Log), dann `can_update.py monitor` und VS-Code-Konfiguration (Debugkonfiguration „Nur flashen + debuggen (ohne Build)“, Aufgabe „Flashen ohne Debug“, beide noch nicht auf der Platine getestet) samt dieser Datei.
-- Versionen (einzige Quelle `app/include/dimmer_version.h`): App 0.2.0, Bootloader 1.1.0. Release-Workflow: `.github/workflows/release.yml`, Ablauf in `docs/RELEASE.md`.
+- Lokal erfasster Git-Stand am 13.12.2026 vor dieser Dokumentation: `main` auf `5dbb897`, neun Commits vor dem lokalen Tracking-Stand `origin/main` (`d903122`). Weitere uncommittete Änderungen u. a. an BLE-Sicherheit, Werksreset und Speicherung. Push durch Alex.
+- Versionen (einzige Quelle `app/include/dimmer_version.h`): App 0.2.0, Bootloader 1.2.0. Release-Workflow: `.github/workflows/release.yml`, Ablauf in `docs/RELEASE.md`.
 
 ## Abhängigkeiten
 
 - NMEA2000-STM32 wird als Nachbarordner `../NMEA2000-STM32` eingebunden (`firmware.cmake`), CI-Referenz `tools/ci/nmea2000.ref` = `24b249d` (Tag v0.2.0).
-- Lokal baut die Firmware gegen den Arbeitsstand des Nachbarordners; der liegt nur um eine Statusdatei hinter v0.2.0 (kein Codeunterschied zur CI).
+- Lokal steht der NMEA-Nachbarordner auf `e8441de` (EEPROM-Ready-Polling). Die CI referenziert weiterhin `24b249d`. Beide Stände getrennt prüfen.
 - Hardware: `../CAN_LEDDIMMER` (STM32C552RET6, Rev 0.6).
+
+## Hardware Rev. 0.6 – Nachtrag vom 13.12.2026
+
+- Im Schaltplan `MCU - Bluetooth - CAN.kicad_sch` ist SW1 (C&K RS-282G05A3-SM RT, Schließer) an U3 Pin 24, PC4, Netz `GPIO_BTN_LOCAL` ergänzt. Aktiv LOW, R60 10 kΩ nach +3V3, R61 1 kΩ in Serie zum Taster gegen GND, C33 100 nF nach GND. Die vier externen Taster bleiben auf PA4–PA7.
+- Projektlokales Symbol in `CAN_LED_Dimmer-Switches.kicad_sym`, registriert in `sym-lib-table`. Footprint `CAN_LED_Dimmer-layout.pretty/SW_RS-282G05A3-SM_RT.kicad_mod`, Modell `3dmodels/SW_SPST_CK_RS282G05A3.step`. Alle drei neuen Bibliotheksdateien beim Commit mitnehmen. ERC 0, nur PC4 und die vier neuen Bauteile ändern die Netzliste.
+- **Offen für Alex** PCB aus dem Schaltplan aktualisieren (F8), SW1/R60/R61/C33 platzieren und routen. Vorschlag SW1 um 90° gedreht zwischen J11 und RJ45, Freiraum und Bedienbarkeit prüfen. Danach Zonen füllen, DRC und Parität prüfen, BOM, Renderings und Fertigungsdaten erneuern. Der bisherige DRC gilt vor SW1.
+- **Firmware offen** Funktion von SW1 festlegen, PC4 als Eingang ohne internen Pull-up konfigurieren, entprellen und testen. Der lokale Entwurf für den Werksreset nutzt weiterhin BTN1 beim Einschalten (10 s halten, ERR blinkt ab 2 s, Stufe FACTORY_COMM). SW1 ist dafür bisher nicht angebunden.
+- Bestückungsdruck überarbeitet bei C16, C4/R43, R48/R20, R5/R6, C29/C30 und D22/ERR/R49. Vor SW1 ergab die Prüfung 0 DRC-Fehler, 0 offene Verbindungen, 6 bekannte Warnungen und 5 Feldabweichungen (C6, R17–R20). Alle 56 Wärmefallen auf GND ohne Stegfehler. Lötbarkeit insbesondere an C27 mit direkter Massebahn am Muster prüfen.
+- Messung mit R18/R20 1,8 kΩ und D23/D24 BAT54S. R17/R19 bleiben 4,7 kΩ und C1/C2 1 nF. 10 kΩ / 560 pF ist nur als Bestückungsalternative auf dem Blatt LED Outputs dokumentiert. Bei 14,8 V und 3,6 V Klemmspannung sinkt die rechnerische Obergrenze für beide Zweige zusammen von 4,77 auf 2,24 mA. +3V3, PC2/PC3 bei geringer Last und Reset, ADC-Abtastzeit, Leckstrom und kurze PWM-Pulse prüfen.
+- Siehe [Hardware-Review](../CAN_LEDDIMMER/docs/design/REVIEW_REV06_2026-12-13.md) für den Stand vor der Druckkorrektur. Offen bleiben die Auswahl der 0,2-W-Typen für R18/R20, Transientenschutz und Lasttests. Nur für 12-V-Bordnetz vorgesehen.
 
 ## Entwicklungsumgebung
 
@@ -25,8 +35,8 @@ Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/rev
 
 ### Kanäle und Ausgänge
 
-- Vier einzeln steuerbare Kanäle, bedienbar über CAN, Bluetooth (Proteus IV) und vier Taster. [CAN und Taster umgesetzt, BLE offen]
-- PWM über separate MOSFETs (TIM8), BTS7020-2EPA nur für Freigabe, Schutz und Messung. PWM zunächst 1 kHz, per Define konfigurierbar. [offen, Ausgabe akzeptiert nur OFF]
+- Vier einzeln steuerbare Kanäle, bedienbar über CAN, Bluetooth (Proteus IV) und vier Taster. [CAN, vier Taster und BLE im Code vorhanden]
+- PWM über separate MOSFETs (TIM8), BTS7020-2EPA nur für Freigabe, Schutz und Messung. PWM zunächst 1 kHz, per Define konfigurierbar. [Treiber in `output_stage.c`, Freigabesperre DIMMER_BRINGUP_LOCK standardmäßig aktiv]
 - Maximal 5 A pro Kanal als Auslegungsgrenze; keine Freigabe für 4 × 5 A gleichzeitig. Summe je Versorgung, Abschaltschwelle und -zeit noch festzulegen.
 - Einsatz nur im 12-V-Bordnetz.
 - Bis Versorgung, Datensatz und Diagnose freigegeben sind, bleiben alle Ausgänge aus.
@@ -48,21 +58,21 @@ Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/rev
 
 ### Strommessung, Schutz und Fehler
 
-- Angezeigt und gemeldet wird der zeitliche Mittelwert des real gemessenen Laststroms je Kanal. Keine Berechnung aus PWM-Duty, Sollhelligkeit oder Vollaststrom, kein RMS. Offset und Verstärkung dürfen kalibriert werden. [Mittelungsbaustein umgesetzt, ADC/DMA-Anbindung offen]
+- Angezeigt und gemeldet wird der zeitliche Mittelwert des real gemessenen Laststroms je Kanal. Keine Berechnung aus PWM-Duty, Sollhelligkeit oder Vollaststrom, kein RMS. Offset und Verstärkung dürfen kalibriert werden. [ADC1-Burstmessung implementiert, Messqualität am Muster prüfen]
 - Messwerte mit Qualitätsstatus; ein ungültiger Wert wird nie als 0 A gemeldet.
 - Schnelle Schutzauswertung strikt getrennt vom langsamen Anzeige-Mittelwert.
-- Überstrom: betroffenen Kanal sofort abschalten (PWM 0, BTS aus), verriegeln, ERR-LED, Meldung mit Kanal und Ursache an CAN/BLE. Kein automatischer Retry, normales Einschalten/Dimmen hebt die Sperre nicht auf. Andere Kanäle bleiben aktiv. [Verriegelung umgesetzt, Erkennung offen]
+- Überstrom: betroffenen Kanal sofort abschalten (PWM 0, BTS aus), verriegeln, ERR-LED, Meldung mit Kanal und Ursache an CAN/BLE. Kein automatischer Retry, normales Einschalten/Dimmen hebt die Sperre nicht auf. Andere Kanäle bleiben aktiv. [Erkennung und Verriegelung im Code, Abschaltzeit offen]
 - Fault-Reset über Neustart, App oder CAN (Aktion in den Cerbo-GX-Einstellungen über D-Bus-Bridge). Kanalbezogen, idempotent, mit Request-ID; der Kanal bleibt nach dem Reset aus, bei weiter bestehendem Fehler erneut verriegeln. [CAN/D-Bus umgesetzt, GX-Oberfläche und App offen]
 - Software ersetzt keinen Hardware-Kurzschlussschutz; Watchdog-Resets dürfen keine endlose Wiedereinschaltschleife erzeugen (Bootfehlerzähler). [offen]
 
 ### Kommunikation
 
 - Classic CAN 250 kbit/s mit NMEA2000-Interoperabilität über `djalex95/NMEA2000-STM32`; keine formelle Zertifizierung. [umgesetzt]
-- Bluetooth: Proteus IV 2621011024000, UART 115200 8N1 mit RTS/CTS, Command-Mode. Darüber ein eigenes, versioniertes und dokumentiertes App-Protokoll (`BLE_PROTOCOL.md`) als Vertrag für die App-Entwicklung. [offen]
+- Bluetooth über Proteus IV mit UART 115200 8N1, RTS/CTS und Command-Mode. Treiber und App-Protokoll v1 vorhanden, siehe [BLE-Protokoll](docs/BLE_APP_PROTOCOL.md). Pairing und App-Verhalten am Gerät prüfen.
 
 ### Bootloader und Update
 
-- Gemeinsamer, versionierter Bootloader für CAN und BLE (Konzept akzeptiert), ein Anwendungsslot. Ungültiges oder unvollständiges Image führt in den Update-Wartezustand, alle Ausgänge aus. [Grundlage mit Imageprüfung vorhanden, Flash-/CAN-/BLE-Adapter offen]
+- Gemeinsamer, versionierter Bootloader für CAN und BLE (Konzept akzeptiert), ein Anwendungsslot. Ungültiges oder unvollständiges Image führt in den Update-Wartezustand, alle Ausgänge aus. [Flash-, CAN- und BLE-Updatecode vorhanden, End-to-End-Tests offen]
 - Updates nur mit Prüfsumme gegen Beschädigung, ohne digitale Signatur.
 - Bootloader- und App-Version getrennt geführt und abfragbar. [Versionen getrennt umgesetzt]
 
@@ -83,9 +93,9 @@ Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/rev
 
 ## Offene Punkte
 
-1. Leistungsfreigabe: STM32-Ausgabeanbindung akzeptiert nur OFF; ADC/DMA-, PWM- (TIM8) und BTS-Treiber (IN/DEN/DSEL) fehlen.
-2. Strommessung an Hardware Rev 0.6 anpassen: R_SENSE 1,8 kΩ, k_ILIS typ. 3700, BAT54S-Klemmung; Fehlerschwelle ADC ≥ ca. 3,0 V; Kalibrierung pro Kanal (siehe Hardware-README „Rev 0.6 – Strommessung“).
-3. Schutzkonzept vor Leistungsfreigabe: direkter Abschaltpfad, Reaktionszeiten, Fault-Reset gegen aktive Fehler, Watchdog.
-4. BLE-Router (Proteus-IV) und vollständiger Update-Bootloader (Flash-/CAN-/BLE-Adapter).
+1. Leistungstreiber am Muster prüfen. TIM8, BTS und ADC1 sind implementiert. Die Freigabe erfordert standardmäßig nach jedem Reset ein Unlock. Keine Freigabe für gleichzeitige Volllast.
+2. Strommessung kalibrieren. `DIMMER_IS_RSENSE_OHM` ist standardmäßig 1800. `output_stage.h` definiert 32 Sequenzen je Burst, 10 ms Taskperiode und 30 ms Einschalt-Ausblendung. Bei zwei aktiven Kanälen je BTS wird jeder laut Treiberdokumentation nur alle 40 ms ausgewertet. Kurze PWM-Pulse und ungünstigste Abschaltzeit messen.
+3. Schutz prüfen. `supervise()` schaltet nach der Ausblendzeit bei zwei aufeinanderfolgenden Spitzen über der Kanalgrenze oder bei ≥ 3000 mV ab. Die Ausblendung unterdrückt auch die Sättigungsabschaltung. Standard 5 A, konfigurierbar bis 6 A laut `output_config.h`. Obergrenze mit der 5-A-Vorgabe abgleichen. Watchdog und Reset bei anstehendem Fehler prüfen.
+4. CAN- und BLE-Updates einschließlich Abbruch und Wiederanlauf testen. Lokale Änderungen an Pairing, Speicherung und Werksreset validieren. Funktion des neuen SW1 separat festlegen.
 5. FreeRTOS rein statisch konfigurieren (IOC2 erlaubt derzeit dynamische Allokation).
 6. Hardwaretests über Debug-UART J11 (115200 8N1): Platine bestückt, Flashen und Debuggen laufen (12.12.); Funktionstests (Taster, LEDs, EEPROM, CAN, Strommessung) stehen aus.

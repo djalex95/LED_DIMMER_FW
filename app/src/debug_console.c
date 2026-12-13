@@ -209,6 +209,9 @@ static void help(void) {
     out("  ble pin <6 digits>  new pairing PIN, stored, deletes all bonds\r\n"
         "  factory reset a|b|c  a: all but trip current/enabled, b: name/NMEA/BLE, c: everything\r\n");
     out("  load <n> <0..100> [mA], load off  load test: BTS ON + PWM, max. 60 s, trips above mA (default 1000)\r\n");
+    out("  freq <200..2000>  PWM frequency in Hz (all channels), stored\r\n"
+        "  curve <n> cie|lin  dimming curve of channel n (CIE 1931 or linear), stored\r\n");
+    out("  dsel <n>|auto     hold DSEL of the BTS on channel n (test; other channel unsupervised)\r\n");
     out("  unlock <n> [mA]  release channel n until reset (bring-up lock), optional new trip current in mA\r\n");
     out("  trace <n> [ms] [us]  record IS of channel n for ms (1..1000, default 10) every us (0 = fastest), print CSV\r\n");
 }
@@ -233,6 +236,11 @@ static void stat(void) {
     out("App " DIMMER_APP_VERSION_TEXT ", uptime %lu.%03lu s, control cycles %lu\r\n",
         (unsigned long)(t/1000u),(unsigned long)(t%1000u),(unsigned long)dimmer_control_cycles);
     out("Storage: %s\r\n",store_text(dimmer_storage_status));
+    {
+        output_config oc; dimmer_runtime_output_config(&oc);
+        out("PWM: %u Hz, curve CH1..CH4: %s %s %s %s\r\n",output_stage_pwm_hz(),(oc.linear&1u) ? "LIN" : "CIE",(oc.linear&2u) ? "LIN" : "CIE",
+            (oc.linear&4u) ? "LIN" : "CIE",(oc.linear&8u) ? "LIN" : "CIE");
+    }
     out("CAN: %s, RX dropped %lu, HW lost %lu, bus-off %lu, reply mismatch %lu\r\n",
         can_runtime_error() ? "ERROR" : "ok",(unsigned long)dimmer_can_rx_dropped,(unsigned long)dimmer_can_hw_lost,
         (unsigned long)dimmer_can_bus_offs,(unsigned long)dimmer_can_reply_mismatch);
@@ -258,19 +266,19 @@ static void bts_cmd(void) {
         odr(GPIOD,2),odr(GPIOD,2) ? 1u : 2u);
     out("BTS B (Q2): IN0(CH4) %u IN1(CH3) %u DEN %u DSEL %u -> IS_B shows CH%u\r\n",odr(GPIOE,2),odr(GPIOC,13),odr(GPIOC,14),
         odr(GPIOC,15),odr(GPIOC,15) ? 3u : 4u);
-    out("PWM TIM8: %s, CCR1..4 %lu %lu %lu %lu of %lu\r\n",(TIM8->BDTR&TIM_BDTR_MOE) ? "active" : "off",
-        (unsigned long)TIM8->CCR1,(unsigned long)TIM8->CCR2,(unsigned long)TIM8->CCR3,(unsigned long)TIM8->CCR4,
+    out("PWM TIM8: %s, on-time CH1..4 %lu %lu %lu %lu of %lu\r\n",(TIM8->BDTR&TIM_BDTR_MOE) ? "active" : "off",
+        (unsigned long)output_stage_pwm_on(0),(unsigned long)output_stage_pwm_on(1),(unsigned long)output_stage_pwm_on(2),(unsigned long)output_stage_pwm_on(3),
         (unsigned long)(TIM8->ARR+1u));
     adc_cmd();
 }
 static void load_stop(const char *reason);
 
-/** @brief Sets the TIM8 duty of channel @p ch (0..3) to @p pct percent and starts the timer. @return CCR value. */
+/** @brief Sets the TIM8 duty of channel @p ch (0..3) to @p pct percent and starts the timer. @return On-time in timer counts. */
 static uint32_t pwm_set(int ch, uint32_t pct) {
     static const uint32_t enable[DIMMER_CHANNELS]={TIM_CCER_CC1E,TIM_CCER_CC2E,TIM_CCER_CC3E,TIM_CCER_CC4E};
     uint32_t value=(TIM8->ARR+1u)*pct/100u;
     taskENTER_CRITICAL();
-    switch(ch) { case 0: TIM8->CCR1=value; break; case 1: TIM8->CCR2=value; break; case 2: TIM8->CCR3=value; break; default: TIM8->CCR4=value; break; }
+    output_stage_pwm_write((unsigned)ch,value);
     TIM8->CCER|=enable[ch];
     TIM8->BDTR|=TIM_BDTR_MOE;
     TIM8->CR1|=TIM_CR1_CEN;
@@ -282,14 +290,14 @@ static void pwm_cmd(int ch, uint32_t pct) {
     if(ch<0) {
         load_stop("pwm off");
         taskENTER_CRITICAL();
-        TIM8->CCR1=0; TIM8->CCR2=0; TIM8->CCR3=0; TIM8->CCR4=0;
+        for(unsigned k=0;k<DIMMER_CHANNELS;k++) output_stage_pwm_write(k,0);
         TIM8->BDTR&=~TIM_BDTR_MOE; TIM8->CR1&=~TIM_CR1_CEN;
         taskEXIT_CRITICAL();
         out("PWM off\r\n");
         return;
     }
     uint32_t value=pwm_set(ch,pct);
-    out("PWM CH%d = %lu %% (CCR %lu), BTS stays off\r\n",ch+1,(unsigned long)pct,(unsigned long)value);
+    out("PWM CH%d = %lu %% (on %lu counts), BTS stays off\r\n",ch+1,(unsigned long)pct,(unsigned long)value);
 }
 /** @brief "diag": DEN/DSEL so that IS of the BTS shows channel @p ch; -1 switches DEN of both off. */
 static void diag_cmd(int ch) {
@@ -370,6 +378,20 @@ static void load_poll(void) {
 
 static uint32_t request_id=0x44000000u; /* "D...": debug requests, own reply queue */
 
+/** @brief "freq": PWM frequency of all channels through the control task (stored like BLE SET_PWM). */
+static void freq_cmd(uint32_t hz) {
+    dimmer_command cmd={0}; cmd.kind=DIMMER_CMD_PWM; cmd.request_id=++request_id; cmd.pwm_hz=(uint16_t)hz;
+    if(dimmer_runtime_debug_submit(&cmd)) out("PWM: %lu Hz requested (stored after 2 s, see 'stat')\r\n",(unsigned long)hz);
+    else out("PWM: queue full\r\n");
+}
+/** @brief "curve": dimming curve of one channel; keeps enabled and trip current (DIMMER_CMD_OUTPUT). */
+static void curve_cmd(int ch, bool linear) {
+    output_config oc; dimmer_runtime_output_config(&oc);
+    dimmer_command cmd={0}; cmd.kind=DIMMER_CMD_OUTPUT; cmd.request_id=++request_id; cmd.channel=(unsigned)ch;
+    cmd.on=((oc.enabled>>ch)&1u)!=0u; cmd.trip_ma=oc.trip_ma[ch]; cmd.linear=linear;
+    if(dimmer_runtime_debug_submit(&cmd)) out("CH%d: curve %s requested (stored after 2 s)\r\n",ch+1,linear ? "linear" : "CIE 1931");
+    else out("CH%d: queue full\r\n",ch+1);
+}
 /** @brief "unlock": release channel @p ch until reset; @p limit_ma != 0 sets a new trip current. */
 static void unlock_cmd(int ch, uint32_t limit_ma) {
     if(limit_ma && !output_stage_set_trip((unsigned)ch,limit_ma)) { out("Unlock: trip current out of range\r\n"); return; }
@@ -565,6 +587,13 @@ static void execute(const char *line) {
     case DEBUG_CMD_LOAD: load_cmd(c.channel,c.value,c.limit); break;
     case DEBUG_CMD_UNLOCK: unlock_cmd(c.channel,c.limit); break;
     case DEBUG_CMD_TRACE: trace_cmd(c.channel,c.value,c.limit); break;
+    case DEBUG_CMD_FREQ: freq_cmd(c.value); break;
+    case DEBUG_CMD_CURVE: curve_cmd(c.channel,c.value!=0u); break;
+    case DEBUG_CMD_DSEL:
+        output_stage_dsel_hold(c.channel);
+        if(c.channel<0) out("DSEL: automatic alternation\r\n");
+        else out("DSEL: held on CH%d, CH%d of this BTS is NOT measured/supervised ('dsel auto' ends)\r\n",c.channel+1,(c.channel^1)+1);
+        break;
     case DEBUG_CMD_FACTORY: {
         static const char level[]={'?','A','B','C'};
         load_stop("factory reset");

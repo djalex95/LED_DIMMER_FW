@@ -120,7 +120,8 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         {"help",DEBUG_CMD_HELP},{"?",DEBUG_CMD_HELP},{"stat",DEBUG_CMD_STAT},{"adc",DEBUG_CMD_ADC},
         {"bts",DEBUG_CMD_BTS},{"reset",DEBUG_CMD_RESET},{"ch",DEBUG_CMD_CH},{"pwm",DEBUG_CMD_PWM},
         {"diag",DEBUG_CMD_DIAG},{"mon",DEBUG_CMD_MON},{"log",DEBUG_CMD_LOG},{"ble",DEBUG_CMD_BLE},
-        {"load",DEBUG_CMD_LOAD},{"unlock",DEBUG_CMD_UNLOCK},{"trace",DEBUG_CMD_TRACE},{"factory",DEBUG_CMD_FACTORY}};
+        {"load",DEBUG_CMD_LOAD},{"unlock",DEBUG_CMD_UNLOCK},{"trace",DEBUG_CMD_TRACE},{"factory",DEBUG_CMD_FACTORY},
+        {"freq",DEBUG_CMD_FREQ},{"curve",DEBUG_CMD_CURVE},{"dsel",DEBUG_CMD_DSEL}};
     debug_cmd_kind kind=DEBUG_CMD_UNKNOWN;
     for(unsigned i=0; i<sizeof table/sizeof table[0]; i++) if(same(w[0],table[i].word)) kind=table[i].kind;
     c.kind=kind==DEBUG_CMD_UNKNOWN ? DEBUG_CMD_UNKNOWN : DEBUG_CMD_BAD_ARGS;
@@ -177,6 +178,19 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
             if(ok && n==4u) ok=number(w[3],DEBUG_TRACE_MAX_US,&c.limit);
             if(ok) c.kind=kind;
         }
+        break;
+    case DEBUG_CMD_FREQ:
+        if(n==2u && number(w[1],2000u,&c.value) && c.value>=200u) c.kind=kind;
+        break;
+    case DEBUG_CMD_CURVE:
+        if(n==3u && channel(w[1],&c.channel)) {
+            if(same(w[2],"cie")) { c.value=0; c.kind=kind; }
+            else if(same(w[2],"lin")) { c.value=1; c.kind=kind; }
+        }
+        break;
+    case DEBUG_CMD_DSEL:
+        if(n==2u && same(w[1],"auto")) { c.channel=-1; c.kind=kind; }
+        else if(n==2u && channel(w[1],&c.channel)) c.kind=kind;
         break;
     case DEBUG_CMD_FACTORY:
         if(n==3u && same(w[1],"reset")) {

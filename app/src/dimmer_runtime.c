@@ -82,9 +82,11 @@ static void fatal(void) {
 static void output_apply(const output_config *c) {
     for(unsigned i=0;i<DIMMER_CHANNELS;i++) (void)output_stage_set_trip(i,c->trip_ma[i]);
     output_stage_set_enabled(c->enabled);
+    output_stage_set_linear(c->linear);
+    (void)output_stage_set_pwm_hz(c->pwm_hz);
 }
 /**
- * @brief DIMMER_CMD_OUTPUT: enables/disables a channel and sets its trip current.
+ * @brief DIMMER_CMD_OUTPUT: enables/disables a channel, sets its trip current and dimming curve.
  *
  * A channel that gets disabled is switched off first (LAST stays), so a disabled
  * channel is never left on. Changes are stored after OUTPUT_SAVE_DELAY_MS.
@@ -93,15 +95,25 @@ static dimmer_result output_command(const dimmer_command *c, uint32_t now) {
     if(c->channel>=DIMMER_CHANNELS || !output_config_trip_valid(c->trip_ma)) return DIMMER_INVALID;
     uint8_t bit=(uint8_t)(1u<<c->channel);
     uint8_t enabled=c->on ? (uint8_t)(output_cfg.enabled|bit) : (uint8_t)(output_cfg.enabled&~bit);
+    uint8_t lin=c->linear ? (uint8_t)(output_cfg.linear|bit) : (uint8_t)(output_cfg.linear&~bit);
     if(!c->on && controller.channels[c->channel].on) {
         dimmer_result r=dimmer_set(&controller,c->channel,false,0,now);
         if(r!=DIMMER_OK) return r;
     }
-    if(enabled==output_cfg.enabled && c->trip_ma==output_cfg.trip_ma[c->channel]) {
+    if(enabled==output_cfg.enabled && lin==output_cfg.linear && c->trip_ma==output_cfg.trip_ma[c->channel]) {
         output_apply(&output_cfg); /* also undoes a temporary debug trip current */
         return DIMMER_OK;
     }
-    taskENTER_CRITICAL(); output_cfg.enabled=enabled; output_cfg.trip_ma[c->channel]=c->trip_ma; taskEXIT_CRITICAL();
+    taskENTER_CRITICAL(); output_cfg.enabled=enabled; output_cfg.linear=lin; output_cfg.trip_ma[c->channel]=c->trip_ma; taskEXIT_CRITICAL();
+    output_apply(&output_cfg);
+    output_revision++; output_changed_at=now;
+    return DIMMER_OK;
+}
+/** @brief DIMMER_CMD_PWM: PWM frequency of all channels (stored like the output configuration). */
+static dimmer_result pwm_command(const dimmer_command *c, uint32_t now) {
+    if(!pwm_hz_valid(c->pwm_hz)) return DIMMER_INVALID;
+    if(c->pwm_hz==output_cfg.pwm_hz) return DIMMER_OK;
+    taskENTER_CRITICAL(); output_cfg.pwm_hz=c->pwm_hz; taskEXIT_CRITICAL();
     output_apply(&output_cfg);
     output_revision++; output_changed_at=now;
     return DIMMER_OK;
@@ -109,6 +121,7 @@ static dimmer_result output_command(const dimmer_command *c, uint32_t now) {
 /** @brief Executes one queued command on the dimmer. */
 static dimmer_result execute(const dimmer_command *c, uint32_t now) {
     if(c->kind==DIMMER_CMD_OUTPUT) return output_command(c,now);
+    if(c->kind==DIMMER_CMD_PWM) return pwm_command(c,now);
     return c->kind==DIMMER_CMD_SET ? dimmer_set(&controller,c->channel,c->on,c->brightness,now)
         : c->kind==DIMMER_CMD_RESET_FAULT ? dimmer_reset_fault(&controller,c->channel)
         : c->kind==DIMMER_CMD_CONFIGURE ? dimmer_configure(&controller,c->channel,c->low_light,c->boot_max,now) : DIMMER_INVALID;

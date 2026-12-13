@@ -93,7 +93,7 @@ if(NOT WIN32)
  endif()
 endif()
 
-add_executable(test_ble_proto test_ble_proto.c ../app/src/ble_proto.c ../app/src/proteus.c ../app/src/device_id.c ../app/src/output_config.c ../app/src/dimmer.c ../app/src/ble_security.c)
+add_executable(test_ble_proto test_ble_proto.c ../app/src/ble_proto.c ../app/src/proteus.c ../app/src/device_id.c ../app/src/output_config.c ../app/src/dimmer.c ../app/src/ble_security.c ../app/src/pwm_curve.c)
 target_include_directories(test_ble_proto PRIVATE ../app/include)
 if(MSVC)
  target_compile_options(test_ble_proto PRIVATE /W4 /WX /UNDEBUG)

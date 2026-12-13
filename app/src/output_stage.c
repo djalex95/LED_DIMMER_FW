@@ -4,6 +4,7 @@
  */
 #include "output_stage.h"
 #include "dimmer_runtime.h"
+#include "pwm_curve.h"
 #include "mx_adc1.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -26,6 +27,11 @@
 #define ADC_VREF_MV 3300u
 /** @brief Readings above the limit in a row that trip a channel. */
 #define TRIP_READINGS 2u
+/** @brief TIM8 kernel clock (APB2 timer clock, Cube: 144 MHz). */
+#define TIM8_CLOCK_HZ 144000000u
+/** @brief Fewest and most sequences of one measurement burst (the time limit normally ends it first). */
+#define BURST_MIN 8u
+#define BURST_MAX 2048u
 
 /* BTS input pin of each channel: CH1 IN1_A PB8, CH2 IN0_A PB7, CH3 IN1_B PC13, CH4 IN0_B PE2. */
 static GPIO_TypeDef *const in_port[DIMMER_CHANNELS]={GPIOB,GPIOB,GPIOC,GPIOE};
@@ -38,6 +44,18 @@ static volatile uint32_t released=DIMMER_BRINGUP_LOCK ? 0u : (1u<<DIMMER_CHANNEL
 static volatile uint16_t trip_ma[DIMMER_CHANNELS]={OUTPUT_TRIP_DEFAULT_MA,OUTPUT_TRIP_DEFAULT_MA,OUTPUT_TRIP_DEFAULT_MA,OUTPUT_TRIP_DEFAULT_MA};
 static volatile uint32_t claimed; /* bit b = BTS b claimed by the debug console */
 static volatile uint32_t enabled=(1u<<DIMMER_CHANNELS)-1u;
+static volatile uint32_t linear;                 /* bit i = channel i uses the linear curve */
+static volatile uint16_t pwm_hz=PWM_HZ_DEFAULT;  /* frequency TIM8 runs with */
+static uint16_t level_of[DIMMER_CHANNELS];       /* last applied ON level (control task) */
+/* DEN of a BTS is high only inside a running pulse of the channel being measured. With DEN high, the BTS
+   regulates V_DS of the selected channel at small load current ("output voltage drop limitation", gate partly
+   discharged). In the PWM off phase the channel only sees the gate divider (~3 mA), so a pulse starting with
+   DEN high came out up to 2.5 V lower and rose slowly (prototype 1, 13.12.). DEN is therefore raised after the
+   current flows and dropped before the pulse ends; the TIM8 update interrupt drops it at the latest. */
+/** @brief Timing of the measuring window inside a pulse, in microseconds. */
+#define SENSE_DELAY_US  15u  /* after the pulse start: P-FET on, load current flowing */
+#define SENSE_SETTLE_US 60u  /* after DEN high: IS settled (datasheet tsIS(ON) up to 60 us) */
+#define SENSE_END_US    15u  /* DEN low this long before the pulse ends */
 /* Published readings (critical section). */
 static output_current reading[DIMMER_CHANNELS];
 static uint32_t reading_at[DIMMER_CHANNELS];
@@ -46,6 +64,8 @@ static uint16_t vin_mv[2]={OUTPUT_UNKNOWN,OUTPUT_UNKNOWN};
 static StaticTask_t tcb;
 static StackType_t stack[512];
 
+static volatile int dsel_hold=-1; /* debug: channel whose BTS keeps DSEL fixed, -1 = alternate */
+static bool held(unsigned bts) { int h=dsel_hold; return h>=0 && (unsigned)h/2u==bts; }
 static uint32_t now_ms(void) { return (uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS); }
 static bool in_high(unsigned ch) { return ((in_port[ch]->ODR>>in_pin[ch])&1u)!=0u; }
 /** @brief Sets DSEL of BTS @p bts so that IS shows channel @p ch. */
@@ -53,10 +73,6 @@ static void dsel_set(unsigned ch) {
     bool high=(ch%2u)==0u;
     if(ch<2u) GPIOD->BSRR=high ? 1u<<2 : 1u<<(2+16);
     else GPIOC->BSRR=high ? 1u<<15 : 1u<<(15+16);
-}
-/** @brief Channel IS of BTS @p bts currently shows (from the DSEL output level). */
-static unsigned dsel_channel(unsigned bts) {
-    return bts==0u ? (((GPIOD->ODR>>2)&1u) ? 0u : 1u) : (((GPIOC->ODR>>15)&1u) ? 2u : 3u);
 }
 
 /* Public API: see output_stage.h. */
@@ -88,22 +104,50 @@ bool output_stage_adc_read(uint16_t raw[OUTPUT_AIN_COUNT], unsigned ranks) {
     return false;
 }
 
+/**
+ * @brief Sets the on-time of channel @p ch to @p on timer counts (preloaded: takes effect with the next period).
+ *
+ * TIM8 runs in PWM mode 2: the output is active from CNT = CCR to the end of the period, so every pulse ends
+ * at the update event and the period starts with the common off phase in which DSEL is switched.
+ * on = 0 gives CCR = period (never active), on >= period gives CCR = 0 (always active).
+ */
+static void ccr_set(unsigned ch, uint32_t on) {
+    uint32_t period=TIM8->ARR+1u, v=on>=period ? 0u : period-on;
+    switch(ch) { case 0: TIM8->CCR1=v; break; case 1: TIM8->CCR2=v; break; case 2: TIM8->CCR3=v; break; default: TIM8->CCR4=v; break; }
+}
+/** @brief Recomputes the compare values of all channels (new curve or period); BTS claimed by the debug console stay. */
+static void ccr_refresh(void) {
+    for(unsigned ch=0;ch<DIMMER_CHANNELS;ch++) {
+        if((claimed>>(ch/2u))&1u) continue;
+        if(in_high(ch) && level_of[ch]) ccr_set(ch,pwm_ccr(pwm_curve_duty(level_of[ch],((linear>>ch)&1u)!=0u),TIM8->ARR+1u));
+        else ccr_set(ch,0); /* off: CCR must follow a longer period */
+    }
+}
+/** @brief Loads PSC/ARR for @p hz (preloaded) and rescales the ON channels. */
+static bool timing_set(uint32_t hz) {
+    uint16_t psc, arr;
+    if(!pwm_timing(TIM8_CLOCK_HZ,hz,&psc,&arr)) return false;
+    taskENTER_CRITICAL();
+    TIM8->PSC=psc; TIM8->ARR=arr; pwm_hz=(uint16_t)hz;
+    ccr_refresh();
+    taskEXIT_CRITICAL();
+    return true;
+}
+
 dimmer_result output_stage_apply(void *ctx, unsigned ch, bool on, uint16_t duty) {
     (void)ctx;
     if(ch>=DIMMER_CHANNELS) return DIMMER_INVALID;
     static const uint32_t enable[DIMMER_CHANNELS]={TIM_CCER_CC1E,TIM_CCER_CC2E,TIM_CCER_CC3E,TIM_CCER_CC4E};
     if(!on) {
         in_port[ch]->BSRR=1u<<(in_pin[ch]+16u);
-        switch(ch) { case 0: TIM8->CCR1=0; break; case 1: TIM8->CCR2=0; break; case 2: TIM8->CCR3=0; break; default: TIM8->CCR4=0; break; }
+        ccr_set(ch,0); level_of[ch]=0;
         return DIMMER_OK;
     }
     if(!((released>>ch)&1u) || !((enabled>>ch)&1u)) return DIMMER_NOT_READY;
-    uint32_t ccr=(TIM8->ARR+1u)*(uint32_t)(duty>DIMMER_FULL_SCALE ? DIMMER_FULL_SCALE : duty)/DIMMER_FULL_SCALE;
     taskENTER_CRITICAL();
-    if(ch<2u) GPIOB->BSRR=1u<<9; else GPIOC->BSRR=1u<<14; /* DEN on: IS diagnosis of this BTS */
-    /* First channel of the BTS: point IS at it right away; otherwise the task alternates DSEL. */
-    if(!in_high(ch^1u) && !((claimed>>(ch/2u))&1u)) dsel_set(ch);
-    switch(ch) { case 0: TIM8->CCR1=ccr; break; case 1: TIM8->CCR2=ccr; break; case 2: TIM8->CCR3=ccr; break; default: TIM8->CCR4=ccr; break; }
+    level_of[ch]=duty;
+    uint32_t ccr=pwm_ccr(pwm_curve_duty(duty,((linear>>ch)&1u)!=0u),TIM8->ARR+1u);
+    ccr_set(ch,ccr);
     TIM8->CCER|=enable[ch]; TIM8->BDTR|=TIM_BDTR_MOE; TIM8->CR1|=TIM_CR1_CEN;
     in_port[ch]->BSRR=1u<<in_pin[ch];
     taskEXIT_CRITICAL();
@@ -130,6 +174,18 @@ bool output_stage_set_trip(unsigned ch, uint32_t ma) {
 uint16_t output_stage_trip(unsigned ch) { return ch<DIMMER_CHANNELS ? trip_ma[ch] : 0u; }
 void output_stage_set_enabled(uint32_t mask) { enabled=mask&((1u<<DIMMER_CHANNELS)-1u); }
 uint32_t output_stage_enabled(void) { return enabled; }
+void output_stage_set_linear(uint32_t mask) {
+    taskENTER_CRITICAL(); linear=mask&((1u<<DIMMER_CHANNELS)-1u); ccr_refresh(); taskEXIT_CRITICAL();
+}
+void output_stage_pwm_write(unsigned ch, uint32_t on) { if(ch<DIMMER_CHANNELS) ccr_set(ch,on); }
+uint32_t output_stage_pwm_on(unsigned ch) {
+    if(ch>=DIMMER_CHANNELS) return 0;
+    uint32_t ccr=ch==0u ? TIM8->CCR1 : ch==1u ? TIM8->CCR2 : ch==2u ? TIM8->CCR3 : TIM8->CCR4, period=TIM8->ARR+1u;
+    return ccr>=period ? 0u : period-ccr;
+}
+void output_stage_dsel_hold(int ch) { dsel_hold=ch>=0 && ch<(int)DIMMER_CHANNELS ? ch : -1; }
+bool output_stage_set_pwm_hz(uint32_t hz) { return hz==pwm_hz || timing_set(hz); }
+uint16_t output_stage_pwm_hz(void) { return pwm_hz; }
 void output_stage_current(unsigned ch, output_current *out) {
     if(!out) return;
     memset(out,0,sizeof *out);
@@ -157,6 +213,14 @@ void output_stage_debug_claim(unsigned bts, bool claim) {
 
 /* ------------------------------------------------------------------ measurement task */
 
+/** @brief TIM8 update (all pulses end): DEN low for both BTS unless claimed by the debug console. */
+void TIM8_UPD_IRQHandler(void) {
+    TIM8->SR=~TIM_SR_UIF;
+    uint32_t own=~claimed;
+    if(own&1u) GPIOB->BSRR=1u<<(9+16);
+    if(own&2u) GPIOC->BSRR=1u<<(14+16);
+}
+
 /** @brief Supervises one reading of channel @p ch; switches it off and reports a trip if needed. */
 static void supervise(unsigned ch, uint32_t peak_mv, uint32_t peak_ma, bool blank, unsigned *over) {
     uint32_t fault=0;
@@ -168,70 +232,137 @@ static void supervise(unsigned ch, uint32_t peak_mv, uint32_t peak_ma, bool blan
     dimmer_runtime_trip(ch,fault);
     *over=0;
 }
+/** @brief Timer counts of @p us microseconds at the current prescaler. */
+static uint32_t us_counts(uint32_t us) { return (uint32_t)((uint64_t)TIM8_CLOCK_HZ*us/((uint64_t)(TIM8->PSC+1u)*1000000u)); }
+/** @brief Compare value of channel @p ch (PWM mode 2: pulse from CCR to the end of the period). */
+static uint32_t ccr_of(unsigned ch) { return ch==0u ? TIM8->CCR1 : ch==1u ? TIM8->CCR2 : ch==2u ? TIM8->CCR3 : TIM8->CCR4; }
+/** @brief DEN of BTS @p bts. */
+static void den_set(unsigned bts, bool on) {
+    if(bts==0u) GPIOB->BSRR=on ? 1u<<9 : 1u<<(9+16);
+    else GPIOC->BSRR=on ? 1u<<14 : 1u<<(14+16);
+}
 /**
- * @brief Measurement task (priority 3, every OUTPUT_PERIOD_MS): burst, publish, supervise, choose DSEL.
+ * @brief Measurement task (priority 3): one measuring window per BTS and burst, publish, supervise.
+ *
+ * Per BTS one ON channel is measured per burst (alternating when both are on): DSEL is set while DEN is low,
+ * DEN goes high SENSE_DELAY_US after the pulse start, IS is sampled from SENSE_SETTLE_US later until
+ * SENSE_END_US before the pulse ends, then DEN goes low again. Pulses too short for this window give no
+ * reading (the BTS still limits short-circuit current and switches off on overtemperature by itself).
+ * Mean = current during the pulse x duty, peak = highest sample during the pulse.
  * @param arg Unused.
  */
 static void run(void *arg) {
     (void)arg;
     uint32_t on_since[DIMMER_CHANNELS]={0}; bool was_on[DIMMER_CHANNELS]={false};
     unsigned over[DIMMER_CHANNELS]={0};
-    unsigned measured[2]={0u,2u};  /* channel the IS pin showed during the last full period */
-    bool settled[2]={false,false}; /* DSEL unchanged for a full period */
+    unsigned turn[2]={0u,2u}; /* channel measured next when both channels of a BTS are on */
     TickType_t wake=xTaskGetTickCount();
     for(;;) {
-        (void)xTaskDelayUntil(&wake,pdMS_TO_TICKS(OUTPUT_PERIOD_MS));
+        uint32_t hz=pwm_hz, burst_ms=(3000u+hz-1u)/hz; /* at most three PWM periods */
+        (void)xTaskDelayUntil(&wake,pdMS_TO_TICKS(burst_ms*4u>OUTPUT_PERIOD_MS ? burst_ms*4u : OUTPUT_PERIOD_MS));
         uint32_t now=now_ms();
         for(unsigned ch=0;ch<DIMMER_CHANNELS;ch++) {
             bool on=in_high(ch);
             if(on && !was_on[ch]) { on_since[ch]=now; over[ch]=0; }
             was_on[ch]=on;
         }
-        /* Burst over more than one PWM period (1 kHz): mean = real average, peak = current while the FET conducts. */
-        uint32_t sum[OUTPUT_AIN_COUNT]={0}, peak[2]={0};
-        unsigned n=0;
-        for(unsigned i=0;i<OUTPUT_BURST;i++) {
-            uint16_t raw[OUTPUT_AIN_COUNT];
-            if(!output_stage_adc_read(raw,OUTPUT_AIN_COUNT)) break;
-            for(unsigned k=0;k<OUTPUT_AIN_COUNT;k++) sum[k]+=raw[k];
-            if(raw[OUTPUT_AIN_IS_A]>peak[0]) peak[0]=raw[OUTPUT_AIN_IS_A];
-            if(raw[OUTPUT_AIN_IS_B]>peak[1]) peak[1]=raw[OUTPUT_AIN_IS_B];
-            n++;
+        /* Plan the window of each BTS. */
+        bool timed=(TIM8->CR1&TIM_CR1_CEN)!=0u;
+        uint32_t period=TIM8->ARR+1u, delay=us_counts(SENSE_DELAY_US), settle=us_counts(SENSE_SETTLE_US), end_gap=us_counts(SENSE_END_US);
+        int k[2]={-1,-1}; unsigned phase[2]={0,0}; /* 0 none, 1 waiting, 2 DEN high, 3 done */
+        uint32_t t_den[2]={0,0}, t_to[2]={0,0}, den_at[2]={0,0}, on_counts[2]={0,0};
+        for(unsigned bts=0;bts<2u;bts++) {
+            unsigned a=2u*bts, b=a+1u;
+            if(!timed || ((claimed>>bts)&1u)) continue;
+            int ch=-1;
+            if(held(bts)) ch=in_high((unsigned)dsel_hold) ? dsel_hold : -1;
+            else if(in_high(a) && in_high(b)) { ch=(int)turn[bts]; turn[bts]=turn[bts]==a ? b : a; }
+            else if(in_high(a)) ch=(int)a;
+            else if(in_high(b)) ch=(int)b;
+            if(ch<0) continue;
+            uint32_t start=ccr_of((unsigned)ch);
+            if(start>=period) continue; /* no pulse */
+            if(start+delay+settle+end_gap+us_counts(20u)>=period) continue; /* pulse too short to measure */
+            den_set(bts,false); dsel_set((unsigned)ch);
+            k[bts]=ch; phase[bts]=1u; t_den[bts]=start+delay; t_to[bts]=period-end_gap; on_counts[bts]=period-start;
         }
-        if(n==OUTPUT_BURST) {
+        uint32_t sum[OUTPUT_AIN_COUNT]={0}, is_sum[2]={0,0}, is_peak[2]={0,0};
+        unsigned is_n[2]={0,0}, n=0; bool adc_failed=false;
+        TickType_t burst_start=xTaskGetTickCount();
+        for(;;) {
+            for(unsigned bts=0;bts<2u;bts++) {
+                if(phase[bts]==1u) {
+                    taskENTER_CRITICAL(); /* check and raise together: never leave DEN high into the off phase */
+                    uint32_t cnt=TIM8->CNT;
+                    if(cnt>=t_den[bts] && cnt+settle<t_to[bts]) { den_set(bts,true); den_at[bts]=cnt; phase[bts]=2u; }
+                    taskEXIT_CRITICAL();
+                } else if(phase[bts]==2u) {
+                    uint32_t cnt=TIM8->CNT;
+                    if(cnt>=t_to[bts] || cnt<den_at[bts]) { den_set(bts,false); phase[bts]=is_n[bts] ? 3u : 1u; }
+                }
+            }
+            uint16_t raw[OUTPUT_AIN_COUNT];
+            uint32_t c0=TIM8->CNT;
+            if(!output_stage_adc_read(raw,OUTPUT_AIN_COUNT)) { adc_failed=true; break; }
+            uint32_t c1=TIM8->CNT;
+            for(unsigned i=0;i<OUTPUT_AIN_COUNT;i++) sum[i]+=raw[i];
+            n++;
+            for(unsigned bts=0;bts<2u;bts++) {
+                if(phase[bts]!=2u || c1<c0 || c0<den_at[bts]+settle || c1>=t_to[bts]) continue;
+                uint32_t v=raw[OUTPUT_AIN_IS_A+bts];
+                is_sum[bts]+=v; is_n[bts]++;
+                if(v>is_peak[bts]) is_peak[bts]=v;
+            }
+            bool busy=phase[0]==1u || phase[0]==2u || phase[1]==1u || phase[1]==2u;
+            if(!busy && n>=BURST_MIN) break;
+            /* Safety limits (long preemption): keep what was measured. */
+            if(n>=BURST_MAX || (xTaskGetTickCount()-burst_start)>pdMS_TO_TICKS(burst_ms+2u)) break;
+        }
+        for(unsigned bts=0;bts<2u;bts++) if(phase[bts]) den_set(bts,false);
+        bool burst_ok=!adc_failed && n>=BURST_MIN;
+        if(burst_ok) {
             uint16_t v1=(uint16_t)output_stage_vin_mv(output_stage_mv((uint16_t)(sum[OUTPUT_AIN_VIN1]/n)));
             uint16_t v2=(uint16_t)output_stage_vin_mv(output_stage_mv((uint16_t)(sum[OUTPUT_AIN_VIN2]/n)));
             taskENTER_CRITICAL(); vin_mv[0]=v1; vin_mv[1]=v2; taskEXIT_CRITICAL();
         }
         for(unsigned bts=0;bts<2u;bts++) {
-            unsigned a=2u*bts, b=a+1u;
-            if((claimed>>bts)&1u) { settled[bts]=false; continue; }
-            unsigned ch=dsel_channel(bts);
-            if(n==OUTPUT_BURST && settled[bts] && ch==measured[bts] && in_high(ch)) {
-                uint32_t mean_mv=output_stage_mv((uint16_t)(sum[OUTPUT_AIN_IS_A+bts]/n)), peak_mv=output_stage_mv((uint16_t)peak[bts]);
-                uint32_t mean_ma=output_stage_is_ma(mean_mv), peak_ma=output_stage_is_ma(peak_mv);
-                output_current r={(uint16_t)(mean_ma>0xFFFEu ? 0xFFFEu : mean_ma),(uint16_t)(peak_ma>0xFFFEu ? 0xFFFEu : peak_ma),true};
-                taskENTER_CRITICAL(); reading[ch]=r; reading_at[ch]=now; taskEXIT_CRITICAL();
-                supervise(ch,peak_mv,peak_ma,(uint32_t)(now-on_since[ch])<OUTPUT_BLANK_MS,&over[ch]);
-            } else if(n!=OUTPUT_BURST && in_high(ch) && (uint32_t)(now-on_since[ch])>=OUTPUT_BLANK_MS) {
-                /* No measurement while ON: unsupervised output is not allowed. */
-                in_port[ch]->BSRR=1u<<(in_pin[ch]+16u);
-                dimmer_runtime_trip(ch,DIMMER_FAULT_DRIVER);
-            }
-            /* Next DSEL: with both channels on, switch after each measurement (one period settling, one
-               period measuring, so each channel is read every 4 periods); else point at the one that is on. */
-            unsigned next=ch;
-            if(in_high(a) && in_high(b)) { if(settled[bts]) next=ch==a ? b : a; }
-            else if(in_high(a)) next=a;
-            else if(in_high(b)) next=b;
-            settled[bts]=next==ch;
-            measured[bts]=next;
-            if(next!=ch) dsel_set(next);
+            if(!burst_ok || k[bts]<0 || !is_n[bts]) continue;
+            unsigned ch=(unsigned)k[bts];
+            if(!in_high(ch)) continue;
+            uint32_t on_mv=output_stage_mv((uint16_t)(is_sum[bts]/is_n[bts])), peak_mv=output_stage_mv((uint16_t)is_peak[bts]);
+            uint32_t on_ma=output_stage_is_ma(on_mv), peak_ma=output_stage_is_ma(peak_mv);
+            uint32_t mean_ma=(uint32_t)((uint64_t)on_ma*on_counts[bts]/period);
+            output_current r={(uint16_t)(mean_ma>0xFFFEu ? 0xFFFEu : mean_ma),(uint16_t)(peak_ma>0xFFFEu ? 0xFFFEu : peak_ma),true};
+            taskENTER_CRITICAL(); reading[ch]=r; reading_at[ch]=now; taskEXIT_CRITICAL();
+            supervise(ch,peak_mv,peak_ma,(uint32_t)(now-on_since[ch])<OUTPUT_BLANK_MS,&over[ch]);
+        }
+        if(!burst_ok) for(unsigned ch=0;ch<DIMMER_CHANNELS;ch++) {
+            /* No measurement possible while ON: unsupervised output is not allowed. */
+            if((claimed>>(ch/2u))&1u || !in_high(ch) || (uint32_t)(now-on_since[ch])<OUTPUT_BLANK_MS) continue;
+            in_port[ch]->BSRR=1u<<(in_pin[ch]+16u);
+            dimmer_runtime_trip(ch,DIMMER_FAULT_DRIVER);
         }
     }
 }
 
 bool output_stage_start(void) {
+    /* Glitch-free changes: compare values and period take effect at the next update event. */
+    TIM8->CR1|=TIM_CR1_ARPE;
+    TIM8->CCMR1|=TIM_CCMR1_OC1PE|TIM_CCMR1_OC2PE;
+    TIM8->CCMR2|=TIM_CCMR2_OC3PE|TIM_CCMR2_OC4PE;
+    /* Before the scheduler runs: no critical section here (it would keep interrupts off until the start). */
+    uint16_t psc, arr;
+    if(pwm_timing(TIM8_CLOCK_HZ,PWM_HZ_DEFAULT,&psc,&arr)) { TIM8->PSC=psc; TIM8->ARR=arr; pwm_hz=PWM_HZ_DEFAULT; }
+    /* All channels off (CCR = period) and loaded before PWM mode 2 is selected: CCR 0 would be ON there. */
+    for(unsigned ch=0;ch<DIMMER_CHANNELS;ch++) ccr_set(ch,0);
+    TIM8->EGR=TIM_EGR_UG; /* load PSC/ARR/CCR now (outputs are off) */
+    /* PWM mode 2: pulse at the end of the period, see ccr_set. */
+    TIM8->CCMR1=(TIM8->CCMR1&~(TIM_CCMR1_OC1M|TIM_CCMR1_OC2M))|(7u<<TIM_CCMR1_OC1M_Pos)|(7u<<TIM_CCMR1_OC2M_Pos); /* OCxM = 0111 */
+    TIM8->CCMR2=(TIM8->CCMR2&~(TIM_CCMR2_OC3M|TIM_CCMR2_OC4M))|(7u<<TIM_CCMR2_OC3M_Pos)|(7u<<TIM_CCMR2_OC4M_Pos);
+    TIM8->SR=~TIM_SR_UIF;
+    TIM8->DIER|=TIM_DIER_UIE; /* DSEL alternation, see TIM8_UPD_IRQHandler */
+    NVIC_SetPriority(TIM8_UPD_IRQn,configLIBRARY_LOWEST_INTERRUPT_PRIORITY);
+    NVIC_EnableIRQ(TIM8_UPD_IRQn);
     adc=mx_adc1_gethandle();
     if(adc) {
         (void)HAL_ADC_Calibrate(adc);

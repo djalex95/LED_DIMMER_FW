@@ -3,6 +3,7 @@
  * @brief Host test: Proteus frame codec, serial number/name and the BLE app protocol.
  */
 #include "ble_proto.h"
+#include "pwm_curve.h"
 #include "proteus.h"
 #include "device_id.h"
 #include <assert.h>
@@ -18,6 +19,8 @@ static uint16_t current[DIMMER_CHANNELS]={1234,BLE_CURRENT_UNKNOWN,BLE_CURRENT_U
 static ble_device_status dev={BLE_ST_N2K_CLAIMED,0,12000,12100,0,40};
 static unsigned unlocked_ch=99;
 static uint32_t enabled_mask=15u;
+static uint32_t linear_mask;
+static uint16_t pwm_hz=1000;
 
 static dimmer_result apply(void *ctx, unsigned ch, bool on, uint16_t level) {
     (void)ctx; (void)level;
@@ -29,6 +32,7 @@ static dimmer_result execute(void *ctx, const dimmer_command *c, bool *busy) {
     switch(c->kind) {
     case DIMMER_CMD_SET: return dimmer_set(&d,c->channel,c->on,c->brightness,now);
     case DIMMER_CMD_RESET_FAULT: return dimmer_reset_fault(&d,c->channel);
+    case DIMMER_CMD_PWM: pwm_hz=c->pwm_hz; return DIMMER_OK;
     default: return dimmer_configure(&d,c->channel,c->low_light,c->boot_max,now);
     }
 }
@@ -43,12 +47,15 @@ static uint16_t trip[DIMMER_CHANNELS]={5000,5000,5000,5000};
 static char name[25]="LED-Dimmer-3FA9C21B";
 static ble_n2k_info n2k={40,40,0,0,2,0x8123456789ABCDEFull,2042,0x12345u};
 static uint8_t set_n2k_args[3];
-static void output_cfg(void *ctx, uint16_t t[DIMMER_CHANNELS], uint32_t *e) { (void)ctx; memcpy(t,trip,sizeof trip); *e=enabled_mask; }
-static ble_status set_config(void *ctx, unsigned ch, bool en, bool boot_max, uint16_t low, uint16_t t) {
+static void output_cfg(void *ctx, output_config *o) {
+    (void)ctx; memcpy(o->trip_ma,trip,sizeof trip); o->enabled=(uint8_t)enabled_mask; o->linear=(uint8_t)linear_mask; o->pwm_hz=pwm_hz;
+}
+static ble_status set_config(void *ctx, unsigned ch, bool en, bool boot_max, bool lin, uint16_t low, uint16_t t) {
     (void)ctx;
     dimmer_result r=dimmer_configure(&d,ch,low,boot_max,now);
     if(r!=DIMMER_OK) return (ble_status)r;
     trip[ch]=t; enabled_mask=en ? enabled_mask|(1u<<ch) : enabled_mask&~(1u<<ch);
+    linear_mask=lin ? linear_mask|(1u<<ch) : linear_mask&~(1u<<ch);
     return BLE_OK;
 }
 static bool get_name(void *ctx, char out[25]) { (void)ctx; memcpy(out,name,sizeof name); return true; }
@@ -242,13 +249,25 @@ static void test_config(void) {
     const uint8_t sc[]={0x21,0x41,0x02,BLE_CFG_BOOT_MAX,0xE8,0x03,0xC4,0x09};
     assert(req(19,sc,8)==9 && resp[2]==BLE_OK && resp[4]==BLE_CFG_BOOT_MAX && get16(resp+5)==1000 && get16(resp+7)==2500);
     assert(trip[2]==2500 && enabled_mask==0x0B && d.channels[2].boot_max);
+    /* linear curve flag */
+    const uint8_t sl[]={0x21,0x44,0x01,BLE_CFG_ENABLED|BLE_CFG_LINEAR,0xF4,0x01,0x88,0x13};
+    assert(req(19,sl,8)==9 && resp[2]==BLE_OK && resp[4]==(BLE_CFG_ENABLED|BLE_CFG_LINEAR) && linear_mask==2u);
+    const uint8_t bf[]={0x21,0x45,0x01,0x08,0xF4,0x01,0x88,0x13}; assert(req(19,bf,8)==3 && resp[2]==BLE_INVALID); /* unknown flag */
+    /* PWM frequency */
+    const uint8_t gp[]={0x29,0x46}; assert(req(19,gp,2)==5 && resp[0]==0xA9 && resp[2]==BLE_OK && get16(resp+3)==1000);
+    const uint8_t sp[]={0x2A,0x47,0xC8,0x00}; assert(req(19,sp,4)==3 && resp[2]==BLE_OK && pwm_hz==200);
+    const uint8_t sp_lo[]={0x2A,0x48,0xC7,0x00}; assert(req(19,sp_lo,4)==3 && resp[2]==BLE_INVALID && pwm_hz==200);  /* 199 Hz */
+    const uint8_t sp_hi[]={0x2A,0x49,0xD1,0x07}; assert(req(19,sp_hi,4)==3 && resp[2]==BLE_INVALID);                 /* 2001 Hz */
+    const uint8_t sp_len[]={0x2A,0x4A,0xC8}; assert(req(19,sp_len,3)==3 && resp[2]==BLE_BAD_LENGTH);
+    assert(req(19,gp,2)==5 && get16(resp+3)==200);
+    pwm_hz=1000; linear_mask=0;
     /* channel record shows ENABLED off */
     const uint8_t ch3[]={0x03,0x42,0x02}; assert(req(19,ch3,3)==16 && !(resp[4]&BLE_CH_ENABLED) && (resp[4]&BLE_CH_BOOT_MAX));
     /* invalid: trip not a multiple of 100, out of range, unknown flag, low-light out of range, bad length */
     const uint8_t b1[]={0x21,0x43,0x00,0x01,0xF4,0x01,0xC5,0x09}; assert(req(19,b1,8)==3 && resp[2]==BLE_INVALID);
     const uint8_t b2[]={0x21,0x43,0x00,0x01,0xF4,0x01,0xF3,0x01}; assert(req(19,b2,8)==3 && resp[2]==BLE_INVALID); /* 499 mA */
     const uint8_t b3[]={0x21,0x43,0x00,0x01,0xF4,0x01,0x71,0x17}; assert(req(19,b3,8)==3 && resp[2]==BLE_INVALID); /* 6001 */
-    const uint8_t b4[]={0x21,0x43,0x00,0x05,0xF4,0x01,0x88,0x13}; assert(req(19,b4,8)==3 && resp[2]==BLE_INVALID);
+    const uint8_t b4[]={0x21,0x43,0x00,0x09,0xF4,0x01,0x88,0x13}; assert(req(19,b4,8)==3 && resp[2]==BLE_INVALID);
     const uint8_t b5[]={0x21,0x43,0x00,0x01,0x63,0x00,0x88,0x13}; assert(req(19,b5,8)==3 && resp[2]==BLE_INVALID);
     const uint8_t b6[]={0x21,0x43,0x04,0x01,0xF4,0x01,0x88,0x13}; assert(req(19,b6,8)==3 && resp[2]==BLE_INVALID);
     assert(req(19,b6,7)==3 && resp[2]==BLE_BAD_LENGTH);
@@ -304,16 +323,49 @@ static void test_output_config(void) {
     output_config c, back; output_config_default(&c);
     assert(c.enabled==15u && c.trip_ma[0]==5000u && c.trip_ma[3]==5000u);
     c.trip_ma[1]=2500; c.enabled=0x0D;
-    settings_value v; assert(output_config_encode(&c,&v) && v.key==SETTINGS_KEY_OUTPUT && v.schema==OUTPUT_CONFIG_SCHEMA && v.length==9);
-    assert(output_config_decode(&v,&back) && back.trip_ma[1]==2500 && back.trip_ma[0]==5000 && back.enabled==0x0D);
+    assert(c.linear==0u && c.pwm_hz==1000u);
+    c.linear=0x05; c.pwm_hz=250;
+    settings_value v; assert(output_config_encode(&c,&v) && v.key==SETTINGS_KEY_OUTPUT && v.schema==OUTPUT_CONFIG_SCHEMA && v.length==12);
+    assert(output_config_decode(&v,&back) && back.trip_ma[1]==2500 && back.trip_ma[0]==5000 && back.enabled==0x0D && back.linear==0x05 && back.pwm_hz==250);
+    /* schema 1 (9 bytes) is still read: CIE, 1 kHz */
+    settings_value old=v; old.schema=1; old.length=9; memset(old.data+9,0,3);
+    assert(output_config_decode(&old,&back) && back.enabled==0x0D && back.linear==0u && back.pwm_hz==1000u);
+    old.length=12; assert(!output_config_decode(&old,&back));
+    settings_value badl=v; badl.data[9]=0x10; assert(!output_config_decode(&badl,&back));              /* linear bit 4 */
+    badl=v; badl.data[10]=0xC7; badl.data[11]=0; assert(!output_config_decode(&badl,&back));          /* 199 Hz */
+    c.pwm_hz=2001; assert(!output_config_encode(&c,&v)); c.pwm_hz=250; assert(output_config_encode(&c,&v));
     settings_value bad=v; bad.data[8]=0x10; assert(!output_config_decode(&bad,&back));       /* unknown channel bit */
     bad=v; bad.data[2]=0xC5; bad.data[3]=0x09; assert(!output_config_decode(&bad,&back));    /* 2501 mA */
-    bad=v; bad.length=8; assert(!output_config_decode(&bad,&back));
-    bad=v; bad.schema=2; assert(!output_config_decode(&bad,&back));
+    bad=v; bad.length=11; assert(!output_config_decode(&bad,&back));
+    bad=v; bad.schema=3; assert(!output_config_decode(&bad,&back));
     c.trip_ma[2]=400; assert(!output_config_encode(&c,&v));
     assert(output_config_trip_valid(500) && output_config_trip_valid(6000) && !output_config_trip_valid(6100) && !output_config_trip_valid(550));
 }
+static void test_curve(void) {
+    /* CIE 1931: 0 -> 0, 1 % -> 0.11 %, 5 % -> 0.55 %, 50 % -> 18.4 %, 100 % -> 100 %; never 0 above 0 */
+    assert(pwm_curve_duty(0,false)==0 && pwm_curve_duty(0,true)==0);
+    assert(pwm_curve_duty(100,false)==73 && pwm_curve_duty(500,false)==363 && pwm_curve_duty(5000,false)==12071);
+    assert(pwm_curve_duty(10000,false)==PWM_DUTY_FULL && pwm_curve_duty(12000,false)==PWM_DUTY_FULL);
+    assert(pwm_curve_duty(1,false)>=1 && pwm_curve_duty(1,true)>=1);
+    assert(pwm_curve_duty(5000,true)==32768 && pwm_curve_duty(10000,true)==PWM_DUTY_FULL);
+    uint16_t last=0;
+    for(uint32_t l=1;l<=10000u;l++) { uint16_t dty=pwm_curve_duty((uint16_t)l,false); assert(dty>=last); last=dty; } /* monotonic */
+    assert(pwm_curve_duty(150,false)==(73+145+1)/2);                                                                 /* interpolation */
+    /* timing for TIM8 (144 MHz, 16 bit): highest resolution */
+    uint16_t psc, arr;
+    assert(pwm_timing(144000000u,1000,&psc,&arr) && psc==2 && arr==47999);
+    assert(pwm_timing(144000000u,2000,&psc,&arr) && psc==1 && arr==35999);
+    assert(pwm_timing(144000000u,200,&psc,&arr) && psc==10 && arr==65454u);
+    for(uint32_t hz=PWM_HZ_MIN;hz<=PWM_HZ_MAX;hz++) {
+        assert(pwm_timing(144000000u,hz,&psc,&arr));
+        double f=144e6/((psc+1.0)*(arr+1.0)); assert(f>hz*0.999 && f<hz*1.001 && arr>=30000u && arr<=65534u);
+    }
+    assert(!pwm_timing(144000000u,199,&psc,&arr) && !pwm_timing(144000000u,2001,&psc,&arr));
+    /* compare values */
+    assert(pwm_ccr(0,48000)==0 && pwm_ccr(PWM_DUTY_FULL,48000)==48000 && pwm_ccr(1,48000)==1 && pwm_ccr(73,48000)==53);
+}
 int main(void) {
+    test_curve();
     test_codec();
     test_device_id();
     test_requests();

@@ -343,6 +343,10 @@ Zustände: `STARTING` (Reset frei, warten auf `CMD_STARTUP_IND`), `CONFIG` (Name
 
 Beim ersten Start mit dieser FW schreibt der Treiber den Namen `LED-Dimmer-<SN>` ins Modul (Modul-Flash, das Modul startet dabei einmal neu, `starts 2`). Danach wird nur noch bei einer Namensänderung geschrieben.
 
+### `freq <200..2000>` und `curve <n> cie|lin` – PWM-Frequenz und Dimmkurve
+
+`freq 500` setzt die PWM-Frequenz aller Kanäle (Hz, 200–2000, Werk 1000), `curve 2 lin` stellt CH2 auf die lineare Kurve, `curve 2 cie` zurück auf CIE 1931 (Werk). Beides geht über den Control-Task wie die BLE-Befehle `SET_PWM`/`SET_CONFIG` und wird 2 s später gespeichert; die Antwort erscheint als `CH1: OK` bzw. `CHn: OK`. `stat` zeigt `PWM: 1000 Hz, curve CH1..CH4: CIE CIE LIN CIE`. Mit `bts` sieht man die Vergleichswerte (CCR) gegen ARR+1 (1 kHz: 48000).
+
 ### `factory reset a|b|c` – Werksreset
 
 Löscht die gespeicherten Einstellungen der Stufe und startet neu (Ausgabe `Factory reset B: removing settings, then restart...`). A: alles außer Auslösestrom und "Kanal aktiviert"; B: Name, NMEA 2000, PIN/SecFlags/Kopplungen; C: alles. Bei unbrauchbarem Speicher `Factory reset refused (storage not usable or busy)`. Gleiche Wirkung wie BLE `FACTORY_RESET`; am Gerät Taster 1 beim Einschalten 10 s halten (Stufe B, ERR-LED blinkt ab 2 s).

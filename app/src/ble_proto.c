@@ -19,8 +19,8 @@ static uint16_t get16(const uint8_t *p) { return (uint16_t)(p[0]|(uint16_t)p[1]<
  * @param with_current false: current field and CURRENT_VALID flag are left out (change detection).
  */
 static void channel_record(ble_proto *p, const dimmer_channel *s, unsigned ch, uint32_t released, bool with_current, uint8_t *out) {
-    uint16_t trip[DIMMER_CHANNELS]; uint32_t enabled=0;
-    p->ops.output_config(p->ops.context,trip,&enabled);
+    output_config oc; p->ops.output_config(p->ops.context,&oc);
+    uint32_t enabled=oc.enabled;
     uint16_t mean=BLE_CURRENT_UNKNOWN, peak=BLE_CURRENT_UNKNOWN;
     bool valid=with_current && p->ops.current(p->ops.context,ch,&mean,&peak);
     if(!valid) { mean=BLE_CURRENT_UNKNOWN; peak=BLE_CURRENT_UNKNOWN; }
@@ -34,11 +34,11 @@ static void channel_record(ble_proto *p, const dimmer_channel *s, unsigned ch, u
 }
 /** @brief Encodes the configuration record of channel @p ch: channel, flags, low-light, trip current. */
 static void config_record(ble_proto *p, const dimmer_channel *s, unsigned ch, uint8_t *out) {
-    uint16_t trip[DIMMER_CHANNELS]; uint32_t enabled=0;
-    p->ops.output_config(p->ops.context,trip,&enabled);
+    output_config oc; p->ops.output_config(p->ops.context,&oc);
     out[0]=(uint8_t)ch;
-    out[1]=(uint8_t)((((enabled>>ch)&1u) ? BLE_CFG_ENABLED : 0u) | (s->boot_max ? BLE_CFG_BOOT_MAX : 0u));
-    put16(out+2,s->low_light); put16(out+4,trip[ch]);
+    out[1]=(uint8_t)((((oc.enabled>>ch)&1u) ? BLE_CFG_ENABLED : 0u) | (s->boot_max ? BLE_CFG_BOOT_MAX : 0u) |
+                     (((oc.linear>>ch)&1u) ? BLE_CFG_LINEAR : 0u));
+    put16(out+2,s->low_light); put16(out+4,oc.trip_ma[ch]);
 }
 static void put64(uint8_t *p, uint64_t v) { for(unsigned i=0;i<8u;i++) p[i]=(uint8_t)(v>>(8u*i)); }
 /** @brief Encodes the device status record; @p with_uptime false zeroes uptime and voltages (change detection). */
@@ -66,9 +66,8 @@ static ble_status set_channel(ble_proto *p, const dimmer_channel *s, unsigned ch
     c.brightness=on ? (level ? level : s->brightness) : 0u; /* OFF with 0 keeps LAST */
     ble_status st=run(p,&c);
     if(on && st==BLE_NOT_READY) { /* say why: channel disabled by the configuration */
-        uint16_t trip[DIMMER_CHANNELS]; uint32_t enabled=0;
-        p->ops.output_config(p->ops.context,trip,&enabled);
-        if(!((enabled>>ch)&1u)) st=BLE_DISABLED;
+        output_config oc; p->ops.output_config(p->ops.context,&oc);
+        if(!((oc.enabled>>ch)&1u)) st=BLE_DISABLED;
     }
     return st;
 }
@@ -152,9 +151,10 @@ size_t ble_proto_handle(ble_proto *p, const uint8_t *q, size_t n, uint8_t *r, si
     case BLE_OP_SET_CONFIG: {
         if(args!=6u) return header(r,op,seq,BLE_BAD_LENGTH);
         uint16_t low=get16(a+2), trip=get16(a+4);
-        if(a[0]>=DIMMER_CHANNELS || (a[1]&~(BLE_CFG_ENABLED|BLE_CFG_BOOT_MAX)) || low<DIMMER_MIN_LIGHT || low>DIMMER_FULL_SCALE ||
+        if(a[0]>=DIMMER_CHANNELS || (a[1]&~(BLE_CFG_ENABLED|BLE_CFG_BOOT_MAX|BLE_CFG_LINEAR)) || low<DIMMER_MIN_LIGHT || low>DIMMER_FULL_SCALE ||
            !output_config_trip_valid(trip)) return header(r,op,seq,BLE_INVALID);
-        ble_status st=p->ops.set_config(p->ops.context,a[0],(a[1]&BLE_CFG_ENABLED)!=0u,(a[1]&BLE_CFG_BOOT_MAX)!=0u,low,trip);
+        ble_status st=p->ops.set_config(p->ops.context,a[0],(a[1]&BLE_CFG_ENABLED)!=0u,(a[1]&BLE_CFG_BOOT_MAX)!=0u,
+                                        (a[1]&BLE_CFG_LINEAR)!=0u,low,trip);
         p->ops.state(p->ops.context,s);
         len=header(r,op,seq,st);
         if(len+BLE_CONFIG_RECORD<=max) { config_record(p,&s[a[0]],a[0],r+3); len+=BLE_CONFIG_RECORD; }
@@ -202,6 +202,19 @@ size_t ble_proto_handle(ble_proto *p, const uint8_t *q, size_t n, uint8_t *r, si
         uint8_t sf=0, bonds=0xFFu; bool def=false;
         p->ops.security(p->ops.context,&sf,&bonds,&def);
         r[3]=sf; r[4]=bonds; r[5]=def ? BLE_SEC_DEFAULT_PIN : 0u; return need;
+    }
+    case BLE_OP_GET_PWM: {
+        if(args) return header(r,op,seq,BLE_BAD_LENGTH);
+        output_config oc; p->ops.output_config(p->ops.context,&oc);
+        need+=2u; if(need>max) break;
+        put16(r+3,oc.pwm_hz); return need;
+    }
+    case BLE_OP_SET_PWM: {
+        if(args!=2u) return header(r,op,seq,BLE_BAD_LENGTH);
+        uint16_t hz=get16(a);
+        if(!pwm_hz_valid(hz)) return header(r,op,seq,BLE_INVALID);
+        dimmer_command c; memset(&c,0,sizeof c); c.kind=DIMMER_CMD_PWM; c.pwm_hz=hz;
+        return header(r,op,seq,run(p,&c));
     }
     case BLE_OP_UPDATE: {
         if(args<8u) return header(r,op,seq,BLE_BAD_LENGTH);

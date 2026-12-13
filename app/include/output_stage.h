@@ -5,16 +5,21 @@
  *
  * Hardware (Rev 0.5): CH1 IN1_A PB8, CH2 IN0_A PB7, DEN_A PB9, DSEL_A PD2 (high = CH1);
  * CH3 IN1_B PC13, CH4 IN0_B PE2, DEN_B PC14, DSEL_B PC15 (high = CH3); PWM TIM8 CH1..CH4
- * (PB3..PB6, 1 kHz) on the low-side MOSFETs. ADC1 regular sequence VIN1, VIN2, IS_A, IS_B.
+ * (PB3..PB6, 200..2000 Hz, default 1 kHz) on the low-side MOSFETs. ADC1 regular sequence VIN1, VIN2, IS_A, IS_B.
  *
  * - output_stage_apply() is the ::dimmer_apply callback of the control task. ON is only
  *   applied to a released (bring-up guard, DIMMER_BRINGUP_LOCK) and enabled channel;
  *   OFF always.
- * - The measurement task (priority 3, every OUTPUT_PERIOD_MS) converts a burst of
- *   OUTPUT_BURST sequences (about 1.2 ms, more than one PWM period) and takes mean and
- *   peak of IS_A/IS_B and the mean of VIN1/VIN2. DSEL selects which channel of a BTS
- *   the IS pin shows: with both channels of a BTS on, DSEL alternates; the period after a
- *   change is not evaluated (IS settling), so each channel is read every 4 periods.
+ * - PWM duty = dimming curve of the level (pwm_curve.h: CIE 1931 or linear per channel).
+ *   TIM8 runs in PWM mode 2 with preload (pulse at the end of the period; PSC 2 / ARR 47999
+ *   at 1 kHz), changes apply at the next period.
+ * - The measurement task (priority 3, every OUTPUT_PERIOD_MS, at low PWM frequencies every
+ *   4 burst lengths of 3 PWM periods) measures one ON channel per BTS and burst (alternating
+ *   when both are on): DSEL is set while DEN is low, DEN is raised only inside a running
+ *   pulse and dropped before it ends (TIM8 update interrupt at the latest). With DEN high at
+ *   small load current the BTS7020 limits V_DS by discharging its gate, which made pulses
+ *   start up to 2.5 V low. Pulses too short for the window (about 100 us) give no reading.
+ *   Mean = IS during the pulse x duty, peak = highest sample; VIN1/VIN2 = burst mean.
  * - Protection: after OUTPUT_BLANK_MS from switch-on (inrush), a peak above the trip
  *   current of the channel in two readings in a row, or IS saturation, switches the
  *   channel off at once (IN low) and latches the fault via dimmer_runtime_trip().
@@ -35,7 +40,7 @@
 /** @brief Readings above the limit are ignored this long after switch-on (LED driver inrush), ms. */
 #define OUTPUT_BLANK_MS 30u
 /** @brief A reading is valid for this long, ms. */
-#define OUTPUT_VALID_MS 200u
+#define OUTPUT_VALID_MS 400u
 /** @brief IS voltage from which a reading counts as saturated (fault or overcurrent), mV. */
 #define OUTPUT_IS_SATURATION_MV 3000u
 /** @brief Value of a voltage or current that is not available. */
@@ -95,6 +100,30 @@ void output_stage_set_enabled(uint32_t mask);
 
 /** @brief Enabled channels (bit i = channel i), all after start. */
 uint32_t output_stage_enabled(void);
+
+/** @brief Selects the linear curve for channels in @p mask (others CIE); ON channels follow at once. */
+void output_stage_set_linear(uint32_t mask);
+
+/**
+ * @brief Sets the PWM frequency of all channels (glitch-free at the next period).
+ * @param hz PWM_HZ_MIN..PWM_HZ_MAX.
+ * @return false if out of range.
+ */
+bool output_stage_set_pwm_hz(uint32_t hz);
+
+/**
+ * @brief Debug: holds DSEL of the BTS of channel @p ch on that channel (no alternation; the other channel
+ *        of this BTS is then not measured or supervised). @p ch = -1 restores the automatic alternation.
+ */
+void output_stage_dsel_hold(int ch);
+
+/** @brief Debug: sets the TIM8 on-time of channel @p ch in timer counts (handles the PWM mode, 0 = off). */
+void output_stage_pwm_write(unsigned ch, uint32_t on);
+/** @brief Debug: current TIM8 on-time of channel @p ch in timer counts (period = TIM8 ARR + 1). */
+uint32_t output_stage_pwm_on(unsigned ch);
+
+/** @brief Current PWM frequency in Hz. */
+uint16_t output_stage_pwm_hz(void);
 
 /**
  * @brief Current of a channel. An OFF channel reads 0 mA (valid).

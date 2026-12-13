@@ -149,6 +149,18 @@ int main(void) {
     expect("factory reset d",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("factory reset",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("factory a",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("freq 200",DEBUG_CMD_FREQ,-1,200);
+    expect("FREQ 2000",DEBUG_CMD_FREQ,-1,2000);
+    expect("freq 199",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("freq 2001",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("freq",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("curve 1 cie",DEBUG_CMD_CURVE,0,0);
+    expect("curve 4 LIN",DEBUG_CMD_CURVE,3,1);
+    expect("dsel 2",DEBUG_CMD_DSEL,1,0);
+    expect("dsel auto",DEBUG_CMD_DSEL,-1,0);
+    expect("dsel",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("curve 5 lin",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("curve 1 log",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble on",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble state",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble 1",DEBUG_CMD_BAD_ARGS,-1,0);

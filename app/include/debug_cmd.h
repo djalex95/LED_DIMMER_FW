@@ -7,7 +7,7 @@
  * pwm off, diag <n>, diag off, mon <0|100..10000>, log <on|off>, reset,
  * ble, ble on, ble off, ble state, load <n> <0..100> [max_mA], load off,
  * unlock <n> [max_mA], trace <n> [ms] [us], ble unbond, ble secflags <0..9>,
- * ble pin <6 digits>, factory reset <a|b|c>.
+ * ble pin <6 digits>, factory reset <a|b|c>, freq <200..2000>, curve <n> <cie|lin>.
  * See docs/DEBUG_UART.md.
  */
 #ifndef DEBUG_CMD_H
@@ -33,6 +33,9 @@ typedef enum {
     DEBUG_CMD_UNLOCK,  /**< unlock: release the output stage of one channel until reset (limit = new trip current, 0 = keep). */
     DEBUG_CMD_TRACE,   /**< trace: fast IS recording of one channel (value = duration ms, limit = sample interval us). */
     DEBUG_CMD_FACTORY, /**< factory reset <a|b|c>: factory reset, value = level 1..3 (factory_reset.h). */
+    DEBUG_CMD_FREQ,    /**< freq <200..2000>: PWM frequency in Hz (value), stored. */
+    DEBUG_CMD_CURVE,   /**< curve <n> <cie|lin>: dimming curve of a channel (value 1 = linear), stored. */
+    DEBUG_CMD_DSEL,    /**< dsel <n>|auto: hold DSEL of the BTS on channel n (channel = -1: automatic alternation). */
     DEBUG_CMD_UNKNOWN, /**< Unknown command word. */
     DEBUG_CMD_BAD_ARGS /**< Known command, wrong or missing arguments. */
 } debug_cmd_kind;
