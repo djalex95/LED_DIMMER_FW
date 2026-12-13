@@ -55,6 +55,8 @@ target_sources(LED_Dimmer PRIVATE
  "${DIMMER_APP_DIR}/src/proteus.c"
  "${DIMMER_APP_DIR}/src/ble_proto.c"
  "${DIMMER_APP_DIR}/src/ble_runtime.c"
+ "${DIMMER_APP_DIR}/src/ble_security.c"
+ "${DIMMER_APP_DIR}/src/factory_reset.c"
  "${DIMMER_N2K_DIR}/ports/stm32/n2k_stm32_hal2.c")
 target_include_directories(LED_Dimmer PRIVATE "${DIMMER_N2K_DIR}/ports/stm32")
 

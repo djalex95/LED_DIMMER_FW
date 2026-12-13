@@ -10,6 +10,9 @@
  * - evaluates the buttons (PA4..PA7, active low),
  * - submits a settings snapshot when a save is due (with backoff on errors),
  * - stores the output configuration (key 3) OUTPUT_SAVE_DELAY_MS after its last change,
+ * - factory reset button: BTN1 held from power-on for 10 s (ERR LED blinks after 2 s)
+ *   resets name, NMEA 2000 and BLE settings (level B, factory_reset.h); BTN1 is hidden
+ *   from the dimmer until it is released,
  * - drives the ERR LED (PB10) and the heartbeat/activity LED (PB15),
  * - publishes a copy of the channel state for other tasks.
  *
@@ -24,6 +27,7 @@
 #include "output_stage.h"
 #include "dimmer_storage.h"
 #include "storage_service.h"
+#include "factory_reset.h"
 #include "debug_console.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -139,6 +143,9 @@ static void control_task(void *arg) {
     uint32_t last_store_attempt=0,last_restore_try=0,store_backoff=1000u;
     uint32_t output_attempt=0,output_backoff=1000u; bool output_busy=false;
     TickType_t wake=xTaskGetTickCount();
+    factory_button reset_button;
+    factory_button_start(&reset_button,((~GPIOA->IDR>>4)&1u)!=0u,(uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS));
+    bool reset_queued=false;
     for(;;) {
         uint32_t now=(uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS);
         for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
@@ -159,6 +166,10 @@ static void control_task(void *arg) {
         /* Restore retries until the output accepts it; user commands and trips cancel it. */
         if((uint32_t)(now-last_restore_try)>=100u){last_restore_try=now;dimmer_restore_try(&controller,now);}
         uint8_t mask=(uint8_t)((~GPIOA->IDR>>4)&15u);
+        bool hide_btn1=false, reset_led=false;
+        if(factory_button_poll(&reset_button,(mask&1u)!=0u,now,&hide_btn1,&reset_led) && !reset_queued)
+            reset_queued=storage_service_factory_reset(factory_reset_keys(FACTORY_BUTTON_LEVEL)); /* restarts the MCU */
+        if(hide_btn1) mask&=(uint8_t)~1u;
         dimmer_buttons_poll(&controller,mask,now);
         storage_completion completion;
         if(storage_service_poll(SETTINGS_KEY_DIMMER,&completion)) {
@@ -184,6 +195,7 @@ static void control_task(void *arg) {
         }
         bool fault=can_runtime_error() || (dimmer_storage_status!=STORE_OK && dimmer_storage_status!=STORE_EMPTY && dimmer_storage_status!=STORE_NOT_FOUND);
         for(unsigned i=0;i<DIMMER_CHANNELS;i++) fault|=controller.channels[i].faults!=0;
+        if(hide_btn1) fault=reset_led || reset_queued; /* reset button: blinks 2..10 s, on once queued */
         GPIOB->BSRR=fault ? 1u<<10 : 1u<<(10+16);
         GPIOB->BSRR=(((now%1000u)<100u) != (can_runtime_activity(now) && (now%100u)<50u)) ? 1u<<15 : 1u<<(15+16);
         taskENTER_CRITICAL(); memcpy(published,controller.channels,sizeof published); taskEXIT_CRITICAL();

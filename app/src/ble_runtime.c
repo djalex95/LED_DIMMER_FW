@@ -15,6 +15,12 @@
  *   (can_runtime_name()); the module stores it in its flash and restarts. Written only
  *   on a change, so the module flash is not worn out. A changed name is applied the
  *   next time no link is open.
+ *   security: PIN (RF_StaticPasskey) and RF_SecFlags from the stored record (key 4,
+ *   ble_security.h; factory values PIN 123456 + static passkey without a record). Both
+ *   are compared with the module after the name and written only on a difference (the
+ *   module restarts after each SET). A missing record also deletes all bonds (factory
+ *   state, bonds of the development phase). A new PIN (SET_PIN, "ble pin") is applied
+ *   once no link is open and deletes all bonds.
  *   link: CONNECT_IND, LINKOPEN_RSP (data channel open), MAXPAYLOAD_IND, DISCONNECT_IND.
  *   data: every DATA_IND is one app message (ble_proto_handle()); the response and the
  *   events (ble_proto_poll_event()) are sent with DATA_REQ, one at a time (the next only
@@ -33,6 +39,9 @@
 #include "can_config.h"
 #include "settings_store.h"
 #include "boot_shared.h"
+#include "ble_security.h"
+#include "factory_reset.h"
+#include "storage_service.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "stm32c5xx.h"
@@ -63,7 +72,18 @@ static ble_proto proto;
 static ble_runtime_info info;          /* written by the task, copied under a critical section */
 static volatile bool restart_request;
 static volatile bool unbond_request;
-static volatile int16_t secflags_request=-1; /* value to write, -1 = none */
+/* Security settings (task context only, except the debug requests below). */
+static ble_security security;          /* configured PIN and SecFlags */
+static bool security_apply;            /* compare/write PIN and SecFlags once no link is open */
+static bool security_unbond;           /* delete all bonds with the next apply */
+static bool security_dirty;            /* record must be stored */
+static bool security_store_busy;       /* write inflight */
+static uint32_t security_revision, security_store_at;
+static volatile int16_t secflags_request=-1; /* debug: value to write, -1 = none */
+static volatile bool pin_request;      /* debug: pin_requested is valid */
+static char pin_requested[BLE_PIN_LENGTH+1u];
+static uint8_t factory_request;         /* FACTORY_RESET accepted: run once the reply left */
+static uint32_t factory_at;
 static bool enter_pending;           /* ENTER accepted: reset into the bootloader once the reply left */
 static uint32_t enter_at;
 static bool tx_complete;             /* TXCOMPLETE_RSP: the last message went over the air */
@@ -218,6 +238,32 @@ static void status(void *ctx, ble_device_status *st) {
         (store_bad(s) || store_bad(dimmer_output_storage_status) ? BLE_ST_STORAGE_ERROR : 0u));
     st->uptime_s=now_ms()/1000u; output_stage_supply(&st->vin1_mv,&st->vin2_mv); st->storage=(uint8_t)s; st->n2k_address=address;
 }
+/** @brief Updates the PIN capability bit (write access needs pairing). */
+static void update_caps(void) {
+    if(security.secflags) proto.info.capabilities|=BLE_CAP_PIN; else proto.info.capabilities&=(uint16_t)~BLE_CAP_PIN;
+}
+/** @brief Takes a new PIN: stored, written to the module when no link is open, bonds deleted. */
+static void take_pin(const char *pin) {
+    memcpy(security.pin,pin,BLE_PIN_LENGTH); security.pin[BLE_PIN_LENGTH]=0;
+    security_dirty=true; security_apply=true; security_unbond=true;
+}
+/** @brief SET_PIN (validated by ble_proto.c). */
+static ble_status set_pin(void *ctx, const char pin[6]) {
+    (void)ctx;
+    if(!storage_service_writable()) return BLE_STORAGE_ERROR;
+    take_pin(pin); return BLE_OK;
+}
+/** @brief FACTORY_RESET: runs once the reply went over the air (see run()). */
+static ble_status factory_cb(void *ctx, uint8_t level) {
+    (void)ctx;
+    if(!storage_service_writable()) return BLE_STORAGE_ERROR;
+    factory_request=level; factory_at=now_ms(); return BLE_OK;
+}
+static void security_get(void *ctx, uint8_t *secflags, uint8_t *bonds, bool *default_pin) {
+    (void)ctx;
+    *secflags=security.secflags; *bonds=info.bonds>=0 ? (uint8_t)info.bonds : 0xFFu;
+    *default_pin=ble_security_pin_is_default(&security);
+}
 /** @brief Bootloader version from its info block, 0 if the app runs without bootloader. */
 static uint32_t boot_version(void) {
     const volatile uint32_t *b=(const volatile uint32_t *)BOOT_INFO_ADDR;
@@ -249,6 +295,70 @@ static void read_security(void) {
     if(send_cmd(PROTEUS_CMD_GETBONDS_REQ,NULL,0u) && wait_frame(PROTEUS_CMD_GETBONDS_CNF,CNF_TIMEOUT_MS) &&
        decoder.frame.length>=2u && decoder.frame.payload[0]==0u) bonds=decoder.frame.payload[1];
     taskENTER_CRITICAL(); info.sec_flags=flags; info.bonds=bonds; taskEXIT_CRITICAL();
+}
+/** @brief Writes one module setting; the module stores it and restarts. @return status (0 = OK, -2 = no answer). */
+static int16_t set_setting(uint8_t index, const uint8_t *value, size_t length) {
+    uint8_t req[1u+PROTEUS_DEVICENAME_MAX]; req[0]=index; memcpy(req+1,value,length);
+    if(!send_cmd(PROTEUS_CMD_SET_REQ,req,(uint16_t)(length+1u)) || !wait_frame(PROTEUS_CMD_SET_CNF,CNF_TIMEOUT_MS) || decoder.frame.length<1u) return -2;
+    int16_t r=decoder.frame.payload[0];
+    if(r==0 && wait_frame(PROTEUS_CMD_STARTUP_IND,STARTUP_TIMEOUT_MS)) info.starts++;
+    return r;
+}
+/** @brief Reads one module setting into decoder.frame. @return true if read (payload[1..] = value). */
+static bool get_setting(uint8_t index) {
+    return send_cmd(PROTEUS_CMD_GET_REQ,&index,1u) && wait_frame(PROTEUS_CMD_GET_CNF,CNF_TIMEOUT_MS) &&
+           decoder.frame.length>=1u && decoder.frame.payload[0]==0u;
+}
+/**
+ * @brief Brings PIN and SecFlags of the module to the configured values (only writes differences),
+ *        deletes the bonds if requested, then re-reads the security information. No link may be open.
+ */
+static void apply_security(void) {
+    security_apply=false;
+    int16_t r=0;
+    if(!get_setting(PROTEUS_SETTING_STATICPASSKEY) || decoder.frame.length!=1u+BLE_PIN_LENGTH ||
+       memcmp(decoder.frame.payload+1,security.pin,BLE_PIN_LENGTH)) {
+        r=set_setting(PROTEUS_SETTING_STATICPASSKEY,(const uint8_t *)security.pin,BLE_PIN_LENGTH);
+        info.pin_result=r;
+    }
+    if(!get_setting(PROTEUS_SETTING_SECFLAGS) || decoder.frame.length<2u || decoder.frame.payload[1]!=security.secflags) {
+        uint8_t f=security.secflags;
+        r=set_setting(PROTEUS_SETTING_SECFLAGS,&f,1u);
+        info.secflags_result=r;
+    }
+    if(security_unbond) {
+        security_unbond=false;
+        int16_t u=-2;
+        if(send_cmd(PROTEUS_CMD_DELETEBONDS_REQ,NULL,0u) && wait_frame(PROTEUS_CMD_DELETEBONDS_CNF,CNF_TIMEOUT_MS) && decoder.frame.length>=1u)
+            u=decoder.frame.payload[0];
+        info.unbond_result=u;
+    }
+    update_caps();
+    read_security();
+}
+/**
+ * @brief Loads the stored security record (waits up to 2 s for the storage task).
+ *
+ * No record: factory values, stored, bonds deleted. Unusable store: factory values, not stored.
+ */
+static void load_security(void) {
+    ble_security_default(&security);
+    settings_value v; store_result r=STORE_NOT_READY;
+    for(unsigned t=0;t<200u && (r=storage_service_boot(SETTINGS_KEY_BLE,&v))==STORE_NOT_READY;t++) vTaskDelay(pdMS_TO_TICKS(10));
+    if(r==STORE_OK && ble_security_decode(&v,&security)) { /* stored values */ }
+    else if(r==STORE_OK || r==STORE_NOT_FOUND || r==STORE_EMPTY) { ble_security_default(&security); security_dirty=true; security_unbond=true; }
+    info.pin_default=ble_security_pin_is_default(&security);
+    security_apply=true;
+    update_caps();
+}
+/** @brief Stores the security record when changed; fetches the completion. */
+static void store_security(uint32_t now) {
+    storage_completion c;
+    if(security_store_busy && storage_service_poll(SETTINGS_KEY_BLE,&c)) { security_store_busy=false; info.security_store=(uint8_t)c.result; }
+    if(!security_dirty || security_store_busy || (uint32_t)(now-security_store_at)<1000u) return;
+    security_store_at=now;
+    settings_value v;
+    if(ble_security_encode(&security,&v) && storage_service_submit(&v,++security_revision)) { security_dirty=false; security_store_busy=true; }
 }
 /**
  * @brief Starts the module and makes it advertise the device name.
@@ -284,7 +394,7 @@ static bool module_start(void) {
             }
         } else memcpy(current,name,n+1u);
         taskENTER_CRITICAL(); memcpy(info.name,current,sizeof info.name); taskEXIT_CRITICAL();
-        read_security();
+        apply_security(); /* after a module restart always compare again */
         set_state(BLE_MODULE_READY);
         return true;
     }
@@ -356,11 +466,13 @@ static bool send_message(uint8_t *buf, size_t len) {
 static void run(void *arg) {
     (void)arg;
     uint32_t uid[3]={*(volatile uint32_t *)(UID_BASE),*(volatile uint32_t *)(UID_BASE+4u),*(volatile uint32_t *)(UID_BASE+8u)};
-    ble_proto_ops ops={0,execute,state,released,current,unlock,output_config_get,set_config,get_name,set_name,get_n2k,set_n2k,status,update};
+    ble_proto_ops ops={0,execute,state,released,current,unlock,output_config_get,set_config,get_name,set_name,get_n2k,set_n2k,status,update,
+                     set_pin,factory_cb,security_get};
     ble_info device={DIMMER_APP_VERSION,boot_version(),device_serial(uid),
         (uint16_t)(BLE_CAP_CURRENT | BLE_CAP_CONFIG | (can_runtime_boot_info().boot_present ? BLE_CAP_UPDATE : 0u) |
                    (output_stage_has_lock() ? BLE_CAP_BRINGUP_LOCK : 0u))};
     ble_proto_init(&proto,&ops,&device);
+    load_security();
     USART1->ICR=USART_ICR_ORECF|USART_ICR_FECF|USART_ICR_NECF;
     USART1->CR1|=USART_CR1_TE|USART_CR1_RE|USART_CR1_UE|USART_CR1_RXNEIE_RXFNEIE;
     NVIC_SetPriority(USART1_IRQn,configLIBRARY_LOWEST_INTERRUPT_PRIORITY);
@@ -398,17 +510,17 @@ static void run(void *arg) {
                 taskENTER_CRITICAL(); info.unbond_result=r; taskEXIT_CRITICAL();
                 read_security();
             }
-            /* Debug console "ble secflags <n>": the module stores the setting and restarts. */
-            if(secflags_request>=0 && info.state==BLE_MODULE_READY) {
-                uint8_t req[2]={PROTEUS_SETTING_SECFLAGS,(uint8_t)secflags_request};
-                secflags_request=-1;
-                int16_t r=-2;
-                if(send_cmd(PROTEUS_CMD_SET_REQ,req,2u) && wait_frame(PROTEUS_CMD_SET_CNF,CNF_TIMEOUT_MS) && decoder.frame.length>=1u) {
-                    r=decoder.frame.payload[0];
-                    if(r==0 && wait_frame(PROTEUS_CMD_STARTUP_IND,STARTUP_TIMEOUT_MS)) info.starts++;
-                }
-                taskENTER_CRITICAL(); info.secflags_result=r; taskEXIT_CRITICAL();
-                read_security();
+            /* Debug console "ble secflags <n>" / "ble pin <digits>": stored, applied when no link is open. */
+            if(secflags_request>=0) { security.secflags=(uint8_t)secflags_request; secflags_request=-1; security_dirty=true; security_apply=true; }
+            if(pin_request) { pin_request=false; take_pin(pin_requested); }
+            info.pin_default=ble_security_pin_is_default(&security);
+            store_security(now);
+            if(security_apply && info.state==BLE_MODULE_READY) apply_security();
+            /* FACTORY_RESET accepted: run once the reply went over the air (like ENTER), at most 1.5 s. */
+            if(factory_request && ((!response_len && !tx_pending && (tx_complete || (uint32_t)(now-cnf_at)>=250u)) ||
+                                 (uint32_t)(now-factory_at)>=1500u)) {
+                info.factory_result=storage_service_factory_reset(factory_reset_keys((factory_level)factory_request)) ? 0 : -2;
+                factory_request=0;
             }
             /* Name changed (NMEA 2000 or later the app): apply when no link is open (module restarts). */
             if(info.state==BLE_MODULE_READY && can_runtime_name(name) && strcmp(name,applied_name)) break;
@@ -421,7 +533,8 @@ static void run(void *arg) {
 
 /* Public API: see ble_runtime.h. */
 bool ble_runtime_start(void) {
-    info.sec_flags=-1; info.bonds=-1; info.unbond_result=-1; info.secflags_result=-1;
+    info.sec_flags=-1; info.bonds=-1; info.unbond_result=-1; info.secflags_result=-1; info.pin_result=-1; info.factory_result=-1;
+    info.security_store=0xFFu;
     module_off();
     task=xTaskCreateStatic(run,"BLE",1024,NULL,2,stack,&tcb);
     return task!=NULL;
@@ -432,4 +545,8 @@ void ble_runtime_get_info(ble_runtime_info *out) {
 }
 void ble_runtime_restart(void) { restart_request=true; }
 void ble_runtime_unbond(void) { unbond_request=true; }
-void ble_runtime_set_secflags(uint8_t flags) { secflags_request=flags; }
+void ble_runtime_set_secflags(uint8_t flags) { if(flags<=BLE_SECFLAGS_MAX) secflags_request=flags; }
+bool ble_runtime_set_pin(const char *pin) {
+    if(!pin || strlen(pin)!=BLE_PIN_LENGTH || !ble_security_pin_valid(pin,BLE_PIN_LENGTH) || pin_request) return false;
+    memcpy(pin_requested,pin,BLE_PIN_LENGTH+1u); pin_request=true; return true;
+}

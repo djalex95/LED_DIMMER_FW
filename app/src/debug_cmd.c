@@ -4,6 +4,7 @@
  */
 #include "debug_cmd.h"
 #include <stddef.h>
+#include <string.h>
 
 /** @brief Lower-case ASCII letter. */
 static char lower(char c) { return (c>='A' && c<='Z') ? (char)(c-'A'+'a') : c; }
@@ -119,7 +120,7 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         {"help",DEBUG_CMD_HELP},{"?",DEBUG_CMD_HELP},{"stat",DEBUG_CMD_STAT},{"adc",DEBUG_CMD_ADC},
         {"bts",DEBUG_CMD_BTS},{"reset",DEBUG_CMD_RESET},{"ch",DEBUG_CMD_CH},{"pwm",DEBUG_CMD_PWM},
         {"diag",DEBUG_CMD_DIAG},{"mon",DEBUG_CMD_MON},{"log",DEBUG_CMD_LOG},{"ble",DEBUG_CMD_BLE},
-        {"load",DEBUG_CMD_LOAD},{"unlock",DEBUG_CMD_UNLOCK},{"trace",DEBUG_CMD_TRACE}};
+        {"load",DEBUG_CMD_LOAD},{"unlock",DEBUG_CMD_UNLOCK},{"trace",DEBUG_CMD_TRACE},{"factory",DEBUG_CMD_FACTORY}};
     debug_cmd_kind kind=DEBUG_CMD_UNKNOWN;
     for(unsigned i=0; i<sizeof table/sizeof table[0]; i++) if(same(w[0],table[i].word)) kind=table[i].kind;
     c.kind=kind==DEBUG_CMD_UNKNOWN ? DEBUG_CMD_UNKNOWN : DEBUG_CMD_BAD_ARGS;
@@ -154,6 +155,7 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         else if(n==2u && same(w[1],"reset")) { c.value=DEBUG_BLE_RESET; c.kind=kind; }
         else if(n==2u && same(w[1],"unbond")) { c.value=DEBUG_BLE_UNBOND; c.kind=kind; }
         else if(n==3u && same(w[1],"secflags") && number(w[2],DEBUG_BLE_SECFLAGS_MAX,&c.limit)) { c.value=DEBUG_BLE_SECFLAGS; c.kind=kind; }
+        else if(n==3u && same(w[1],"pin") && strlen(w[2])==6u && number(w[2],999999u,&c.limit)) { c.value=DEBUG_BLE_PIN; c.kind=kind; }
         break;
     case DEBUG_CMD_LOAD:
         if(n==2u && same(w[1],"off")) { c.channel=-1; c.kind=kind; }
@@ -174,6 +176,12 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
             bool ok=n<3u || (number(w[2],DEBUG_TRACE_MAX_MS,&c.value) && c.value>=1u);
             if(ok && n==4u) ok=number(w[3],DEBUG_TRACE_MAX_US,&c.limit);
             if(ok) c.kind=kind;
+        }
+        break;
+    case DEBUG_CMD_FACTORY:
+        if(n==3u && same(w[1],"reset")) {
+            if(same(w[2],"a")) c.value=1u; else if(same(w[2],"b")) c.value=2u; else if(same(w[2],"c")) c.value=3u;
+            if(c.value) c.kind=kind;
         }
         break;
     default:

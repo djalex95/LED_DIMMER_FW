@@ -104,13 +104,25 @@ py bootloader\tools\ble_update.py scan
 py bootloader\tools\ble_update.py info
 py bootloader\tools\ble_update.py flash build\boot_app\LED_Dimmer.ldimg
 py bootloader\tools\ble_update.py --name LED-Dimmer-6497EE9F abort
+py bootloader\tools\ble_update.py --pin 654321 info      # Dimmer mit geänderter PIN
 ```
 
 Ohne `--name`/`--address` nimmt das Werkzeug den einzigen `LED-Dimmer-*` in Reichweite.
 Abbruch mit Strg+C sendet ABORT. Vorher nRF Connect auf dem Handy trennen (eine Verbindung zur Zeit).
-Das Modul muss auf SecFlags 0 stehen (Debug-UART `ble secflags 0`, prüfen mit `ble`), sonst scheitert
-Notify unter Windows mit "Insufficient Authentication". Am Prototyp am 13.12. erfolgreich:
-74.888 Byte in 54,5 s.
+Kopplung: Werkszustand ist SecFlags 5 mit PIN 123456 (prüfen mit `ble`). Das Modul nimmt Notify nur
+auf einer gekoppelten Verbindung an. `ble_update.py` koppelt unter Windows selbst und gibt die PIN ein
+(`--pin`, Standard 123456; bleak kann unter Windows nur ohne PIN koppeln, daher eigene Kopplung über WinRT);
+es erscheint kein Windows-Dialog. `--no-pair` schaltet das Koppeln ab. Eine veraltete Windows-Kopplung
+(nach Werksreset, `ble unbond` oder PIN-Änderung: Notify scheitert mit "Unreachable" bzw.
+"Insufficient Authentication") entfernt das Werkzeug selbst und koppelt einmal neu; scheitert das, kommt
+der Hinweis `PIN changed? Use --pin <new PIN>`. Ist der Dimmer unter Windows gekoppelt und die Adresse
+bekannt, verbindet das Werkzeug direkt über die Adresse ohne Scan: Windows verbindet ein gekoppeltes Gerät
+nach dessen Neustart selbst, das Modul sendet dann kein Advertising mehr. Für die Entwicklung geht weiter
+SecFlags 0 (`ble secflags 0`, ohne Kopplung).
+
+Am Prototyp erfolgreich: 13.12. mit SecFlags 0 74.888 Byte in 54,5 s; 13.12. mit Kopplung (PIN 123456)
+78.536 Byte in 57,5 s, inkl. Neuverbinden nach ENTER und Neustart. Ebenfalls getestet: Erstkopplung,
+falsche PIN abgewiesen, geänderte PIN (`--pin`), veraltete Kopplung nach `ble unbond` und Werksreset B.
 
 | # | Aktion | Erwartet |
 |---|---|---|

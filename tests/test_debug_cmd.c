@@ -138,6 +138,17 @@ int main(void) {
     expect_limit("ble SecFlags 9",DEBUG_CMD_BLE,-1,DEBUG_BLE_SECFLAGS,9);
     expect("ble secflags 10",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble secflags",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect_limit("ble pin 012345",DEBUG_CMD_BLE,-1,DEBUG_BLE_PIN,12345);
+    expect_limit("BLE PIN 999999",DEBUG_CMD_BLE,-1,DEBUG_BLE_PIN,999999);
+    expect("ble pin 12345",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("ble pin 1234567",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("ble pin 12a456",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("factory reset a",DEBUG_CMD_FACTORY,-1,1);
+    expect("factory reset B",DEBUG_CMD_FACTORY,-1,2);
+    expect("factory reset c",DEBUG_CMD_FACTORY,-1,3);
+    expect("factory reset d",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("factory reset",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("factory a",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble on",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble state",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble 1",DEBUG_CMD_BAD_ARGS,-1,0);

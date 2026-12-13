@@ -40,6 +40,14 @@ bool storage_service_submit(const settings_value *,uint32_t revision);
  * @return true if a completion was available (the client may submit again).
  */
 bool storage_service_poll(uint8_t key,storage_completion *);
+/* Factory reset: removes the records of @p key_mask (bit k = key k, factory_reset_keys()) and
+   restarts the MCU from the storage task. Further writes are refused from the call on.
+   Returns false if not possible (store not usable, reset already queued). If the removal fails
+   the device keeps running; storage_service_factory_result() then reports the error. */
+bool storage_service_factory_reset(uint32_t key_mask);
+store_result storage_service_factory_result(void);
+/** @brief true if writes are possible (store opened OK or blank, no factory reset queued). */
+bool storage_service_writable(void);
 /* NMEA owner uses these instead of n2k_store_* / n2k_freertos_storage_task. */
 /** @brief Loads the stored NMEA 2000 settings. @return STORE_OK, STORE_CORRUPT or a storage_service_boot() result. */
 store_result storage_n2k_load(n2k_settings *);

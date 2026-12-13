@@ -10,7 +10,7 @@ Umsetzung in der Firmware: `app/src/ble_runtime.c` (Modultreiber), `app/src/ble_
 | 2 | Strommessung (Mittel- und Spitzenwert) und Überstromschutz in der FW, Versorgungsspannungen, Freigabe der Ausgänge (`UNLOCK`) | umgesetzt |
 | 3 | Konfiguration: Name, Auslösestrom, Low-Light, Startoption, "Kanal aktiviert", NMEA 2000 (Adresse, Instanzen) | umgesetzt (Op-Codes 0x20–0x25) |
 | 4 | Firmware-Update über BLE (`.ldimg`, Bootloader 1.2.0) | umgesetzt (Op-Code 0x30) |
-| später | PIN/Pairing für Schreibzugriff | geplant (Status `AUTH_REQUIRED` reserviert) |
+| 5 | Sichere Kopplung mit PIN (Werks-PIN 123456, änderbar), Werksreset in 3 Stufen | umgesetzt (Op-Codes 0x26–0x28) |
 
 ---
 
@@ -34,7 +34,7 @@ Diese UUIDs hat das Proteus-IV auf dem Prototyp gemeldet (nRF Connect, 13.12.). 
 
 Die RX-Characteristic kann **nur Write Without Response**. Ein Schreiben mit Response schlägt fehl. Nicht schneller als etwa alle 20 ms senden, besser: auf die Antwort warten, dann die nächste Anfrage.
 
-**Kopplung:** Entwicklungsstand: Modul mit RF_SecFlags 0, also ohne Kopplung (Notify geht sofort). Mit SecFlags 1 ("Just Works") verlangt das Modul für Notify eine Kopplung (sonst GATT-Fehler "Insufficient Authentication"); Handys koppeln dann automatisch, Windows scheitert (Status 9). Umschalten per Debug-UART `ble secflags <n>`. Wenn später die PIN kommt, muss die App eine vorhandene Kopplung ggf. löschen lassen.
+**Kopplung (ab Stufe 5):** Werkszustand RF_SecFlags 5 = statischer Passkey, Mindeststufe L4 (LE Secure Connections mit Authentifizierung). Werks-PIN `123456`. Vor dem ersten Notify bzw. Schreiben verlangt das Modul die Kopplung; das Betriebssystem fragt dabei nach der 6-stelligen PIN (Android/iOS: Systemdialog; die App muss nichts senden). Ohne Kopplung kommt der GATT-Fehler "Insufficient Authentication". Die PIN ist mit `SET_PIN` (0x26) änderbar und wird im EEPROM gespeichert; eine neue PIN löscht alle Kopplungen im Modul, Handys müssen sie dann auch auf ihrer Seite entfernen ("Gerät vergessen") und neu koppeln. Für die Entwicklung lässt sich die Kopplung per Debug-UART abschalten (`ble secflags 0`, gespeichert); `GET_INFO` meldet dann die Fähigkeit `PIN` nicht. Unter Windows schlug das Koppeln mit SecFlags 1 fehl (Status 9); mit PIN klappt es (HW-Test 13.12.2026). Das PC-Werkzeug `ble_update.py` koppelt unter Windows selbst und gibt die PIN ein (`--pin`, Standard 123456, `--no-pair` schaltet das ab), erneuert eine veraltete Windows-Kopplung automatisch (nach Werksreset, `ble unbond` oder PIN-Änderung) und verbindet ein gekoppeltes Gerät direkt über die Adresse, weil Windows es nach einem Neustart selbst verbindet und das Modul dann kein Advertising sendet. BLE-Update mit Kopplung: 78.536 Byte in 57,5 s. Einzelheiten in FLASHING.md Abschnitt 5.
 
 **Kein Header-Byte:** Das Proteus-IV reicht die GATT-Daten unverändert durch. Die App schreibt die Nachricht (Op, Seq, Argumente) direkt auf RX und bekommt auf TX direkt die Antwort bzw. das Ereignis. Am Prototyp am 13.12. geprüft: `01 01 01` ergab `81 01 06` (das erste `01` wurde als Op gelesen, das dritte als Argument, daher `BAD_LENGTH`), `01 01` ist der richtige `GET_INFO`.
 
@@ -122,6 +122,9 @@ Die Codes 0–4 entsprechen `dimmer_result` der Firmware und dem Ergebnisbyte de
 | `0x23` | `SET_NAME` | Name (1–24 Byte ASCII) | – |
 | `0x24` | `GET_N2K` | – | NMEA-2000-Datensatz (19 Byte) |
 | `0x25` | `SET_N2K` | Adresse (u8), Geräteinstanz (u8), Systeminstanz (u8) | – |
+| `0x26` | `SET_PIN` | PIN (6 Byte ASCII-Ziffern) | – |
+| `0x27` | `FACTORY_RESET` | Stufe (u8, 1–3), `"RST"` (3 Byte) | – (Gerät startet neu) |
+| `0x28` | `GET_SECURITY` | – | SecFlags (u8), Kopplungen (u8), Flags (u8) |
 | `0x30` | `UPDATE` | Schema-2-Anfrage des CAN-Updates (8 Byte Steuerung oder 14+n Byte Daten) | Schema-2-Antwort (8 oder 26 Byte) |
 | `0x31..0x3F` | frei | | |
 
@@ -144,7 +147,7 @@ Anfrage ohne Argumente. Antwortdaten (16 Byte):
 | 1 | `BRINGUP_LOCK`: Build mit Bring-up-Sperre, Ausgänge brauchen `UNLOCK` |
 | 2 | `CONFIG`: Konfigurationsbefehle 0x20–0x25 vorhanden |
 | 3 | `UPDATE`: Firmware-Update über BLE möglich (`UPDATE` 0x30; nur gesetzt, wenn ein Bootloader vorhanden ist) |
-| 4 | `PIN`: Schreibzugriff braucht Pairing/PIN (später) |
+| 4 | `PIN`: Verbindung braucht Kopplung mit PIN (RF_SecFlags > 0) |
 | 5 | `BOOTLOADER`: Es antwortet der Bootloader, nicht die App (nur `GET_INFO` und `UPDATE` verfügbar) |
 
 Die App blendet Funktionen anhand der Fähigkeiten ein, nicht anhand der Versionsnummer.
@@ -284,7 +287,33 @@ NMEA-2000-Datensatz (19 Byte):
 
 `SET_N2K` setzt bevorzugte Adresse (0–251), Geräteinstanz und Systeminstanz (0–15), sonst `INVALID`. Eine geänderte Adresse oder Instanz startet den Address Claim neu (die NAME enthält die Instanzen). Im Datensatz steht die neue bevorzugte Adresse erst, wenn der Claim durch ist; der Zustand zeigt den Fortschritt. Gespeichert wird 10 s nach der Änderung. Antwortet die CAN-Seite nicht innerhalb von 100 ms (z. B. CAN-Task gestoppt, Speicher defekt), kommt `NOT_READY`, bei einer noch laufenden Anfrage `BUSY`.
 
-### 4.12 `UPDATE` (0x30): Firmware-Update
+### 4.12 `SET_PIN` (0x26), `GET_SECURITY` (0x28)
+
+`SET_PIN`: genau 6 ASCII-Ziffern (`'0'`–`'9'`, führende Nullen erlaubt), sonst `INVALID` bzw. `BAD_LENGTH`. Die FW speichert die PIN sofort (EEPROM-Schlüssel 4) und schreibt sie ins Modul, sobald keine Verbindung mehr besteht (Modul startet neu, etwa 1 s); danach löscht sie alle Kopplungen. Die laufende Verbindung bleibt bis zum Trennen bestehen. Ist der Speicher nicht nutzbar, kommt `STORAGE_ERROR` und nichts ändert sich. Die App sollte die PIN zweimal eingeben lassen und den Nutzer danach auffordern, die Kopplung im Handy zu entfernen.
+
+`GET_SECURITY` (3 Byte):
+
+| Offset | Feld | Bedeutung |
+|---|---|---|
+| 0 | SecFlags | eingestellte Proteus RF_SecFlags: 0 ohne Kopplung (Entwicklung), 5 statischer Passkey (Werk) |
+| 1 | Kopplungen | Zahl der im Modul gespeicherten Kopplungen, 255 = unbekannt |
+| 2 | Flags | Bit 0: Werks-PIN 123456 aktiv (App sollte zum Ändern auffordern) |
+
+Die PIN selbst ist nicht lesbar.
+
+### 4.13 `FACTORY_RESET` (0x27)
+
+Argumente: Stufe (u8) und die drei Zeichen `RST` als Schutz gegen versehentliches Senden. Die FW antwortet mit `OK`, wartet, bis die Antwort gesendet ist, löscht die Datensätze der Stufe im EEPROM und startet neu (Verbindung bricht ab). Danach gelten die Werkswerte.
+
+| Stufe | Name | Zurückgesetzt | Bleibt erhalten |
+|---|---|---|---|
+| 1 | A | Kanaleinstellungen (letzte Helligkeit, Ein/Aus, Low-Light, Startoption), Name, NMEA 2000 (Adresse, Instanzen), PIN, SecFlags, Kopplungen | Leistungsparameter: Auslösestrom, "Kanal aktiviert" |
+| 2 | B | Name, NMEA 2000, PIN, SecFlags, Kopplungen | Kanaleinstellungen, Leistungsparameter |
+| 3 | C | alles | – |
+
+Andere Stufen oder fehlendes `RST`: `INVALID`. Speicher nicht nutzbar: `STORAGE_ERROR`. Die Kopplungen werden beim nächsten Start gelöscht, weil dann kein Sicherheitsdatensatz mehr da ist (Werks-PIN, SecFlags 5). Am Gerät: Taster 1 beim Einschalten gedrückt halten, nach 2 s blinkt die ERR-LED, nach 10 s Werksreset Stufe B (vergessene PIN). Über CAN gibt es keinen Werksreset.
+
+### 4.14 `UPDATE` (0x30): Firmware-Update
 
 Das BLE-Update benutzt dieselbe `.ldimg`-Datei und dieselben Nachrichten wie das CAN-Update (Schema 2, `docs/CAN_UPDATE_PROTOCOL.md`). Die App packt jede Schema-2-Anfrage unverändert hinter `op` und `seq`, die Antwortdaten sind die unveränderte Schema-2-Antwort. Die Statusbyte-Ebene (Abschnitt 3) meldet nur Transportfehler; ob ein Update-Schritt geklappt hat, steht im Schema-2-Resultat (Byte 5 der Antwortdaten).
 
@@ -482,8 +511,8 @@ Hinweise für die App:
 
 ## 8. Geplante Erweiterungen (Platzhalter, noch nicht verbindlich)
 
-**Konfiguration 0x26–0x2F:** frei für weitere Einstellungen.
+**Konfiguration 0x29–0x2F:** frei für weitere Einstellungen.
 
 **Update 0x31–0x3F:** frei.
 
-**Später:** Pairing mit 6-stelligem Passkey für Schreibzugriffe (Status `AUTH_REQUIRED`, Fähigkeit `PIN`).
+**Status `AUTH_REQUIRED`:** bleibt reserviert; die Kopplung erzwingt das Modul selbst (GATT-Fehler), die FW sieht ungekoppelte Anfragen nicht.

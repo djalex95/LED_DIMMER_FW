@@ -64,6 +64,13 @@ store_result settings_get(const settings_store *,uint8_t key,settings_value *);
  */
 store_result settings_put(settings_store *, const settings_value *);
 /**
+ * @brief Removes records (factory reset); no write if none of them is stored.
+ * @param s        Store.
+ * @param key_mask Bit k set = remove the record with key k (keys 1..31).
+ * @return STORE_OK, STORE_INVALID, STORE_NOT_READY or STORE_IO_ERROR.
+ */
+store_result settings_remove(settings_store *, uint32_t key_mask);
+/**
  * @brief CRC-32 (IEEE) used for the slot check.
  * @param data Data.
  * @param len  Length in bytes.

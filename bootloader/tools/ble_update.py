@@ -11,6 +11,11 @@ Examples:
   python ble_update.py info                       (the only dimmer in range)
   python ble_update.py --name LED-Dimmer-6497EE9F flash LED_Dimmer.ldimg
   python ble_update.py --address D8:47:8F:12:34:56 abort
+  python ble_update.py --pin 654321 info          (dimmer with a changed BLE PIN)
+
+Pairing: the module only accepts the notify subscription on a bonded link. When the
+dimmer is not paired yet, the script pairs with the PIN (--pin, default 123456; on
+Windows through WinRT with PIN entry, elsewhere through bleak). --no-pair disables this.
 """
 import argparse
 import asyncio
@@ -18,8 +23,10 @@ import pathlib
 import random
 import struct
 import subprocess
+import re
 import sys
 import time
+import warnings
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -35,15 +42,92 @@ STATUS = {0: "OK", 1: "INVALID", 2: "LOCKED", 3: "NOT_READY", 4: "IO_ERROR", 5: 
           7: "BUSY", 8: "NOT_SUPPORTED", 9: "AUTH_REQUIRED", 10: "STORAGE_ERROR", 11: "DISABLED", 12: "TOO_LONG"}
 CAP_UPDATE, CAP_BOOTLOADER = 1 << 3, 1 << 5
 MIN_PAYLOAD = 3 + 14 + BLOCK  # DATA request: op, seq, 14-byte head, 128-byte block
+DEFAULT_PIN = "123456"         # factory PIN of the dimmer (static passkey of the module)
+
+
+async def windows_is_paired(address):
+    """True when Windows holds a pairing for this address (WinRT)."""
+    from winrt.windows.devices.bluetooth import BluetoothLEDevice
+    dev = await BluetoothLEDevice.from_bluetooth_address_async(int(address.replace(":", ""), 16))
+    if dev is None:
+        return False
+    try:
+        return dev.device_information.pairing.is_paired
+    finally:
+        dev.close()
+
+
+async def windows_pair(address, pin, verbose=False, renew=False):
+    """Pairs with the dimmer through WinRT with PIN entry (bleak's pair() only knows Just Works).
+
+    renew: delete an existing Windows pairing first (the dimmer lost its bond, e.g. factory reset).
+
+    Returns the result text; raises UpdateError when pairing fails.
+    """
+    from winrt.windows.devices.bluetooth import BluetoothLEDevice
+    from winrt.windows.devices.enumeration import (DeviceInformation, DevicePairingKinds,
+                                                   DevicePairingProtectionLevel, DevicePairingResultStatus)
+    dev = await BluetoothLEDevice.from_bluetooth_address_async(int(address.replace(":", ""), 16))
+    if dev is None:
+        raise UpdateError(f"Pairing: device {address} not known to Windows")
+    try:
+        pairing = dev.device_information.pairing
+        if pairing.is_paired and renew:
+            r = await pairing.unpair_async()
+            if verbose:
+                print(f"  old Windows pairing removed ({r.status.name})")
+            # The pairing object is a snapshot (still says paired, not pairable): read it again.
+            for _ in range(10):
+                await asyncio.sleep(0.5)
+                pairing = (await DeviceInformation.create_from_id_async(dev.device_information.id)).pairing
+                if not pairing.is_paired and pairing.can_pair:
+                    break
+        elif pairing.is_paired:
+            return "already paired"
+        if not pairing.can_pair and not renew:
+            raise UpdateError("Pairing: Windows reports the device as not pairable")
+        custom = pairing.custom
+        asked = []
+
+        def handler(_sender, args):
+            kind = args.pairing_kind
+            asked.append(kind)
+            if kind == DevicePairingKinds.PROVIDE_PIN:
+                args.accept(pin)
+            else:  # CONFIRM_ONLY, CONFIRM_PIN_MATCH
+                args.accept()
+
+        token = custom.add_pairing_requested(handler)
+        try:
+            kinds = (DevicePairingKinds.PROVIDE_PIN | DevicePairingKinds.CONFIRM_ONLY |
+                     DevicePairingKinds.CONFIRM_PIN_MATCH)
+            with warnings.catch_warnings():  # pywinrt marks this overload deprecated; it still is the one
+                warnings.simplefilter("ignore", DeprecationWarning)  # that takes the protection level
+                result = await custom.pair_with_protection_level_async(
+                    kinds, DevicePairingProtectionLevel.ENCRYPTION_AND_AUTHENTICATION)
+        finally:
+            custom.remove_pairing_requested(token)
+        if verbose:
+            names = {DevicePairingKinds.PROVIDE_PIN: f"PIN {pin} entered", DevicePairingKinds.CONFIRM_ONLY:
+                     "confirm only", DevicePairingKinds.CONFIRM_PIN_MATCH: "PIN match confirmed"}
+            print(f"  pairing requested: {', '.join(names.get(k, str(int(k))) for k in asked) or '-'}, "
+                  f"result {result.status.name}")
+        if result.status not in (DevicePairingResultStatus.PAIRED, DevicePairingResultStatus.ALREADY_PAIRED):
+            hint = " (wrong PIN?)" if result.status == DevicePairingResultStatus.AUTHENTICATION_FAILURE else ""
+            raise UpdateError(f"Pairing failed: {result.status.name}{hint}")
+        return result.status.name
+    finally:
+        dev.close()
 
 
 class BleTransport:
     """One BLE link to the dimmer via bleak; synchronous wrapper around its own event loop."""
 
-    def __init__(self, name=None, address=None, timeout=10.0, verbose=False):
+    def __init__(self, name=None, address=None, timeout=10.0, verbose=False, pin=DEFAULT_PIN, pair=True):
         import bleak  # imported here so the pipe test runs without bleak
         self.bleak = bleak
         self.name, self.address, self.timeout, self.verbose = name, address, timeout, verbose
+        self.pin, self.pair = pin, pair
         self.loop = asyncio.new_event_loop()
         self.client = None
         self.queue = None
@@ -72,10 +156,23 @@ class BleTransport:
         return next(iter(found.values()))[0] if found else None
 
     async def _connect(self, timeout):
-        dev = await self._find(timeout)
+        if self.address and sys.platform == "win32" and await windows_is_paired(self.address):
+            # Paired dimmer with a known address: connect directly. Windows reconnects a paired
+            # device on its own after a reset, the module then stops advertising and a scan finds
+            # nothing (seen after the update restart).
+            from bleak.backends.device import BLEDevice
+            dev = BLEDevice(self.address, self.name, None)
+        else:
+            dev = await self._find(timeout)
         if dev is None:
             raise UpdateError("Dimmer not found (in range, switched on, not connected to another app?)")
         self.address = dev.address
+        if self.pair and sys.platform == "win32":
+            # Pair before connecting: Windows otherwise answers the module's PIN request itself
+            # (Just Works only) and the link is gone before its own PIN dialog shows up.
+            result = await windows_pair(dev.address, self.pin, self.verbose)
+            if self.verbose and result != "already paired":
+                print(f"Paired with {dev.address} ({result})")
         self.client = self.bleak.BleakClient(dev)
         await self.client.connect(timeout=timeout)
         self.queue = asyncio.Queue()
@@ -83,16 +180,35 @@ class BleTransport:
             await self.client.start_notify(TX_UUID, lambda _c, data: self.queue.put_nowait(bytes(data)))
         except Exception as e:  # noqa: BLE001
             # The Proteus module only accepts the notify subscription on a bonded (encrypted) link.
-            if "uthentication" not in str(e) and "ncryption" not in str(e):
+            # Insufficient Authentication/Encryption: not bonded. Unreachable: Windows still has a
+            # bond the dimmer no longer knows (factory reset, 'ble unbond'), the module drops the link.
+            if not any(t in str(e) for t in ("uthentication", "ncryption", "Unreachable")):
                 raise
-            if self.verbose:
-                print("Notify needs pairing, pairing with the module ...")
+            if not self.pair:
+                raise UpdateError("Notify needs pairing, but --no-pair is set") from e
+            if sys.platform == "win32":
+                print("Notify refused (stale or missing pairing), removing the Windows pairing and pairing again ...")
+                # Paired before, but one side lost the bond: drop the Windows pairing and pair again.
+                await self.client.disconnect()
+                # wait until the module advertises again, so that Windows can pair with it
+                await self.bleak.BleakScanner.find_device_by_address(self.address, timeout=5.0)
+                try:
+                    await windows_pair(self.address, self.pin, self.verbose, renew=True)
+                except UpdateError as pe:
+                    raise UpdateError(f"{pe}. PIN changed? Use --pin <new PIN>") from pe
+                await self.client.connect(timeout=timeout)
+            else:
+                if self.verbose:
+                    print("Notify needs pairing, pairing with the module ...")
+                try:
+                    await self.client.pair()
+                except Exception as pe:  # noqa: BLE001
+                    raise UpdateError(f"Pairing failed ({pe})") from pe
             try:
-                await self.client.pair()
-            except Exception as pe:  # noqa: BLE001
-                raise UpdateError(f"Pairing failed ({pe}); pair the dimmer once in the Windows Bluetooth "
-                                  "settings and try again") from pe
-            await self.client.start_notify(TX_UUID, lambda _c, data: self.queue.put_nowait(bytes(data)))
+                await self.client.start_notify(TX_UUID, lambda _c, data: self.queue.put_nowait(bytes(data)))
+            except Exception as e2:  # noqa: BLE001
+                raise UpdateError(f"Notify still refused after pairing again ({e2}). PIN changed? "
+                                  "Use --pin <new PIN>") from e2
         await asyncio.sleep(0.3)  # the module opens the data channel after the CCCD write
 
     def connect(self, timeout=None):
@@ -331,6 +447,9 @@ def main(argv=None):
     p.add_argument("--address", help="BLE address of the dimmer")
     p.add_argument("--manufacturer", type=int, default=2042, help="NMEA manufacturer code of the dimmer")
     p.add_argument("--pipe", help=argparse.SUPPRESS)  # test simulator command line
+    p.add_argument("--pin", default=DEFAULT_PIN,
+                   help=f"BLE PIN of the dimmer for pairing, 6 digits (default {DEFAULT_PIN})")
+    p.add_argument("--no-pair", action="store_true", help="never pair, fail if the link needs pairing")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("scan", help="list dimmers in range")
@@ -341,6 +460,8 @@ def main(argv=None):
     sub.add_parser("boot", help="leave the bootloader and start the installed image")
     sub.add_parser("abort", help="abort a running update session")
     a = p.parse_args(argv)
+    if not re.fullmatch(r"\d{6}", a.pin):
+        p.error("--pin needs exactly 6 digits")
 
     if a.command == "scan":
         found = scan()
@@ -353,7 +474,7 @@ def main(argv=None):
         import shlex
         transport = PipeTransport(shlex.split(a.pipe))
     else:
-        transport = BleTransport(a.name, a.address, verbose=a.verbose)
+        transport = BleTransport(a.name, a.address, verbose=a.verbose, pin=a.pin, pair=not a.no_pair)
     try:
         address = transport.connect()
         up = BleUpdater(transport, a.manufacturer, verbose=a.verbose)

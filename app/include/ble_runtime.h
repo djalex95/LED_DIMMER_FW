@@ -38,6 +38,10 @@ typedef struct {
     uint32_t passkey_events; /**< CMD_PASSKEY_IND / CMD_DISPLAY_PASSKEY_IND seen (the firmware answers neither). */
     int16_t unbond_result;   /**< Status of the last "delete bonds" (0 = OK), -1 = none yet. */
     int16_t secflags_result; /**< Status of the last "set SecFlags" (0 = OK, -2 = no answer), -1 = none yet. */
+    int16_t pin_result;      /**< Status of the last "set static passkey" (0 = OK, -2 = no answer), -1 = none yet. */
+    int16_t factory_result;  /**< Factory reset over BLE: -1 none, 0 queued (device restarts), -2 refused. */
+    bool pin_default;        /**< Configured PIN is the factory PIN. */
+    uint8_t security_store;  /**< ::store_result of the last security record write, 0xFF = none yet. */
 } ble_runtime_info;
 
 /**
@@ -59,8 +63,16 @@ void ble_runtime_restart(void);
 void ble_runtime_unbond(void);
 
 /**
- * @brief Asks the task to write RF_SecFlags (stored in the module flash; the module restarts).
- * @param flags 0 = no security, 1 = Just Works (minimum level 2), see the Proteus-IV manual.
+ * @brief Sets RF_SecFlags: stored in the settings (key 4) and written to the module once no link is open
+ *        (the module restarts). Values above 9 are ignored.
+ * @param flags 0 = no security (development), 5 = static passkey (factory), see the Proteus-IV manual.
  */
 void ble_runtime_set_secflags(uint8_t flags);
+
+/**
+ * @brief Sets a new pairing PIN: stored, written to the module once no link is open, all bonds deleted.
+ * @param pin 6 ASCII digits, NUL-terminated.
+ * @return false if invalid or a previous request is still pending.
+ */
+bool ble_runtime_set_pin(const char *pin);
 #endif

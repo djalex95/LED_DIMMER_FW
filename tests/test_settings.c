@@ -149,5 +149,27 @@ int main(void){
     fresh(&m);n2k_m24c04 chip={0};chip.context=&m;chip.base_address=0x50;chip.read=page_read;chip.write=page_write;chip.ready=ready;
     uint8_t data[40],readback[40];memset(data,0x67,sizeof data);
     assert(n2k_m24c04_write(&chip,250,data,40));assert(n2k_m24c04_read(&chip,250,readback,40));assert(!memcmp(data,readback,40));
+    /* settings_remove (factory reset): removes only the masked keys, power cut keeps the old slot */
+    {
+        settings_value a={0},b={0},c={0},r;
+        a.key=1;a.schema=1;a.length=3;a.data[0]=11;b.key=2;b.schema=1;b.length=2;b.data[0]=22;c.key=4;c.schema=1;c.length=8;c.data[0]=44;
+        fresh(&m);assert(settings_open(&store,io(&m))==STORE_EMPTY);
+        assert(settings_put(&store,&a)==STORE_OK && settings_put(&store,&b)==STORE_OK && settings_put(&store,&c)==STORE_OK);
+        unsigned written_before=m.written;assert(settings_remove(&store,1u<<3)==STORE_OK && m.written==written_before); /* key 3 not stored: no write */
+        assert(settings_remove(&store,(1u<<1)|(1u<<4))==STORE_OK);
+        assert(settings_open(&store,io(&m))==STORE_OK);
+        assert(settings_get(&store,1,&r)==STORE_NOT_FOUND && settings_get(&store,4,&r)==STORE_NOT_FOUND);
+        assert(settings_get(&store,2,&r)==STORE_OK && r.data[0]==22);
+        assert(settings_put(&store,&a)==STORE_OK && settings_get(&store,1,&r)==STORE_OK); /* slot reusable */
+        for(int cut=0;cut<300;cut++){
+            fresh(&m);assert(settings_open(&store,io(&m))==STORE_EMPTY);
+            assert(settings_put(&store,&a)==STORE_OK && settings_put(&store,&b)==STORE_OK);
+            m.remaining=cut;store_result rr=settings_remove(&store,1u<<1);m.remaining=-1;
+            assert(settings_open(&store,io(&m))==STORE_OK && settings_get(&store,2,&r)==STORE_OK);
+            bool gone=settings_get(&store,1,&r)==STORE_NOT_FOUND;
+            assert(rr!=STORE_OK || gone);
+            if(!gone)assert(r.data[0]==11);
+        }
+    }
     puts("PASS: shared records, 516 power-cut cases, migration, revision ACK, start policy and EEPROM addressing");return 0;
 }

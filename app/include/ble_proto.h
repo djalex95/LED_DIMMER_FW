@@ -31,6 +31,10 @@
 #define BLE_N2K_RECORD 19u
 /** @brief Flag bits of the channel configuration record. */
 enum { BLE_CFG_ENABLED=1u<<0, BLE_CFG_BOOT_MAX=1u<<1 };
+/** @brief Bytes of the GET_SECURITY record. */
+#define BLE_SECURITY_RECORD 3u
+/** @brief Flag bits of the GET_SECURITY record. */
+enum { BLE_SEC_DEFAULT_PIN=1u<<0 };
 /** @brief Bytes of the device status record (GET_STATUS, EVT_STATUS). */
 #define BLE_STATUS_RECORD 12u
 /** @brief Value of a current that is not available. */
@@ -56,6 +60,9 @@ enum {
     BLE_OP_SET_NAME=0x23,     /**< Set device name (args: 1..24 ASCII characters). */
     BLE_OP_GET_N2K=0x24,      /**< NMEA 2000 address, instances, NAME. */
     BLE_OP_SET_N2K=0x25,      /**< Set NMEA 2000 address and instances (args: address, device instance, system instance). */
+    BLE_OP_SET_PIN=0x26,      /**< Set pairing PIN (args: 6 ASCII digits); deletes all bonds. */
+    BLE_OP_FACTORY_RESET=0x27,/**< Factory reset (args: level 1..3 = A..C, 'R','S','T'); device restarts. */
+    BLE_OP_GET_SECURITY=0x28, /**< Security state: secflags, bonds, flags (bit0 = factory PIN). */
     BLE_OP_UPDATE=0x30,       /**< Firmware update: one CAN update schema 2 request (CAN_UPDATE_PROTOCOL.md) as arguments, reply bytes as data. */
     BLE_EVT_CHANNEL=0x41,     /**< Channel record changed (or periodic, see SUBSCRIBE). */
     BLE_EVT_STATUS=0x42       /**< Device status changed. */
@@ -146,6 +153,11 @@ typedef struct {
     void (*status)(void *, ble_device_status *);                /**< Device status. */
     /** UPDATE: handles one schema 2 request; writes the reply to @p reply (max. @p max bytes) and its length to *reply_len. */
     ble_status (*update)(void *, const uint8_t *request, size_t length, uint8_t *reply, size_t max, size_t *reply_len);
+    ble_status (*set_pin)(void *, const char pin[6]);           /**< Stores a new PIN (validated); bonds are deleted. */
+    /** FACTORY_RESET: schedules the reset of @p level (1..3, validated) after the response has been sent. */
+    ble_status (*factory_reset)(void *, uint8_t level);
+    /** GET_SECURITY: RF_SecFlags, number of bonds (0xFF unknown), factory PIN active. */
+    void (*security)(void *, uint8_t *secflags, uint8_t *bonds, bool *default_pin);
 } ble_proto_ops;
 
 /** @brief Fixed device information for GET_INFO. */

@@ -5,6 +5,8 @@
 #include "ble_proto.h"
 #include "device_id.h"
 #include "output_config.h"
+#include "ble_security.h"
+#include "factory_reset.h"
 #include <string.h>
 
 /* Little-endian helpers. */
@@ -183,6 +185,24 @@ size_t ble_proto_handle(ble_proto *p, const uint8_t *q, size_t n, uint8_t *r, si
         if(args!=3u) return header(r,op,seq,BLE_BAD_LENGTH);
         if(a[0]>251u || a[2]>15u) return header(r,op,seq,BLE_INVALID);
         return header(r,op,seq,p->ops.set_n2k(p->ops.context,a[0],a[1],a[2]));
+    case BLE_OP_SET_PIN:
+        if(args!=6u) return header(r,op,seq,BLE_BAD_LENGTH);
+        if(!ble_security_pin_valid((const char *)a,6u)) return header(r,op,seq,BLE_INVALID);
+        if(!p->ops.set_pin) return header(r,op,seq,BLE_NOT_SUPPORTED);
+        return header(r,op,seq,p->ops.set_pin(p->ops.context,(const char *)a));
+    case BLE_OP_FACTORY_RESET:
+        if(args!=4u) return header(r,op,seq,BLE_BAD_LENGTH);
+        if(a[0]<FACTORY_SETTINGS || a[0]>FACTORY_ALL || a[1]!='R' || a[2]!='S' || a[3]!='T') return header(r,op,seq,BLE_INVALID);
+        if(!p->ops.factory_reset) return header(r,op,seq,BLE_NOT_SUPPORTED);
+        return header(r,op,seq,p->ops.factory_reset(p->ops.context,a[0]));
+    case BLE_OP_GET_SECURITY: {
+        if(args) return header(r,op,seq,BLE_BAD_LENGTH);
+        if(!p->ops.security) return header(r,op,seq,BLE_NOT_SUPPORTED);
+        need+=BLE_SECURITY_RECORD; if(need>max) break;
+        uint8_t sf=0, bonds=0xFFu; bool def=false;
+        p->ops.security(p->ops.context,&sf,&bonds,&def);
+        r[3]=sf; r[4]=bonds; r[5]=def ? BLE_SEC_DEFAULT_PIN : 0u; return need;
+    }
     case BLE_OP_UPDATE: {
         if(args<8u) return header(r,op,seq,BLE_BAD_LENGTH);
         size_t reply_len=0;

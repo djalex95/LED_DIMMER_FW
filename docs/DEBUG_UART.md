@@ -312,7 +312,7 @@ $py = 'C:/Program Files/KiCad/10.0/bin/python.exe'
 
 Das Skript schreibt eine eigenständige HTML-Seite (SVG: Strom in mA über Zeit in ms, Gitter, Mittelwertlinie, min/mean/max, Kanal und Rate aus der Kopfzeile, Fadenkreuz mit Messwert beim Überfahren, CSV-Download) neben die Eingabedatei bzw. nach `%TEMP%\trace_<Datum>_<Zeit>.html` und öffnet sie im Browser. Optionen: `-o datei.html`, `--no-open`, `--help`. Ohne Datei liest es stdin, wenn etwas hineingeleitet wird (`Get-Content t.txt | & $py tools\plot_trace.py`), sonst die Zwischenablage (`Get-Clipboard`).
 
-### `ble`, `ble reset`, `ble unbond`, `ble secflags` – BLE-Treiber (Proteus IV)
+### `ble`, `ble reset`, `ble unbond`, `ble secflags`, `ble pin` – BLE-Treiber (Proteus IV)
 
 Seit 13.12.2026 betreibt der BLE-Treiber (`app/src/ble_runtime.c`) das Modul selbst: Start im Command-Mode, Gerätename setzen, App-Protokoll auf dem Datenkanal (siehe [BLE_APP_PROTOCOL.md](BLE_APP_PROTOCOL.md)). Die Konsole greift deshalb nicht mehr direkt auf USART1 zu, sie zeigt nur den Zustand des Treibers.
 
@@ -321,23 +321,31 @@ Seit 13.12.2026 betreibt der BLE-Treiber (`app/src/ble_runtime.c`) das Modul sel
 | `ble` | Zustand, beworbener Name, Modulstarts, Verbindung (Connection-ID, maximale Nutzlast), Zähler für Nachrichten und Fehler, Pegel von /RESET, UART_EN, MODE_0/1, LED_0, LED_1 |
 | `ble reset` | Modul neu starten (Reset-Puls, Namensprüfung) |
 | `ble unbond` | alle im Modul gespeicherten Kopplungen löschen (läuft, sobald keine Verbindung offen ist); danach müssen Handy/PC neu koppeln |
-| `ble secflags <0..9>` | Sicherheitseinstellung RF_SecFlags ins Modul schreiben (Modul-Flash, Modul startet neu): 0 = ohne Pairing, 1 = Just Works (Pairing nötig, Mindeststufe L2), weitere Werte siehe Proteus-IV-Handbuch |
+| `ble secflags <0..9>` | Sicherheitseinstellung RF_SecFlags setzen: wird im EEPROM gespeichert (Key 4) und ins Modul geschrieben, sobald keine Verbindung offen ist (Modul startet neu). 0 = ohne Pairing (Entwicklung), 1 = Just Works, 5 = statischer Passkey/PIN (Werkseinstellung), weitere Werte siehe Proteus-IV-Handbuch |
+| `ble pin <6 Ziffern>` | neue Kopplungs-PIN: gespeichert, ins Modul geschrieben, sobald keine Verbindung offen ist; danach werden alle Kopplungen gelöscht |
 
 ```
 > ble
 BLE: READY (advertising), name "LED-Dimmer-3FA9C21B", starts 1
      messages RX 0 TX 0 dropped 0, frame errors 0, UART errors 0
-     security: SecFlags 0, bonds 0, last pairing status 0 level 0 (0 events), passkey requests 0, unbond -1, set -1
+     security: SecFlags 5, bonds 0, last pairing status 0 level 0 (0 events), passkey requests 0, unbond 0, set 0
+     PIN: factory (123456), set PIN 0, record store OK, factory reset -1
      /RESET (PA15) 1, UART_EN (PC10, 0 = on) 0, MODE_0 0, MODE_1 0, LED_0 (PC6) 1, LED_1 (PC7) 0
 ```
 
 Zustände: `STARTING` (Reset frei, warten auf `CMD_STARTUP_IND`), `CONFIG` (Name lesen/schreiben), `READY (advertising)`, `CONNECTED`, `LINK OPEN` (App hat Notify eingeschaltet, Datenkanal offen), `ERROR (no answer)` (drei Starts ohne Antwort, neuer Versuch alle 10 s). Mit `log on` erscheinen Zustandswechsel als `[t] BLE: advertising` usw.
 
-`security`: RF_SecFlags und Zahl der Kopplungen im Modul (beim Start gelesen, -1 = nicht gelesen), Status/Stufe der letzten Pairing-Meldung (`CMD_SECURITY_IND`: 0 ok, 9 Pairing fehlgeschlagen), Passkey-Anfragen des Moduls (beantwortet die FW nicht), Ergebnis des letzten `ble unbond` bzw. `ble secflags` (0 = ok, -2 = keine Antwort). Pairing-Ergebnisse erscheinen im Log als `[t] BLE: pairing/security status 9, level 1`.
+`PIN`: `factory (123456)` oder `own`, Ergebnis des letzten PIN-Schreibens ins Modul (0 ok, -2 keine Antwort, -1 noch keins), Ergebnis der letzten Speicherung des Sicherheitsdatensatzes, Werksreset über BLE (-1 keiner, 0 angestoßen, -2 abgelehnt).
 
-**Entwicklungsstand 13.12.2026 (Entscheidung Alex):** SecFlags 0. Mit SecFlags 1 verlangt das Modul für Notify eine Kopplung; Windows (bleak und Einstellungen) koppelt nicht (Status 9), Handys schon. Für den Betrieb kommt später die PIN.
+`security`: RF_SecFlags und Zahl der Kopplungen im Modul (beim Start gelesen, -1 = nicht gelesen), Status/Stufe der letzten Pairing-Meldung (`CMD_SECURITY_IND`: 0 ok, 9 Pairing fehlgeschlagen), Passkey-Anfragen beim Koppeln (bei SecFlags 5 normal: das Modul antwortet selbst mit der gespeicherten PIN, die FW muss nichts tun; Log `[t] BLE: passkey requested by the peer (module answers with the stored PIN)`), Ergebnis des letzten `ble unbond` bzw. `ble secflags` (0 = ok, -2 = keine Antwort). Pairing-Ergebnisse erscheinen im Log als `[t] BLE: pairing/security status 9, level 1`.
+
+**Stand Stufe 5 (Entscheidung Alex 13.12.2026):** Werkseinstellung SecFlags 5 mit PIN 123456. Der erste Start ohne gespeicherten Sicherheitsdatensatz schreibt PIN und SecFlags ins Modul, löscht alle Kopplungen und speichert den Datensatz. Mit SecFlags 1 koppelte Windows nicht (Status 9); mit PIN koppeln Handy und Windows (HW-Test 13.12.2026, Windows über `ble_update.py`, siehe FLASHING.md Abschnitt 5). Für die Entwicklung lässt sich die Kopplung weiterhin mit `ble secflags 0` abschalten (bleibt gespeichert).
 
 Beim ersten Start mit dieser FW schreibt der Treiber den Namen `LED-Dimmer-<SN>` ins Modul (Modul-Flash, das Modul startet dabei einmal neu, `starts 2`). Danach wird nur noch bei einer Namensänderung geschrieben.
+
+### `factory reset a|b|c` – Werksreset
+
+Löscht die gespeicherten Einstellungen der Stufe und startet neu (Ausgabe `Factory reset B: removing settings, then restart...`). A: alles außer Auslösestrom und "Kanal aktiviert"; B: Name, NMEA 2000, PIN/SecFlags/Kopplungen; C: alles. Bei unbrauchbarem Speicher `Factory reset refused (storage not usable or busy)`. Gleiche Wirkung wie BLE `FACTORY_RESET`; am Gerät Taster 1 beim Einschalten 10 s halten (Stufe B, ERR-LED blinkt ab 2 s).
 
 ### `reset`
 

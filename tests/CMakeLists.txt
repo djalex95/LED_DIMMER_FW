@@ -66,6 +66,15 @@ else()
 endif()
 add_test(NAME boot_update_protocol COMMAND test_boot_proto)
 
+add_executable(test_factory test_factory.c ../app/src/ble_security.c ../app/src/factory_reset.c)
+target_include_directories(test_factory PRIVATE ../app/include)
+if(MSVC)
+ target_compile_options(test_factory PRIVATE /W4 /WX /UNDEBUG)
+else()
+ target_compile_options(test_factory PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+endif()
+add_test(NAME factory_reset_and_pin COMMAND test_factory)
+
 target_compile_definitions(test_boot PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 # End-to-end: Python updater against a simulated device (POSIX host only).
@@ -84,7 +93,7 @@ if(NOT WIN32)
  endif()
 endif()
 
-add_executable(test_ble_proto test_ble_proto.c ../app/src/ble_proto.c ../app/src/proteus.c ../app/src/device_id.c ../app/src/output_config.c ../app/src/dimmer.c)
+add_executable(test_ble_proto test_ble_proto.c ../app/src/ble_proto.c ../app/src/proteus.c ../app/src/device_id.c ../app/src/output_config.c ../app/src/dimmer.c ../app/src/ble_security.c)
 target_include_directories(test_ble_proto PRIVATE ../app/include)
 if(MSVC)
  target_compile_options(test_ble_proto PRIVATE /W4 /WX /UNDEBUG)

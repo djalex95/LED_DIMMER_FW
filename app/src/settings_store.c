@@ -98,22 +98,13 @@ store_result settings_get(const settings_store *s,uint8_t key,settings_value *ou
     for(unsigned i=0;i<SETTINGS_KEYS;i++)if(s->values[i].key==key){*out=s->values[i];return STORE_OK;}
     return STORE_NOT_FOUND;
 }
-/* Rewrites all records into the inactive slot, then commits with the marker byte. */
-store_result settings_put(settings_store *s,const settings_value *value){
+/* Writes the records @p values into the inactive slot, then commits with the marker byte;
+   on success they become the cached records. */
+static store_result commit(settings_store *s,const settings_value *values){
     uint8_t block[SLOT]={0},verify[SLOT];
-    if(!s || !value || !value->key || !value->schema || value->length>SETTINGS_VALUE_MAX)return STORE_INVALID;
-    if(!s->writable)return STORE_NOT_READY;
-    int replace=-1,empty=-1;
-    for(unsigned i=0;i<SETTINGS_KEYS;i++){
-        if(s->values[i].key==value->key)replace=(int)i;
-        if(!s->values[i].key && empty<0)empty=(int)i;
-    }
-    if(replace>=0 && s->values[replace].schema==value->schema && s->values[replace].length==value->length && !memcmp(s->values[replace].data,value->data,value->length))return STORE_OK;
-    if(replace<0)replace=empty;
-    if(replace<0)return STORE_FULL;
     unsigned pos=HEADER;
     for(unsigned i=0;i<SETTINGS_KEYS;i++){
-        const settings_value *v=(int)i==replace ? value : &s->values[i];
+        const settings_value *v=&values[i];
         if(!v->key)continue;
         if(pos+4u+v->length>PAYLOAD_END)return STORE_FULL;
         block[pos]=v->key;block[pos+1]=v->schema;put16(block+pos+2,v->length);memcpy(block+pos+4,v->data,v->length);pos+=4u+v->length;
@@ -126,5 +117,31 @@ store_result settings_put(settings_store *s,const settings_value *value){
     if(!s->io.write(s->io.context,base,block,255) || !s->io.read(s->io.context,base,verify,255) || memcmp(block,verify,255))return STORE_IO_ERROR;
     marker=MARK;
     if(!s->io.write(s->io.context,(uint16_t)(base+255),&marker,1) || !s->io.read(s->io.context,(uint16_t)(base+255),&marker,1) || marker!=MARK)return STORE_IO_ERROR;
-    s->values[replace]=*value;s->generation++;s->active_slot=base ? 1 : 0;s->writable=true;return STORE_OK;
+    memcpy(s->values,values,sizeof s->values);s->generation++;s->active_slot=base ? 1 : 0;s->writable=true;return STORE_OK;
+}
+/* Rewrites all records into the inactive slot, then commits with the marker byte. */
+store_result settings_put(settings_store *s,const settings_value *value){
+    if(!s || !value || !value->key || !value->schema || value->length>SETTINGS_VALUE_MAX)return STORE_INVALID;
+    if(!s->writable)return STORE_NOT_READY;
+    int replace=-1,empty=-1;
+    for(unsigned i=0;i<SETTINGS_KEYS;i++){
+        if(s->values[i].key==value->key)replace=(int)i;
+        if(!s->values[i].key && empty<0)empty=(int)i;
+    }
+    if(replace>=0 && s->values[replace].schema==value->schema && s->values[replace].length==value->length && !memcmp(s->values[replace].data,value->data,value->length))return STORE_OK;
+    if(replace<0)replace=empty;
+    if(replace<0)return STORE_FULL;
+    static settings_value next[SETTINGS_KEYS]; /* single owner (see header); keeps ~800 bytes off the stack */
+    memcpy(next,s->values,sizeof next);next[replace]=*value;
+    return commit(s,next);
+}
+store_result settings_remove(settings_store *s,uint32_t key_mask){
+    if(!s)return STORE_INVALID;
+    if(!s->writable)return STORE_NOT_READY;
+    static settings_value next[SETTINGS_KEYS];
+    bool any=false;
+    memcpy(next,s->values,sizeof next);
+    for(unsigned i=0;i<SETTINGS_KEYS;i++)
+        if(next[i].key && next[i].key<32u && (key_mask>>next[i].key)&1u){memset(&next[i],0,sizeof next[i]);any=true;}
+    return any ? commit(s,next) : STORE_OK;
 }

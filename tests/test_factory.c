@@ -1,0 +1,66 @@
+/**
+ * @file test_factory.c
+ * @brief Host test of ble_security.c (PIN record) and factory_reset.c (levels, power-on button).
+ */
+#include "ble_security.h"
+#include "factory_reset.h"
+#include "output_config.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+/** @brief PIN record: defaults, validation, round trip, rejected content. */
+static void test_security(void) {
+    ble_security s, d;
+    settings_value v;
+    ble_security_default(&s);
+    assert(!strcmp(s.pin,"123456") && s.secflags==BLE_SECFLAGS_STATIC_PIN && ble_security_pin_is_default(&s));
+    assert(ble_security_pin_valid("000000",6) && ble_security_pin_valid("987654",6));
+    assert(!ble_security_pin_valid("12345",5) && !ble_security_pin_valid("1234567",7) && !ble_security_pin_valid("12a456",6) && !ble_security_pin_valid(NULL,6));
+    memcpy(s.pin,"424242",6); s.secflags=0;
+    assert(ble_security_encode(&s,&v) && v.key==SETTINGS_KEY_BLE && v.length==8 && v.data[6]==0 && v.data[7]==0);
+    assert(ble_security_decode(&v,&d) && !strcmp(d.pin,"424242") && d.secflags==0 && !ble_security_pin_is_default(&d));
+    settings_value bad=v; bad.data[2]='x'; assert(!ble_security_decode(&bad,&d));
+    bad=v; bad.data[6]=10; assert(!ble_security_decode(&bad,&d));
+    bad=v; bad.data[7]=1; assert(!ble_security_decode(&bad,&d));
+    bad=v; bad.length=7; assert(!ble_security_decode(&bad,&d));
+    bad=v; bad.key=3; assert(!ble_security_decode(&bad,&d));
+    s.secflags=10; assert(!ble_security_encode(&s,&v));
+    s.secflags=5; memcpy(s.pin,"12345",6); assert(!ble_security_encode(&s,&v));
+}
+/** @brief Keys per level (A: all but output, B: N2K + BLE, C: all). */
+static void test_levels(void) {
+    uint32_t b=(1u<<SETTINGS_KEY_N2K)|(1u<<SETTINGS_KEY_BLE);
+    assert(factory_reset_keys(FACTORY_COMM)==b);
+    assert(factory_reset_keys(FACTORY_SETTINGS)==(b|(1u<<SETTINGS_KEY_DIMMER)));
+    assert(factory_reset_keys(FACTORY_ALL)==(b|(1u<<SETTINGS_KEY_DIMMER)|(1u<<SETTINGS_KEY_OUTPUT)));
+    assert(!(factory_reset_keys(FACTORY_SETTINGS)&(1u<<SETTINGS_KEY_OUTPUT)));
+    assert(factory_reset_keys(FACTORY_NONE)==0 && factory_reset_keys((factory_level)7)==0);
+}
+/** @brief Power-on button: hold 10 s fires once, early release aborts, not pressed at start never fires. */
+static void test_button(void) {
+    factory_button b; bool hide, led;
+    factory_button_start(&b,false,0);
+    for(uint32_t t=0;t<20000;t+=10) assert(!factory_button_poll(&b,true,t,&hide,&led) && !hide && !led);
+    factory_button_start(&b,true,100);
+    unsigned fired=0, blinks=0;
+    for(uint32_t t=100;t<=20100;t+=10) {
+        if(factory_button_poll(&b,true,t,&hide,&led)) { fired++; assert(t>=100+FACTORY_BUTTON_HOLD_MS); }
+        assert(hide); /* hidden from the dimmer until released */
+        if(led) { blinks++; assert(t-100>=FACTORY_BUTTON_BLINK_MS && t-100<FACTORY_BUTTON_HOLD_MS); }
+    }
+    assert(fired==1 && blinks>0);
+    assert(!factory_button_poll(&b,false,20110,&hide,&led) && !hide);
+    assert(!factory_button_poll(&b,true,30000,&hide,&led) && !hide); /* pressed again later: normal button */
+    factory_button_start(&b,true,0);
+    assert(!factory_button_poll(&b,true,5000,&hide,&led) && hide);
+    assert(!factory_button_poll(&b,false,5010,&hide,&led) && !hide);
+    for(uint32_t t=5020;t<20000;t+=10) assert(!factory_button_poll(&b,true,t,&hide,&led));
+    assert(!factory_button_poll(NULL,true,0,&hide,&led) && !hide && !led);
+}
+/** @brief Runs all checks. */
+int main(void) {
+    test_security(); test_levels(); test_button();
+    puts("PASS: BLE security record, factory reset levels, power-on reset button");
+    return 0;
+}

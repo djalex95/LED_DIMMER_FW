@@ -38,6 +38,8 @@
 #include "dimmer_version.h"
 #include "can_runtime.h"
 #include "ble_runtime.h"
+#include "factory_reset.h"
+#include "storage_service.h"
 #include "settings_store.h"
 #include "mx_usart2.h"
 #include "output_stage.h"
@@ -203,8 +205,10 @@ static void help(void) {
         "  log on|off      events (buttons, channels, storage, CAN)\r\n");
     out("  reset           restart\r\n");
     out("  ble [reset|unbond]  BLE driver state and counters, restart the module, delete all bonds\r\n"
-        "  ble secflags <0..9>  write Proteus RF_SecFlags (0 = no pairing, 1 = Just Works)\r\n"
-        "  load <n> <0..100> [mA], load off  load test: BTS ON + PWM, max. 60 s, trips above mA (default 1000)\r\n");
+        "  ble secflags <0..9>  Proteus RF_SecFlags, stored (0 = no pairing, 5 = PIN, factory)\r\n");
+    out("  ble pin <6 digits>  new pairing PIN, stored, deletes all bonds\r\n"
+        "  factory reset a|b|c  a: all but trip current/enabled, b: name/NMEA/BLE, c: everything\r\n");
+    out("  load <n> <0..100> [mA], load off  load test: BTS ON + PWM, max. 60 s, trips above mA (default 1000)\r\n");
     out("  unlock <n> [mA]  release channel n until reset (bring-up lock), optional new trip current in mA\r\n");
     out("  trace <n> [ms] [us]  record IS of channel n for ms (1..1000, default 10) every us (0 = fastest), print CSV\r\n");
 }
@@ -516,6 +520,12 @@ static unsigned idr(const GPIO_TypeDef *p, unsigned pin) { return (p->IDR>>pin)&
 static void ble_cmd(uint32_t sub, uint32_t arg) {
     if(sub==DEBUG_BLE_RESET) { ble_runtime_restart(); out("BLE: module restart requested\r\n"); return; }
     if(sub==DEBUG_BLE_SECFLAGS) { ble_runtime_set_secflags((uint8_t)arg); out("BLE: SecFlags %lu requested (module restarts; see 'ble')\r\n",(unsigned long)arg); return; }
+    if(sub==DEBUG_BLE_PIN) {
+        char pin[8]; (void)snprintf(pin,sizeof pin,"%06lu",(unsigned long)arg);
+        if(ble_runtime_set_pin(pin)) out("BLE: new PIN %s requested (stored, bonds deleted when no link is open; see 'ble')\r\n",pin);
+        else out("BLE: PIN request refused (previous one still pending)\r\n");
+        return;
+    }
     if(sub==DEBUG_BLE_UNBOND) { ble_runtime_unbond(); out("BLE: delete bonds requested (runs when no link is open; see 'ble')\r\n"); return; }
     static const char *const state[]={"OFF","STARTING","CONFIG","READY (advertising)","CONNECTED","LINK OPEN","ERROR (no answer)"};
     ble_runtime_info b;
@@ -526,6 +536,8 @@ static void ble_cmd(uint32_t sub, uint32_t arg) {
         (unsigned long)b.tx_messages,(unsigned long)b.tx_dropped,(unsigned long)b.frame_errors,(unsigned long)b.uart_errors);
     out("     security: SecFlags %d, bonds %d, last pairing status %u level %u (%lu events), passkey requests %lu, unbond %d, set %d\r\n",
         b.sec_flags,b.bonds,b.security_status,b.security_level,(unsigned long)b.security_events,(unsigned long)b.passkey_events,b.unbond_result,b.secflags_result);
+    out("     PIN: %s, set PIN %d, record store %s, factory reset %d\r\n",b.pin_default ? "factory (123456)" : "own",b.pin_result,
+        b.security_store==0xFFu ? "-" : store_text((store_result)b.security_store),b.factory_result);
     out("     /RESET (PA15) %u, UART_EN (PC10, 0 = on) %u, MODE_0 %u, MODE_1 %u, LED_0 (PC6) %u, LED_1 (PC7) %u\r\n",
         odr(GPIOA,15),odr(GPIOC,10),odr(GPIOC,11),odr(GPIOC,12),idr(GPIOC,6),idr(GPIOC,7));
 }
@@ -553,6 +565,16 @@ static void execute(const char *line) {
     case DEBUG_CMD_LOAD: load_cmd(c.channel,c.value,c.limit); break;
     case DEBUG_CMD_UNLOCK: unlock_cmd(c.channel,c.limit); break;
     case DEBUG_CMD_TRACE: trace_cmd(c.channel,c.value,c.limit); break;
+    case DEBUG_CMD_FACTORY: {
+        static const char level[]={'?','A','B','C'};
+        load_stop("factory reset");
+        out("Factory reset %c: removing settings, then restart...\r\n",level[c.value&3u]);
+        for(unsigned i=0;i<20u && tx_head!=tx_tail;i++) vTaskDelay(pdMS_TO_TICKS(5));
+        if(!storage_service_factory_reset(factory_reset_keys((factory_level)c.value))) { out("Factory reset refused (storage not usable or busy)\r\n"); break; }
+        for(unsigned i=0;i<100u;i++) vTaskDelay(pdMS_TO_TICKS(10)); /* the storage task restarts the MCU */
+        out("Factory reset failed: %s\r\n",store_text(storage_service_factory_result()));
+        break;
+    }
     case DEBUG_CMD_CH: {
         dimmer_command cmd={DIMMER_CMD_SET,++request_id,(unsigned)c.channel,c.value>0u,(uint16_t)(c.value*100u),0,false};
         if(dimmer_runtime_debug_submit(&cmd)) out("CH%d: command sent (%lu %%)\r\n",c.channel+1,(unsigned long)c.value);
@@ -635,7 +657,7 @@ static void events(void) {
         ble_security=b.security_events;
     }
     if(b.passkey_events!=ble_passkey) {
-        out("[%lu.%03lu] BLE: module asks for a passkey (not supported)\r\n",(unsigned long)(t/1000u),(unsigned long)(t%1000u));
+        out("[%lu.%03lu] BLE: passkey requested by the peer (module answers with the stored PIN)\r\n",(unsigned long)(t/1000u),(unsigned long)(t%1000u));
         ble_passkey=b.passkey_events;
     }
     /* Take over the save count too, otherwise one completion would be logged every cycle. */
