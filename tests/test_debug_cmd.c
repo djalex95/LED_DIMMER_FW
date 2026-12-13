@@ -132,9 +132,9 @@ int main(void) {
     expect("ch 1 0000000000000000000000000000000000000000050 x",DEBUG_CMD_BAD_ARGS,-1,0);
     /* ble */
     expect("ble",DEBUG_CMD_BLE,-1,DEBUG_BLE_STATUS);
-    expect("BLE On",DEBUG_CMD_BLE,-1,DEBUG_BLE_ON);
-    expect("ble off",DEBUG_CMD_BLE,-1,DEBUG_BLE_OFF);
-    expect("ble state",DEBUG_CMD_BLE,-1,DEBUG_BLE_STATE);
+    expect("BLE Reset",DEBUG_CMD_BLE,-1,DEBUG_BLE_RESET);
+    expect("ble on",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("ble state",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble 1",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble on now",DEBUG_CMD_BAD_ARGS,-1,0);
     /* load */
@@ -151,7 +151,7 @@ int main(void) {
     expect_limit("load 1 off",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("load 1 50 1000 x",DEBUG_CMD_BAD_ARGS,-1,0,0);
     /* unlock */
-    expect_limit("unlock 1",DEBUG_CMD_UNLOCK,0,0,DEBUG_LOAD_DEFAULT_MA);
+    expect_limit("unlock 1",DEBUG_CMD_UNLOCK,0,0,0);
     expect_limit("UNLOCK 4 2500",DEBUG_CMD_UNLOCK,3,0,2500);
     expect_limit("unlock 2 6000",DEBUG_CMD_UNLOCK,1,0,6000);
     expect_limit("unlock",DEBUG_CMD_BAD_ARGS,-1,0,0);

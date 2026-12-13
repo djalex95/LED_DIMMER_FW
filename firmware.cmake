@@ -7,7 +7,8 @@
 #                           a debug image of manifest + app and the release files
 #   DIMMER_RELEASE          release build (see version.cmake)
 #   DIMMER_DEBUG_UART       debug UART console on J11 (default ON, always off for releases)
-#   DIMMER_IS_RSENSE_OHM    sense resistor R18/R20 for the debug current display (default 1800)
+#   DIMMER_IS_RSENSE_OHM    sense resistor R18/R20 for the current measurement (default 1800)
+#   DIMMER_BRINGUP_LOCK     outputs need "unlock" (debug UART) or BLE UNLOCK after each reset (default ON)
 include("${CMAKE_CURRENT_LIST_DIR}/version.cmake")
 if(DIMMER_RELEASE)
  target_compile_definitions(LED_Dimmer PRIVATE DIMMER_RELEASE)
@@ -16,13 +17,23 @@ endif()
 option(DIMMER_DEBUG_UART "Debug UART console (app) and start lines (bootloader); ignored for releases" ON)
 if(DIMMER_DEBUG_UART AND NOT DIMMER_RELEASE)
  target_compile_definitions(LED_Dimmer PRIVATE DIMMER_DEBUG_UART=1)
- # Sense resistor R18/R20 for the current display of the debug console (Rev 0.6: 1800).
- set(DIMMER_IS_RSENSE_OHM 1800 CACHE STRING "Sense resistor R18/R20 in ohm (debug current display)")
- target_compile_definitions(LED_Dimmer PRIVATE DIMMER_IS_RSENSE_OHM=${DIMMER_IS_RSENSE_OHM}u)
  target_sources(LED_Dimmer PRIVATE "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_console.c" "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_cmd.c")
 endif()
+# Sense resistor R18/R20 of the BTS7020 IS pins (Rev 0.6: 1800, prototype 1 with 1500).
+set(DIMMER_IS_RSENSE_OHM 1800 CACHE STRING "Sense resistor R18/R20 in ohm (current measurement)")
+target_compile_definitions(LED_Dimmer PRIVATE DIMMER_IS_RSENSE_OHM=${DIMMER_IS_RSENSE_OHM}u)
+# Bring-up lock: after each reset ON is only applied to channels released by "unlock" (debug UART)
+# or BLE UNLOCK. Measurement and overcurrent protection run in both cases.
+option(DIMMER_BRINGUP_LOCK "Outputs need unlock after each reset (prototypes)" ON)
+if(DIMMER_BRINGUP_LOCK)
+ target_compile_definitions(LED_Dimmer PRIVATE DIMMER_BRINGUP_LOCK=1)
+else()
+ target_compile_definitions(LED_Dimmer PRIVATE DIMMER_BRINGUP_LOCK=0)
+endif()
 set(DIMMER_APP_DIR "${CMAKE_CURRENT_LIST_DIR}/app")
-target_sources(LED_Dimmer PRIVATE "${DIMMER_APP_DIR}/src/dimmer.c" "${DIMMER_APP_DIR}/src/current_average.c" "${DIMMER_APP_DIR}/src/dimmer_runtime.c")
+target_sources(LED_Dimmer PRIVATE "${DIMMER_APP_DIR}/src/dimmer.c" "${DIMMER_APP_DIR}/src/current_average.c" "${DIMMER_APP_DIR}/src/dimmer_runtime.c"
+ "${DIMMER_APP_DIR}/src/output_stage.c"
+ "${DIMMER_APP_DIR}/src/output_config.c")
 target_include_directories(LED_Dimmer PRIVATE "${DIMMER_APP_DIR}/include" "${CMAKE_CURRENT_LIST_DIR}/bootloader/include")
 # Own RTOS startup; do not compile unused Cube placeholder tasks / duplicate hook.
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/generated/middleware/mx_freertos_app.c" PROPERTIES HEADER_FILE_ONLY TRUE)
@@ -40,6 +51,10 @@ target_include_directories(LED_Dimmer PRIVATE "${DIMMER_N2K_DIR}/include")
 target_sources(LED_Dimmer PRIVATE
  "${DIMMER_APP_DIR}/src/can_bridge.c"
  "${DIMMER_APP_DIR}/src/can_runtime.c"
+ "${DIMMER_APP_DIR}/src/device_id.c"
+ "${DIMMER_APP_DIR}/src/proteus.c"
+ "${DIMMER_APP_DIR}/src/ble_proto.c"
+ "${DIMMER_APP_DIR}/src/ble_runtime.c"
  "${DIMMER_N2K_DIR}/ports/stm32/n2k_stm32_hal2.c")
 target_include_directories(LED_Dimmer PRIVATE "${DIMMER_N2K_DIR}/ports/stm32")
 

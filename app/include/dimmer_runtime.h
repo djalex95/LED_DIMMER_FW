@@ -3,18 +3,20 @@
  * @brief FreeRTOS runtime: owns the dimmer state machine, the outputs and storage.
  *
  * The control task is the only owner of the ::dimmer instance. Other tasks
- * (CAN, later BLE) talk to it through a command queue and a reply queue.
+ * (CAN, BLE, debug console) talk to it through their own command and reply queue.
  * Entry point from main(): dimmer_runtime_start().
  */
 #ifndef DIMMER_RUNTIME_H
 #define DIMMER_RUNTIME_H
 #include "dimmer.h"
+#include "output_config.h"
 
 /** @brief Kind of a queued command. */
 typedef enum {
     DIMMER_CMD_SET,         /**< dimmer_set(): on/off and brightness. */
     DIMMER_CMD_RESET_FAULT, /**< dimmer_reset_fault(). */
-    DIMMER_CMD_CONFIGURE    /**< dimmer_configure(): low-light and start option. */
+    DIMMER_CMD_CONFIGURE,   /**< dimmer_configure(): low-light and start option. */
+    DIMMER_CMD_OUTPUT       /**< Output configuration: enabled (field on) and trip current; persisted (key 3). */
 } dimmer_command_kind;
 
 /** @brief Command sent to the control task. */
@@ -26,6 +28,7 @@ typedef struct {
     uint16_t brightness;      /**< SET: level in 0.01 % (0 only with on=false, keeps LAST). */
     uint16_t low_light;       /**< CONFIGURE: low-light level in 0.01 %. */
     bool boot_max;            /**< CONFIGURE: start option MAX. */
+    uint16_t trip_ma;         /**< OUTPUT: trip current in mA (OUTPUT_TRIP_MIN_MA..MAX, 100-mA steps). */
 } dimmer_command;
 
 /** @brief Result of an executed command. */
@@ -42,21 +45,37 @@ typedef struct {
  */
 void dimmer_runtime_start(void);
 
+/** @brief Sender of commands; each client has its own command and reply queue. */
+typedef enum {
+    DIMMER_CLIENT_CAN,   /**< CAN task (NMEA 2000), 16 entries. */
+    DIMMER_CLIENT_BLE,   /**< BLE task (app protocol), 8 entries. */
+    DIMMER_CLIENT_DEBUG, /**< Debug console, 4 entries (only used in debug builds). */
+    DIMMER_CLIENTS       /**< Number of clients. */
+} dimmer_client;
+
 /**
- * @brief Queues a command for the control task.
+ * @brief Queues a command of @p client for the control task.
  *
- * Task context only. Single future protocol router owns the reply stream.
+ * Task context only. Exactly one task per client consumes its reply stream.
  * True means QUEUED, never APPLIED. No blocking.
+ * @param client  Sender.
  * @param command Command to queue (copied).
  * @return true if queued.
  */
-bool dimmer_runtime_submit(const dimmer_command *);
+bool dimmer_runtime_submit_from(dimmer_client client, const dimmer_command *command);
 
 /**
- * @brief Fetches the next reply without blocking.
- * @param out Receives the reply.
+ * @brief Fetches the next reply for @p client without blocking.
+ * @param client Receiver.
+ * @param out    Receives the reply.
  * @return true if a reply was available.
  */
+bool dimmer_runtime_reply_to(dimmer_client client, dimmer_reply *out);
+
+/** @brief CAN client: dimmer_runtime_submit_from(DIMMER_CLIENT_CAN, ...). */
+bool dimmer_runtime_submit(const dimmer_command *);
+
+/** @brief CAN client: dimmer_runtime_reply_to(DIMMER_CLIENT_CAN, ...). */
 bool dimmer_runtime_reply(dimmer_reply *);
 
 /**
@@ -69,36 +88,31 @@ bool dimmer_runtime_reply(dimmer_reply *);
 void dimmer_runtime_trip(unsigned channel, uint32_t faults);
 
 #if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
-/**
- * @brief Debug console only: queues a command on a separate queue (4 entries).
- *
- * Executed by the control task like a CAN command (same bring-up guard), the reply
- * goes to dimmer_runtime_debug_reply(), never to the CAN reply stream.
- * @param command Command to queue (copied).
- * @return true if queued.
- */
+/** @brief Debug console only: dimmer_runtime_submit_from(DIMMER_CLIENT_DEBUG, ...). */
 bool dimmer_runtime_debug_submit(const dimmer_command *);
 
-/**
- * @brief Debug console only: fetches the next reply to a debug command without blocking.
- * @param out Receives the reply.
- * @return true if a reply was available.
- */
+/** @brief Debug console only: dimmer_runtime_reply_to(DIMMER_CLIENT_DEBUG, ...). */
 bool dimmer_runtime_debug_reply(dimmer_reply *);
 
-/**
- * @brief Debug console only ("unlock"): lifts the bring-up guard for channel @p ch until the next reset.
- *
- * ON of this channel is then really applied (BTS IN + DEN/DSEL, TIM8 duty from the level).
- * The caller must supervise the IS reading and report an overcurrent with dimmer_runtime_trip().
- * @param ch Zero-based channel.
- * @return false for an invalid channel.
- */
-bool dimmer_runtime_debug_unlock(unsigned ch);
-
-/** @brief Debug console only: bit i set = channel i unlocked. */
-uint32_t dimmer_runtime_debug_unlocked(void);
 #endif
+
+/**
+ * @brief Channels whose output stage is released (bit i = channel i).
+ *
+ * Same as output_stage_released(): with the bring-up guard (DIMMER_BRINGUP_LOCK) only
+ * released channels can really be switched on, all others answer ON with DIMMER_NOT_READY.
+ * @return Bit mask.
+ */
+uint32_t dimmer_runtime_released(void);
+
+/**
+ * @brief Stored output configuration (trip currents, enabled mask).
+ *
+ * The values the control task loaded at start or got with DIMMER_CMD_OUTPUT. A debug
+ * "unlock <n> <mA>" changes only the active trip current (output_stage_trip()), not this.
+ * @param out Receives the configuration.
+ */
+void dimmer_runtime_output_config(output_config *out);
 
 /**
  * @brief Copies a consistent snapshot of all channel states.

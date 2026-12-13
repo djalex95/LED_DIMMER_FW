@@ -8,6 +8,8 @@
  * - NMEA 2000 settings (address, instances, texts) are stored 10 s after a change.
  * - Bus-off: CAN standby, peripheral re-initialised, new claim after 1 s.
  * - Update request (ENTER): the reply is sent, then the MCU resets into the bootloader.
+ * - Configuration requests of the BLE task (name, address, instances) are applied with
+ *   n2k_configure() in the task loop; node information is published every loop.
  * - can_runtime_error() drives the ERR LED (claim failed, storage error, frame loss in the last 10 s).
  */
 #include "can_runtime.h"
@@ -18,6 +20,7 @@
 #include "mx_fdcan1.h"
 #include "boot_shared.h"
 #include "dimmer_version.h"
+#include "device_id.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -36,6 +39,66 @@ static QueueHandle_t rx;
 static volatile bool failed=true;
 static volatile uint32_t last_activity;
 static volatile bool activity_seen;
+/* Published for the BLE task: claimed address (254 = none) and the device name. */
+static volatile uint8_t published_address=N2K_NULL;
+static char published_name[DEVICE_NAME_MAX+1u];
+static volatile bool name_ready;
+/** @brief Publishes the first DEVICE_NAME_MAX characters of @p description as device name. */
+static void publish_name(const char *description) {
+    size_t n=0;while(n<DEVICE_NAME_MAX && description[n])n++;
+    taskENTER_CRITICAL();memcpy(published_name,description,n);published_name[n]=0;name_ready=true;taskEXIT_CRITICAL();
+}
+/* Published node information (BLE GET_N2K). */
+static can_n2k_info published_info;
+static volatile bool info_ready;
+/** @brief Configuration request slot: idle -> pending (caller) -> done (CAN task) -> idle (caller). */
+enum { REQ_IDLE, REQ_PENDING, REQ_DONE };
+enum { REQ_NAME, REQ_N2K };
+static struct {
+    volatile uint8_t state;
+    uint8_t kind, address, device_instance, system_instance;
+    char name[DEVICE_NAME_MAX+1u];
+    can_config_result result;
+} config_request;
+/** @brief Applies a pending configuration request to the node (CAN task). */
+static void serve_config(void) {
+    if(config_request.state!=REQ_PENDING) return;
+    n2k_settings s=node.settings;
+    if(config_request.kind==REQ_NAME) { memset(s.description1,0,sizeof s.description1); strcpy(s.description1,config_request.name); }
+    else { s.address=config_request.address; s.device_instance=config_request.device_instance; s.system_instance=config_request.system_instance; }
+    can_config_result r=CAN_CONFIG_INVALID;
+    if(n2k_settings_valid(&s) && n2k_configure(&node,&s)) { r=CAN_CONFIG_OK; publish_name(node.settings.description1); }
+    config_request.result=r;
+    taskENTER_CRITICAL(); config_request.state=REQ_DONE; taskEXIT_CRITICAL();
+}
+/** @brief Publishes the node information for other tasks (CAN task). */
+static void publish_info(void) {
+    can_n2k_info i={node.state==N2K_READY ? node.address : N2K_NULL,node.settings.address,node.settings.device_instance,
+        node.settings.system_instance,(uint8_t)node.state,node.name,node.identity.manufacturer,node.identity.unique_number};
+    taskENTER_CRITICAL(); published_info=i; info_ready=true; taskEXIT_CRITICAL();
+}
+/** @brief Hands a filled request to the CAN task and waits up to 100 ms for the result (caller task). */
+static can_config_result submit_config(void) {
+    taskENTER_CRITICAL(); config_request.state=REQ_PENDING; taskEXIT_CRITICAL();
+    for(unsigned t=0;t<100u;t++) {
+        if(config_request.state==REQ_DONE) {
+            can_config_result r=config_request.result;
+            taskENTER_CRITICAL(); config_request.state=REQ_IDLE; taskEXIT_CRITICAL();
+            return r;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    return CAN_CONFIG_NOT_READY; /* the CAN task may still apply it; the next request picks up the slot */
+}
+/** @brief Takes the request slot if it is free (a late result of a timed-out request frees it). */
+static bool take_slot(void) {
+    bool ok=false;
+    taskENTER_CRITICAL();
+    if(config_request.state==REQ_DONE) config_request.state=REQ_IDLE;
+    ok=config_request.state==REQ_IDLE;
+    taskEXIT_CRITICAL();
+    return ok;
+}
 /** @brief Diagnostic counters for the debugger: queue overflows, lost FIFO frames, bus-off events, foreign replies. */
 volatile uint32_t dimmer_can_rx_dropped, dimmer_can_hw_lost, dimmer_can_bus_offs, dimmer_can_reply_mismatch;
 /** @brief Request id of the last command submitted by the CAN task. */
@@ -119,27 +182,30 @@ static bool enable_can(void) {
  * @brief CAN task body.
  *
  * Loads the stored N2K settings (suspends itself if the store is unusable), builds the
- * identity (NAME unique number from the UID hash if DIMMER_CAN_UNIQUE_NUMBER is 0,
- * serial = UID), starts the node and runs the loop described in the file header.
+ * identity (NAME unique number from the serial number if DIMMER_CAN_UNIQUE_NUMBER is 0,
+ * model serial code = serial number, device_id.h), starts the node and runs the loop
+ * described in the file header.
  * @param arg Unused.
  */
 static void run(void *arg) {
     (void)arg;
+    uint32_t uid[3]={*(volatile uint32_t *)(UID_BASE),*(volatile uint32_t *)(UID_BASE+4u),*(volatile uint32_t *)(UID_BASE+8u)};
+    uint32_t serial=device_serial(uid);
+    char default_name[DEVICE_NAME_MAX+1u];device_default_name(serial,default_name);
     n2k_settings settings={0};settings.address=DIMMER_CAN_PREFERRED_ADDRESS;
-    strcpy(settings.description1,"LED Dimmer");strcpy(settings.description2,"4 channels");
+    strcpy(settings.description1,default_name);strcpy(settings.description2,"4 channels");
     store_result loaded;
     do {loaded=storage_n2k_load(&settings);if(loaded==STORE_NOT_READY)vTaskDelay(pdMS_TO_TICKS(5));}
     while(loaded==STORE_NOT_READY);
+    /* Empty or old factory description (firmware <= 0.2.0): the device name is the factory name. */
+    if(!settings.description1[0] || !strcmp(settings.description1,DEVICE_NAME_LEGACY))strcpy(settings.description1,default_name);
+    publish_name(settings.description1);
     if(loaded!=STORE_OK && loaded!=STORE_EMPTY && loaded!=STORE_NOT_FOUND)vTaskSuspend(NULL);
     n2k_identity identity={0};identity.manufacturer=DIMMER_CAN_MANUFACTURER;
     identity.unique_number=DIMMER_CAN_UNIQUE_NUMBER;
-    uint32_t uid[3]={*(volatile uint32_t *)(UID_BASE),*(volatile uint32_t *)(UID_BASE+4u),*(volatile uint32_t *)(UID_BASE+8u)};
-    if(identity.unique_number==0) {
-        uint32_t hash=2166136261u;
-        for(unsigned i=0;i<3;i++)for(unsigned j=0;j<4;j++)hash=(hash^((uid[i]>>(j*8))&255u))*16777619u;
-        identity.unique_number=hash&0x1fffffu; /* Lab fallback only; collision detection still applies. */
-    }
-    (void)snprintf(identity.serial,sizeof identity.serial,"%08lX%08lX%08lX",(unsigned long)uid[0],(unsigned long)uid[1],(unsigned long)uid[2]);
+    /* Not guaranteed unique (21 of 32 bits); the address claim still detects a duplicate NAME. */
+    if(identity.unique_number==0)identity.unique_number=device_n2k_unique(serial);
+    device_serial_text(serial,identity.serial);
     identity.product_code=1;
     identity.device_class=30;identity.device_function=140;identity.industry=4;
     identity.channels=DIMMER_CHANNELS;identity.dimmable_mask=15;
@@ -183,9 +249,15 @@ static void run(void *arg) {
             n2k_receive(&node,&f,now_ms());
             can_bridge_publish(&bridge);
         }
+        serve_config();
         can_bridge_publish(&bridge);n2k_poll(&node,now_ms());
         (void)storage_n2k_poll(&node,&persisted);
-        if(node.revision!=seen_revision){seen_revision=node.revision;changed=now;}
+        if(node.revision!=seen_revision) {
+            seen_revision=node.revision;changed=now;
+            publish_name(node.settings.description1);
+        }
+        published_address=node.state==N2K_READY ? node.address : N2K_NULL;
+        publish_info();
         if(node.settings_dirty && (uint32_t)(now-changed)>=10000u && (uint32_t)(now-attempt)>=1000u) {
             attempt=now;(void)storage_n2k_submit(&node);
         }
@@ -206,6 +278,31 @@ static void run(void *arg) {
 /* Public API: see can_runtime.h. Activity = frame within the last 80 ms. */
 bool can_runtime_error(void) {return failed;}
 bool can_runtime_activity(uint32_t now) {return activity_seen && (uint32_t)(now-last_activity)<80u;}
+uint8_t can_runtime_address(void) {return published_address;}
+bool can_runtime_name(char out[25]) {
+    if(!out || !name_ready)return false;
+    taskENTER_CRITICAL();memcpy(out,published_name,sizeof published_name);taskEXIT_CRITICAL();
+    return true;
+}
+bool can_runtime_n2k_info(can_n2k_info *out) {
+    if(!out || !info_ready) return false;
+    taskENTER_CRITICAL(); *out=published_info; taskEXIT_CRITICAL();
+    return true;
+}
+can_config_result can_runtime_set_name(const char *name, unsigned length) {
+    if(!name || !length || length>DEVICE_NAME_MAX) return CAN_CONFIG_INVALID;
+    if(!info_ready) return CAN_CONFIG_NOT_READY;
+    if(!take_slot()) return CAN_CONFIG_BUSY;
+    config_request.kind=REQ_NAME; memcpy(config_request.name,name,length); config_request.name[length]=0;
+    return submit_config();
+}
+can_config_result can_runtime_set_n2k(uint8_t address, uint8_t device_instance, uint8_t system_instance) {
+    if(!info_ready) return CAN_CONFIG_NOT_READY;
+    if(!take_slot()) return CAN_CONFIG_BUSY;
+    config_request.kind=REQ_N2K; config_request.address=address;
+    config_request.device_instance=device_instance; config_request.system_instance=system_instance;
+    return submit_config();
+}
 bool can_runtime_start(void) {
     can=mx_fdcan1_gethandle();GPIOB->BSRR=1u<<14;
     rx=xQueueCreateStatic(DIMMER_CAN_RX_DEPTH,sizeof(n2k_frame),rx_memory,&rx_tcb);

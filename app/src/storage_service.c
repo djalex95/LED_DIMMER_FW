@@ -3,13 +3,14 @@
  * @brief Storage task: the only user of the M24C04 EEPROM (I2C1).
  *
  * At start the task opens the settings store and caches the stored values of
- * both clients (dimmer, NMEA 2000). Afterwards it executes write requests from
+ * all clients (dimmer, NMEA 2000, output configuration). Afterwards it executes write requests from
  * a queue, one inflight request per client, and reports the result in a
  * per-client completion queue. The EEPROM write protect (PC8) is released only
  * while a write runs.
  */
 #include "storage_service.h"
 #include "dimmer_storage.h"
+#include "output_config.h"
 #include "n2k_m24c04.h"
 #include "mx_i2c1.h"
 #include "FreeRTOS.h"
@@ -19,17 +20,18 @@
 /** @brief Queued write request. */
 typedef struct { settings_value value; uint32_t revision; } request;
 /* Store state; written by the worker task only (boot values under critical section). */
+#define CLIENTS 3u /**< dimmer, N2K, output configuration */
 static settings_store store;
-static settings_value boot_values[2];
+static settings_value boot_values[CLIENTS];
 static store_result boot_status=STORE_NOT_READY;
-static bool busy[2], initialized;
+static bool busy[CLIENTS], initialized;
 static StaticTask_t task_control;
 static StackType_t task_stack[2048];
-static QueueHandle_t requests, completions[2];
-static StaticQueue_t request_control,completion_control[2];
-static uint8_t request_memory[4*sizeof(request)],completion_memory[2][sizeof(storage_completion)];
-/** @brief Maps a settings key to the client index (0 dimmer, 1 N2K, -1 unknown). */
-static int client(uint8_t key){return key==SETTINGS_KEY_DIMMER ? 0 : key==SETTINGS_KEY_N2K ? 1 : -1;}
+static QueueHandle_t requests, completions[CLIENTS];
+static StaticQueue_t request_control,completion_control[CLIENTS];
+static uint8_t request_memory[4*sizeof(request)],completion_memory[CLIENTS][sizeof(storage_completion)];
+/** @brief Maps a settings key to the client index (0 dimmer, 1 N2K, 2 output configuration, -1 unknown). */
+static int client(uint8_t key){return key==SETTINGS_KEY_DIMMER ? 0 : key==SETTINGS_KEY_N2K ? 1 : key==SETTINGS_KEY_OUTPUT ? 2 : -1;}
 /* EEPROM adapter for n2k_m24c04 on top of the HAL2 I2C master API. The HAL2 timeout covers the whole
    transfer: a 256-byte read takes ~23 ms at 100 kHz, so reads get 100 ms; 16-byte page writes keep 20 ms. */
 static bool read_page(void *ctx,uint8_t dev,uint8_t addr,uint8_t *out,size_t len){
@@ -56,9 +58,13 @@ static bool write_bytes(void *ctx,uint16_t off,const uint8_t *in,size_t n){
     bool ok=n2k_m24c04_write(ctx,off,in,n);
     GPIOC->BSRR=1u<<8;return ok;
 }
-/** @brief Checks that the stored records of both clients decode; makes the store read-only otherwise. */
+/** @brief Checks that the stored records of all clients decode; makes the store read-only otherwise. */
 static store_result validate_loaded(void){
-    settings_value v;dimmer_snapshot d;n2k_settings n;
+    settings_value v;dimmer_snapshot d;n2k_settings n;output_config o;
+    if(settings_get(&store,SETTINGS_KEY_OUTPUT,&v)==STORE_OK){
+        if(v.schema!=OUTPUT_CONFIG_SCHEMA)return STORE_UNSUPPORTED;
+        if(!output_config_decode(&v,&o))return STORE_CORRUPT;
+    }
     if(settings_get(&store,SETTINGS_KEY_DIMMER,&v)==STORE_OK){
         if(v.schema!=1)return STORE_UNSUPPORTED;
         if(!dimmer_storage_decode(&v,&d))return STORE_CORRUPT;
@@ -89,7 +95,7 @@ static void worker(void *arg){
     /* A transient I2C fault at power-up must not disable storage until the next reset. */
     for(unsigned retry=0;r==STORE_IO_ERROR && retry<5u;retry++){vTaskDelay(pdMS_TO_TICKS(20));r=open_store(io);}
     taskENTER_CRITICAL();
-    if(r==STORE_OK){(void)settings_get(&store,SETTINGS_KEY_DIMMER,&boot_values[0]);(void)settings_get(&store,SETTINGS_KEY_N2K,&boot_values[1]);}
+    if(r==STORE_OK){(void)settings_get(&store,SETTINGS_KEY_DIMMER,&boot_values[0]);(void)settings_get(&store,SETTINGS_KEY_N2K,&boot_values[1]);(void)settings_get(&store,SETTINGS_KEY_OUTPUT,&boot_values[2]);}
     boot_status=r;taskEXIT_CRITICAL();
     for(;;){
         request req;if(xQueueReceive(requests,&req,portMAX_DELAY)!=pdPASS)continue;
@@ -108,8 +114,8 @@ static void worker(void *arg){
 bool storage_service_start(void){
     if(initialized)return false;
     requests=xQueueCreateStatic(4,sizeof(request),request_memory,&request_control);
-    for(unsigned i=0;i<2;i++)completions[i]=xQueueCreateStatic(1,sizeof(storage_completion),completion_memory[i],&completion_control[i]);
-    if(!requests || !completions[0] || !completions[1])return false;
+    for(unsigned i=0;i<CLIENTS;i++)completions[i]=xQueueCreateStatic(1,sizeof(storage_completion),completion_memory[i],&completion_control[i]);
+    if(!requests || !completions[0] || !completions[1] || !completions[2])return false;
     initialized=true;
     return xTaskCreateStatic(worker,"Storage",2048,0,1,task_stack,&task_control)!=NULL;
 }
@@ -122,8 +128,9 @@ store_result storage_service_boot(uint8_t key,settings_value *out){
 bool storage_service_submit(const settings_value *v,uint32_t revision){
     if(!v)return false;
     int i=client(v->key);if(i<0)return false;
-    dimmer_snapshot d;n2k_settings n;
+    dimmer_snapshot d;n2k_settings n;output_config o;
     if(i==0 && !dimmer_storage_decode(v,&d))return false;
+    if(i==2 && !output_config_decode(v,&o))return false;
     if(i==1 && !n2k_settings_decode(&n,v->schema,v->data,v->length))return false;
     taskENTER_CRITICAL();bool allowed=initialized && !busy[i] && (boot_status==STORE_OK || boot_status==STORE_EMPTY);
     if(allowed) { busy[i]=true; }

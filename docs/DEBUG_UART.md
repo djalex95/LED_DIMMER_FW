@@ -1,6 +1,6 @@
 # Debug-UART (J11): Anschluss und Befehlsreferenz
 
-Stand 11.12.2026 (Befehle `ble` und `load` ergänzt), App 0.2.0-dev, Bootloader 1.1.0-dev. Der Debug-UART ist eine Hilfe für die ersten Hardwaretests. Er ist nur in Debug-Builds enthalten; ein Release (`DIMMER_RELEASE=ON`, GitHub-Workflow) enthält den Code nicht.
+Stand 13.12.2026 (`ble` zeigt den BLE-Treiber), App 0.2.0-dev, Bootloader 1.1.0-dev. Seit 13.12.2026 laufen Strommessung und Überstromschutz in der FW (`unlock` gibt nur noch frei). Der Debug-UART ist eine Hilfe für die ersten Hardwaretests. Er ist nur in Debug-Builds enthalten; ein Release (`DIMMER_RELEASE=ON`, GitHub-Workflow) enthält den Code nicht.
 
 ## 1. Anschluss
 
@@ -74,7 +74,7 @@ Danach setzt der Bootloader USART2 zurück. Im Update-Modus gibt es keine weiter
 === LED-Dimmer App 0.2.0-dev (bootloader interface 1.1.0-dev) ===
 Reset: POR/BOR PIN (RSR 0x........)
 Start: via bootloader (VTOR 0x08012000), R_SENSE 1800 Ohm
-Outputs: ON is locked (bring-up), OFF is real. 'help' lists commands.
+Outputs: bring-up lock, ON needs 'unlock <n>' (or BLE UNLOCK) per channel, OFF is real. 'help' lists commands.
 [0.020] CAN: ERROR
 [0.031] Storage: OK
 [0.250] CAN: ok
@@ -107,11 +107,13 @@ App 0.2.0-dev, uptime 12.345 s, control cycles 2469
 Storage: OK
 CAN: ok, RX dropped 0, HW lost 0, bus-off 0, reply mismatch 0
 Debug UART: TX dropped 0, RX lost 0
-  CH1 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0
-  CH2 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0
-  CH3 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0
-  CH4 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0
+  CH1 ON 40.00 % (LAST 40.00 %, low light 5.00 %) faults 0x0, 412 mA (peak 1030), trip 5000 mA RELEASED
+  CH2 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0, 0 mA (peak 0), trip 5000 mA
+  CH3 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0, 0 mA (peak 0), trip 5000 mA
+  CH4 OFF 100.00 % (LAST 100.00 %, low light 5.00 %, start MAX) faults 0x0, 0 mA (peak 0), trip 5000 mA DISABLED
 ```
+
+Kanalzeile: `start MAX` = Startoption MAX, `RELEASED` = freigegeben (Bring-up-Sperre), `DISABLED` = per Konfiguration deaktiviert (BLE `SET_CONFIG`), Einschalten nicht möglich.
 
 | Feld | Bedeutung |
 |---|---|
@@ -119,7 +121,7 @@ Debug UART: TX dropped 0, RX lost 0
 | Storage | letztes Ergebnis Laden/Speichern EEPROM: OK, EMPTY, CORRUPT, IO ERROR, NOT FOUND, NOT READY … |
 | CAN | `ok` oder `ERROR` (Bus-off, Init), Zähler verworfener/verlorener Frames, Bus-off-Ereignisse, falsch zugeordnete Antworten |
 | Debug UART | wegen vollem Sendepuffer verworfene Zeilen, verlorene Empfangszeichen |
-| CHn | ON/OFF, angesteuerte (bei AUS: zuletzt angesteuerte) Helligkeit, LAST, Low-Light, Fehlerbits (1 Überstrom, 2 Treiber, 4 Ausgang) |
+| CHn | ON/OFF, angesteuerte (bei AUS: zuletzt angesteuerte) Helligkeit, LAST, Low-Light, Fehlerbits (1 Überstrom, 2 Treiber, 4 Ausgang), Strom Mittel-/Spitzenwert (`-` = gerade kein Messwert), Auslösestrom, `RELEASED` = freigegeben |
 
 ### `adc`
 
@@ -239,15 +241,16 @@ Load test CH1 ended: load off (after 12.4 s, IS max. 205 mV = approx. 421 mA)
 - Überwachung im 10-ms-Raster der Konsole: Abschaltung bei IS ≥ 3,0 V (Sättigung = BTS-Fehler/Überstrom) oder Strom über der Grenze; Umrechnung mit R_SENSE wie bei `adc`. Gemessen wird der Augenblickswert; bei kleinem Duty trifft die Messung nicht jede Einschaltphase.
 - Automatisches Ende nach **60 s**. Ebenso bei `load off`, `pwm off`, `diag off`, `reset`, einem neuen `load` und sobald der Dimmer den Ausgang dieses Kanals auf AUS setzt (z. B. AUS über Taster, CAN oder `ch n off`).
 - Am Ende steht der höchste gemessene IS-Wert (Spitzenwert). Während des Tests zeigen `bts` und `mon` die Pegel und Messwerte; die Kanalanzeige `CH:` von `mon` bleibt `-`, weil der Dimmer den Kanal weiter als AUS führt.
+- Abgelehnt, solange ein Kanal desselben BTS über den Dimmer EIN ist. Während des Tests misst die FW diesen BTS nicht selbst (DSEL gehört dem Test).
 - Die Software-Abschaltung ersetzt keine Strombegrenzung am Netzteil. Nur im Debug-Build vorhanden.
 
-### `unlock <n> [mA]` – Bring-up-Sperre eines Kanals aufheben
+### `unlock <n> [mA]` – Kanal freigeben (Bring-up-Sperre)
 
-Hebt die Sperre für Kanal n bis zum nächsten Reset auf. Danach schaltet der Dimmer den Kanal **wirklich**: Taster, `ch`, CAN und die Wiederherstellung nach dem Start setzen BTS-Eingang (IN), DEN/DSEL und den PWM-Duty aus der Helligkeit. Damit lassen sich Taster-Logik, Dimmen, Speichern und Wiederherstellen mit echter Last testen.
+Gibt Kanal n bis zum nächsten Reset frei. Danach schaltet der Dimmer den Kanal **wirklich**: Taster, `ch`, CAN, BLE und die Wiederherstellung nach dem Start setzen BTS-Eingang (IN), DEN und den PWM-Duty aus der Helligkeit. Dasselbe geht über BLE mit `UNLOCK` (docs/BLE_APP_PROTOCOL.md).
 
 ```
 > unlock 1 800
-CH1 unlocked until reset: ON via buttons/ch/CAN is real, trips above 800 mA or IS >= 3000 mV.
+CH1 released until reset: ON via buttons/ch/CAN/BLE is real, trips above 800 mA (peak) or IS >= 3000 mV.
   Fault of CH1 is cleared if it is OFF. A pending restore switches it on within 100 ms.
 CH1: OK
 > ch 1 40
@@ -255,11 +258,13 @@ CH1: command sent (40 %)
 CH1: OK
 ```
 
-- Stromgrenze 100..6000 mA, ohne Angabe **1000 mA**. Solange der Kanal EIN ist, prüft die Konsole IS alle 10 ms wie bei `load`. Bei IS ≥ 3,0 V oder Strom über der Grenze geht IN sofort auf LOW, und der Dimmer verriegelt den Kanal mit Fault (ERR-LED, CAN-Status): `CH1 TRIPPED: ...`. In den ersten 30 ms nach dem Einschalten wird nicht ausgelöst (Einschaltstrom von LED-Netzteilen/Kondensatoren; der BTS7020 begrenzt selbst), der Spitzenwert zählt trotzdem mit. Ein erneutes `unlock n` löscht den Fault (nur bei AUS), ebenso `reset` oder CAN (Op 1).
-- Pro BTS7020 nur ein freigegebener Kanal (CH1 oder CH2, CH3 oder CH4), weil DSEL nur einen IS-Wert zeigt. Ein laufender `load`-Test auf demselben BTS wird beendet, `load` auf einem BTS mit freigegebenem Kanal abgelehnt.
-- Die Freigabe liegt nur im RAM. Nach jedem Reset ist wieder alles gesperrt. `stat` markiert freigegebene Kanäle mit `UNLOCKED`.
+- Strommessung und Überstromschutz laufen seit 13.12.2026 in der FW selbst (`app/src/output_stage.c`), nicht mehr in der Konsole, und gelten für jeden eingeschalteten Kanal. Alle 10 ms misst die FW eine Serie über etwa 1,2 ms (Mittel- und Spitzenwert). Liegt der Spitzenwert zweimal nacheinander über dem Auslösestrom oder ist IS ≥ 3,0 V, geht IN sofort auf LOW und der Dimmer verriegelt den Kanal mit Fault (ERR-LED, CAN, BLE). In den ersten 30 ms nach dem Einschalten wird nicht ausgelöst.
+- Auslösestrom: Werkswert 5000 mA pro Kanal. `unlock n mA` setzt ihn bis zum Reset (1..6000 mA im Debug-Build), ohne Angabe bleibt er, wie er ist. `stat` zeigt ihn als `trip`.
+- Beide Kanäle eines BTS7020 dürfen gleichzeitig freigegeben und eingeschaltet sein. Die FW schaltet DSEL dann abwechselnd um und misst jeden Kanal alle 40 ms.
+- Ein erneutes `unlock n` löscht den Fault (nur bei AUS), ebenso `reset`, CAN (Op 1) oder BLE `RESET_FAULT`.
+- Die Freigabe liegt nur im RAM. Nach jedem Reset ist wieder alles gesperrt. `stat` markiert freigegebene Kanäle mit `RELEASED`.
 - War der Kanal vor dem Start EIN gespeichert, schaltet die Wiederherstellung ihn spätestens 100 ms nach `unlock` ein.
-- Wie bei `load`: Augenblickswert, bei kleinem Duty wird nicht jede Einschaltphase gemessen; ersetzt keine Strombegrenzung am Netzteil. Nur im Debug-Build vorhanden.
+- Die Sperre ist eine Bauoption: CMake `-DDIMMER_BRINGUP_LOCK=OFF` gibt alle Kanäle ab dem Start frei (Schutz bleibt aktiv), Standard ist `ON`.
 
 ### `trace <n> [ms] [us]` – Stromverlauf aufzeichnen
 
@@ -270,7 +275,7 @@ Tastet den IS-Wert von Kanal n (IS_A für CH1/CH2, IS_B für CH3/CH4) eine Zeit 
 - Abtastrate „so schnell wie möglich“ (geschätzt aus der Cube-Konfiguration: ADC-Takt 36 MHz, 289,5 + 12,5 Takte je Rang = 8,4 µs; gewandelt wird nur bis zum IS-Rang): **IS_A ca. 35 kHz** (3 Ränge, ca. 28 µs je Messwert), **IS_B ca. 27 kHz** (4 Ränge, ca. 37 µs). Der wirkliche Wert steht als `rate_hz` in der Kopfzeile. Bei 1-kHz-PWM sind das ca. 27..35 Punkte pro Periode.
 - Puffer: **1024 Messwerte** (4 KiB RAM). Bei voller Rate reicht er für ca. 29 ms (IS_A) bzw. 38 ms (IS_B); danach endet die Aufnahme früher (`stop=buffer_full`), und die Konsole schlägt einen passenden Abtastabstand vor, z. B. `trace 1 1000 977` (1024 Messwerte über 1 s).
 - Zeitstempel in µs aus dem Zykluszähler (DWT CYCCNT, 144 MHz) ab dem ersten Messwert.
-- DEN/DSEL werden wie bei `diag` auf den Kanal gestellt und danach zurückgesetzt. Läuft auf dem Kanal ein `load`-Test, bleiben sie, wie sie sind; bei einem freigegebenen (`unlock`) Kanal bleiben sie danach gesetzt (das setzt der Dimmer beim Einschalten ohnehin). Abgelehnt wird `trace`, wenn auf dem anderen Kanal desselben BTS ein `load`-Test läuft oder er freigegeben ist (DSEL zeigt nur einen IS-Wert).
+- DEN/DSEL werden wie bei `diag` auf den Kanal gestellt und danach zurückgesetzt. Läuft auf dem Kanal ein `load`-Test, bleiben sie, wie sie sind; ist der Kanal über den Dimmer EIN, bleiben sie danach gesetzt. Während der Aufnahme misst die FW diesen BTS nicht selbst, `trace` prüft den Kanal dafür bei jedem Sample gegen Auslösestrom und Sättigung. Abgelehnt wird `trace`, wenn auf dem anderen Kanal desselben BTS ein `load`-Test läuft oder er EIN ist (DSEL zeigt nur einen IS-Wert).
 - Schutz während der Aufnahme: Läuft auf dem Kanal `load` oder ist er freigegeben und EIN, wird **jeder Messwert** gegen dieselben Grenzen geprüft wie bei `load`/`unlock` (IS ≥ 3,0 V, Stromgrenze, `load`-Zeitlimit, 30 ms Austastung nach dem Einschalten bei `unlock`) und genauso abgeschaltet. Alle anderen Kanäle werden weiter alle 10 ms überwacht, auch während der CSV-Ausgabe. Nach einer Abschaltung läuft die Aufnahme weiter und zeigt den Stromabfall.
 - Der Scheduler wird nur für eine Wandlungssequenz (≤ 37 µs) angehalten; Control-, CAN- und Storage-Task laufen weiter. Verzögert ein Interrupt das Auslesen eines Rangs (ADC-Overrun), wird die Sequenz wiederholt (`adc_overruns` in der Ausgabe, Summe in `stat`).
 - Ausgabe: ca. 22 Byte je Zeile, bei 115200 Baud knapp 1 s für die ca. 350 Messwerte der Standarddauer 10 ms, ca. 2 s für einen vollen Puffer. Die Konsole wartet auf Platz im Sendepuffer, es gehen keine Zeilen verloren. **`q` oder Strg+C bricht die Ausgabe ab** (`# aborted`). Während der Ausgabe werden keine Befehle angenommen.
@@ -307,30 +312,25 @@ $py = 'C:/Program Files/KiCad/10.0/bin/python.exe'
 
 Das Skript schreibt eine eigenständige HTML-Seite (SVG: Strom in mA über Zeit in ms, Gitter, Mittelwertlinie, min/mean/max, Kanal und Rate aus der Kopfzeile, Fadenkreuz mit Messwert beim Überfahren, CSV-Download) neben die Eingabedatei bzw. nach `%TEMP%\trace_<Datum>_<Zeit>.html` und öffnet sie im Browser. Optionen: `-o datei.html`, `--no-open`, `--help`. Ohne Datei liest es stdin, wenn etwas hineingeleitet wird (`Get-Content t.txt | & $py tools\plot_trace.py`), sonst die Zwischenablage (`Get-Clipboard`).
 
-### `ble`, `ble on`, `ble off`, `ble state` – Proteus IV
+### `ble` und `ble reset` – BLE-Treiber (Proteus IV)
 
-Die App hält das Modul bis zum BLE-Treiber im Reset (/RESET = PA15 LOW, UART_ENABLE = PC10 HIGH = aus). Diese Befehle steuern das Modul direkt (USART1 115200 8N1 mit RTS/CTS, Registerzugriff, Protokoll laut Proteus-IV-Handbuch).
+Seit 13.12.2026 betreibt der BLE-Treiber (`app/src/ble_runtime.c`) das Modul selbst: Start im Command-Mode, Gerätename setzen, App-Protokoll auf dem Datenkanal (siehe [BLE_APP_PROTOCOL.md](BLE_APP_PROTOCOL.md)). Die Konsole greift deshalb nicht mehr direkt auf USART1 zu, sie zeigt nur den Zustand des Treibers.
 
 | Befehl | Wirkung |
 |---|---|
-| `ble` | Pegel von /RESET, UART_EN, MODE_0/1, LED_0 (PC6), LED_1 (PC7), CTS/RTS |
-| `ble on` | MODE_0/1 LOW (Command-Mode), UART_EN LOW, 10 ms Reset-Puls, dann Reset frei; zeigt 1 s lang empfangene Bytes |
-| `ble state` | sendet `CMD_GETSTATE_REQ` (`02 01 00 00 03`) und zeigt die Antwort 300 ms lang |
-| `ble off` | Modul wieder in Reset, UART aus |
+| `ble` | Zustand, beworbener Name, Modulstarts, Verbindung (Connection-ID, maximale Nutzlast), Zähler für Nachrichten und Fehler, Pegel von /RESET, UART_EN, MODE_0/1, LED_0, LED_1 |
+| `ble reset` | Modul neu starten (Reset-Puls, Namensprüfung) |
 
 ```
-> ble on
-BLE: reset released, waiting 1 s for startup message
-  6 Bytes: 02 81 01 00 01 83
-  STARTUP_IND, mode 0x01
-  D16 (LED_0) should blink now (advertising, 1 s on/off), name in nRF Connect e.g. "Proteus-IV"
-> ble state
-BLE: GETSTATE_REQ sent
-  8 Bytes: 02 41 03 00 00 01 01 40
-  GETSTATE_CNF: status 0x00, mode 0x01, info 0x01
+> ble
+BLE: READY (advertising), name "LED-Dimmer-3FA9C21B", starts 1
+     messages RX 0 TX 0 dropped 0, frame errors 0, UART errors 0
+     /RESET (PA15) 1, UART_EN (PC10, 0 = on) 0, MODE_0 0, MODE_1 0, LED_0 (PC6) 1, LED_1 (PC7) 0
 ```
 
-Erwartet: `STARTUP_IND` (0x81) nach dem Reset, `GETSTATE_CNF` (0x41) mit Status 0x00, Modus 0x01 (Command-Mode), Info 0x01 (Advertising). D16 (LED_0) blinkt beim Advertising, D15 (LED_1) leuchtet bei bestehender Verbindung. `no response` bzw. `send blocked (CTS from module missing?)`: Versorgung, Lötstellen und RTS/CTS-Leitungen (PA11/PA12 ↔ IC1 Pin 16/17) prüfen. Ein laufender `load`-Test wird auch während des Wartens überwacht.
+Zustände: `STARTING` (Reset frei, warten auf `CMD_STARTUP_IND`), `CONFIG` (Name lesen/schreiben), `READY (advertising)`, `CONNECTED`, `LINK OPEN` (App hat Notify eingeschaltet, Datenkanal offen), `ERROR (no answer)` (drei Starts ohne Antwort, neuer Versuch alle 10 s). Mit `log on` erscheinen Zustandswechsel als `[t] BLE: advertising` usw.
+
+Beim ersten Start mit dieser FW schreibt der Treiber den Namen `LED-Dimmer-<SN>` ins Modul (Modul-Flash, das Modul startet dabei einmal neu, `starts 2`). Danach wird nur noch bei einer Namensänderung geschrieben.
 
 ### `reset`
 

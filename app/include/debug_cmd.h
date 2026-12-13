@@ -27,9 +27,9 @@ typedef enum {
     DEBUG_CMD_MON,     /**< mon: periodic status line every value ms (0 = off). */
     DEBUG_CMD_LOG,     /**< log: event output on (value 1) or off (value 0). */
     DEBUG_CMD_RESET,   /**< reset: software reset. */
-    DEBUG_CMD_BLE,     /**< ble: Proteus IV reset/UART (value: DEBUG_BLE_*). */
+    DEBUG_CMD_BLE,     /**< ble: BLE driver state, module restart (value: DEBUG_BLE_*). */
     DEBUG_CMD_LOAD,    /**< load: bench load test of one channel (BTS + PWM), channel = -1: off. */
-    DEBUG_CMD_UNLOCK,  /**< unlock: lift the bring-up guard of one channel until reset (limit = trip current). */
+    DEBUG_CMD_UNLOCK,  /**< unlock: release the output stage of one channel until reset (limit = new trip current, 0 = keep). */
     DEBUG_CMD_TRACE,   /**< trace: fast IS recording of one channel (value = duration ms, limit = sample interval us). */
     DEBUG_CMD_UNKNOWN, /**< Unknown command word. */
     DEBUG_CMD_BAD_ARGS /**< Known command, wrong or missing arguments. */
@@ -37,10 +37,8 @@ typedef enum {
 
 /** @brief Sub-commands of "ble" (debug_cmd::value). */
 enum {
-    DEBUG_BLE_STATUS = 0, /**< ble: pin levels of the module interface. */
-    DEBUG_BLE_ON = 1,     /**< ble on: reset pulse, UART enabled, show the start-up message. */
-    DEBUG_BLE_OFF = 2,    /**< ble off: hold the module in reset, UART disabled. */
-    DEBUG_BLE_STATE = 3   /**< ble state: send CMD_GETSTATE_REQ and show the answer. */
+    DEBUG_BLE_STATUS = 0, /**< ble: driver state, link, counters and pin levels. */
+    DEBUG_BLE_RESET = 1   /**< ble reset: restart the module (reset pulse, name check). */
 };
 
 /** @brief Default current limit of "load" in mA if none is given. */
@@ -60,7 +58,7 @@ typedef struct {
     debug_cmd_kind kind; /**< What to do. */
     int channel;         /**< Zero-based channel 0..3, or -1 for "off"/"all". */
     uint32_t value;      /**< ch/pwm/load: percent 0..100; mon: period in ms; log: 0/1; ble: DEBUG_BLE_*; trace: duration in ms. */
-    uint32_t limit;      /**< load/unlock: current limit in mA (100..DEBUG_LOAD_MAX_MA); trace: sample interval in us (0 = fastest); otherwise 0. */
+    uint32_t limit;      /**< load/unlock: current limit in mA (100..DEBUG_LOAD_MAX_MA, unlock without limit: 0); trace: sample interval in us (0 = fastest); otherwise 0. */
 } debug_cmd;
 
 /** @brief Longest accepted command line without terminator. */

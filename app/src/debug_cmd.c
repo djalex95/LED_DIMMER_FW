@@ -151,9 +151,7 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         break;
     case DEBUG_CMD_BLE:
         if(n==1u) { c.value=DEBUG_BLE_STATUS; c.kind=kind; }
-        else if(n==2u && same(w[1],"on")) { c.value=DEBUG_BLE_ON; c.kind=kind; }
-        else if(n==2u && same(w[1],"off")) { c.value=DEBUG_BLE_OFF; c.kind=kind; }
-        else if(n==2u && same(w[1],"state")) { c.value=DEBUG_BLE_STATE; c.kind=kind; }
+        else if(n==2u && same(w[1],"reset")) { c.value=DEBUG_BLE_RESET; c.kind=kind; }
         break;
     case DEBUG_CMD_LOAD:
         if(n==2u && same(w[1],"off")) { c.channel=-1; c.kind=kind; }
@@ -164,7 +162,7 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         break;
     case DEBUG_CMD_UNLOCK:
         if((n==2u || n==3u) && channel(w[1],&c.channel)) {
-            c.limit=DEBUG_LOAD_DEFAULT_MA;
+            c.limit=0; /* keep the trip current of the channel */
             if(n==2u || (number(w[2],DEBUG_LOAD_MAX_MA,&c.limit) && c.limit>=100u)) c.kind=kind;
         }
         break;
