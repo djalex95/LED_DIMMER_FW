@@ -12,7 +12,9 @@ set(HAL_DIR "${STM32_PACK_ROOT}/stm32c5xx_hal_drivers/2.1.0/hal")
 set(N2K_DIR "${FW_DIR}/../NMEA2000-STM32")
 
 add_executable(DimmerBoot
- src/boot_image.c src/boot_main.c src/boot_proto.c src/boot_flash.c
+ src/boot_image.c src/boot_main.c src/boot_proto.c src/boot_flash.c src/boot_ble.c
+ # Proteus frame codec and serial number shared with the application (BLE update).
+ "${FW_DIR}/app/src/proteus.c" "${FW_DIR}/app/src/device_id.c"
  "${BOOT_DEVICE_DIR}/startup_stm32c552xx.c" "${BOOT_DEVICE_DIR}/system_stm32c5xx.c"
  # Same clock and CAN configuration as the application (Cube-generated).
  "${GEN_DIR}/generated/hal/mx_rcc.c" "${GEN_DIR}/generated/hal/mx_fdcan1.c"

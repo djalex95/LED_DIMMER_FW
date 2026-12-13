@@ -38,8 +38,13 @@ typedef enum {
 /** @brief Sub-commands of "ble" (debug_cmd::value). */
 enum {
     DEBUG_BLE_STATUS = 0, /**< ble: driver state, link, counters and pin levels. */
-    DEBUG_BLE_RESET = 1   /**< ble reset: restart the module (reset pulse, name check). */
+    DEBUG_BLE_RESET = 1,  /**< ble reset: restart the module (reset pulse, name check). */
+    DEBUG_BLE_UNBOND = 2, /**< ble unbond: delete all bonds stored in the module. */
+    DEBUG_BLE_SECFLAGS = 3 /**< ble secflags <0..9>: write RF_SecFlags (debug_cmd::limit). */
 };
+
+/** @brief Highest RF_SecFlags value of the Proteus-IV ("ble secflags"). */
+#define DEBUG_BLE_SECFLAGS_MAX 9u
 
 /** @brief Default current limit of "load" in mA if none is given. */
 #define DEBUG_LOAD_DEFAULT_MA 1000u
@@ -58,7 +63,7 @@ typedef struct {
     debug_cmd_kind kind; /**< What to do. */
     int channel;         /**< Zero-based channel 0..3, or -1 for "off"/"all". */
     uint32_t value;      /**< ch/pwm/load: percent 0..100; mon: period in ms; log: 0/1; ble: DEBUG_BLE_*; trace: duration in ms. */
-    uint32_t limit;      /**< load/unlock: current limit in mA (100..DEBUG_LOAD_MAX_MA, unlock without limit: 0); trace: sample interval in us (0 = fastest); otherwise 0. */
+    uint32_t limit;      /**< load/unlock: current limit in mA (100..DEBUG_LOAD_MAX_MA, unlock without limit: 0); trace: sample interval in us (0 = fastest); ble secflags: value; otherwise 0. */
 } debug_cmd;
 
 /** @brief Longest accepted command line without terminator. */

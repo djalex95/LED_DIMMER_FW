@@ -56,6 +56,7 @@ enum {
     BLE_OP_SET_NAME=0x23,     /**< Set device name (args: 1..24 ASCII characters). */
     BLE_OP_GET_N2K=0x24,      /**< NMEA 2000 address, instances, NAME. */
     BLE_OP_SET_N2K=0x25,      /**< Set NMEA 2000 address and instances (args: address, device instance, system instance). */
+    BLE_OP_UPDATE=0x30,       /**< Firmware update: one CAN update schema 2 request (CAN_UPDATE_PROTOCOL.md) as arguments, reply bytes as data. */
     BLE_EVT_CHANNEL=0x41,     /**< Channel record changed (or periodic, see SUBSCRIBE). */
     BLE_EVT_STATUS=0x42       /**< Device status changed. */
 };
@@ -83,7 +84,8 @@ enum {
     BLE_CAP_BRINGUP_LOCK=1u<<1,  /**< Build with bring-up guard (outputs need UNLOCK). */
     BLE_CAP_CONFIG=1u<<2,        /**< Configuration operations (0x20..) available. */
     BLE_CAP_UPDATE=1u<<3,        /**< Firmware update over BLE available. */
-    BLE_CAP_PIN=1u<<4            /**< Write access needs pairing/PIN. */
+    BLE_CAP_PIN=1u<<4,           /**< Write access needs pairing/PIN. */
+    BLE_CAP_BOOTLOADER=1u<<5     /**< Answered by the bootloader (update mode): only GET_INFO and UPDATE. */
 };
 
 /** @brief Flag bits of a channel record. */
@@ -142,6 +144,8 @@ typedef struct {
     bool (*get_n2k)(void *, ble_n2k_info *);                    /**< NMEA 2000 information; false if not available. */
     ble_status (*set_n2k)(void *, uint8_t address, uint8_t device_instance, uint8_t system_instance); /**< Validated. */
     void (*status)(void *, ble_device_status *);                /**< Device status. */
+    /** UPDATE: handles one schema 2 request; writes the reply to @p reply (max. @p max bytes) and its length to *reply_len. */
+    ble_status (*update)(void *, const uint8_t *request, size_t length, uint8_t *reply, size_t max, size_t *reply_len);
 } ble_proto_ops;
 
 /** @brief Fixed device information for GET_INFO. */

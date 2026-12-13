@@ -1,6 +1,6 @@
 # Debug-UART (J11): Anschluss und Befehlsreferenz
 
-Stand 13.12.2026 (`ble` zeigt den BLE-Treiber), App 0.2.0-dev, Bootloader 1.1.0-dev. Seit 13.12.2026 laufen Strommessung und Überstromschutz in der FW (`unlock` gibt nur noch frei). Der Debug-UART ist eine Hilfe für die ersten Hardwaretests. Er ist nur in Debug-Builds enthalten; ein Release (`DIMMER_RELEASE=ON`, GitHub-Workflow) enthält den Code nicht.
+Stand 13.12.2026 (`ble` zeigt den BLE-Treiber), App 0.2.0-dev, Bootloader 1.2.0-dev. Seit 13.12.2026 laufen Strommessung und Überstromschutz in der FW (`unlock` gibt nur noch frei). Der Debug-UART ist eine Hilfe für die ersten Hardwaretests. Er ist nur in Debug-Builds enthalten; ein Release (`DIMMER_RELEASE=ON`, GitHub-Workflow) enthält den Code nicht.
 
 ## 1. Anschluss
 
@@ -312,7 +312,7 @@ $py = 'C:/Program Files/KiCad/10.0/bin/python.exe'
 
 Das Skript schreibt eine eigenständige HTML-Seite (SVG: Strom in mA über Zeit in ms, Gitter, Mittelwertlinie, min/mean/max, Kanal und Rate aus der Kopfzeile, Fadenkreuz mit Messwert beim Überfahren, CSV-Download) neben die Eingabedatei bzw. nach `%TEMP%\trace_<Datum>_<Zeit>.html` und öffnet sie im Browser. Optionen: `-o datei.html`, `--no-open`, `--help`. Ohne Datei liest es stdin, wenn etwas hineingeleitet wird (`Get-Content t.txt | & $py tools\plot_trace.py`), sonst die Zwischenablage (`Get-Clipboard`).
 
-### `ble` und `ble reset` – BLE-Treiber (Proteus IV)
+### `ble`, `ble reset`, `ble unbond`, `ble secflags` – BLE-Treiber (Proteus IV)
 
 Seit 13.12.2026 betreibt der BLE-Treiber (`app/src/ble_runtime.c`) das Modul selbst: Start im Command-Mode, Gerätename setzen, App-Protokoll auf dem Datenkanal (siehe [BLE_APP_PROTOCOL.md](BLE_APP_PROTOCOL.md)). Die Konsole greift deshalb nicht mehr direkt auf USART1 zu, sie zeigt nur den Zustand des Treibers.
 
@@ -320,15 +320,22 @@ Seit 13.12.2026 betreibt der BLE-Treiber (`app/src/ble_runtime.c`) das Modul sel
 |---|---|
 | `ble` | Zustand, beworbener Name, Modulstarts, Verbindung (Connection-ID, maximale Nutzlast), Zähler für Nachrichten und Fehler, Pegel von /RESET, UART_EN, MODE_0/1, LED_0, LED_1 |
 | `ble reset` | Modul neu starten (Reset-Puls, Namensprüfung) |
+| `ble unbond` | alle im Modul gespeicherten Kopplungen löschen (läuft, sobald keine Verbindung offen ist); danach müssen Handy/PC neu koppeln |
+| `ble secflags <0..9>` | Sicherheitseinstellung RF_SecFlags ins Modul schreiben (Modul-Flash, Modul startet neu): 0 = ohne Pairing, 1 = Just Works (Pairing nötig, Mindeststufe L2), weitere Werte siehe Proteus-IV-Handbuch |
 
 ```
 > ble
 BLE: READY (advertising), name "LED-Dimmer-3FA9C21B", starts 1
      messages RX 0 TX 0 dropped 0, frame errors 0, UART errors 0
+     security: SecFlags 0, bonds 0, last pairing status 0 level 0 (0 events), passkey requests 0, unbond -1, set -1
      /RESET (PA15) 1, UART_EN (PC10, 0 = on) 0, MODE_0 0, MODE_1 0, LED_0 (PC6) 1, LED_1 (PC7) 0
 ```
 
 Zustände: `STARTING` (Reset frei, warten auf `CMD_STARTUP_IND`), `CONFIG` (Name lesen/schreiben), `READY (advertising)`, `CONNECTED`, `LINK OPEN` (App hat Notify eingeschaltet, Datenkanal offen), `ERROR (no answer)` (drei Starts ohne Antwort, neuer Versuch alle 10 s). Mit `log on` erscheinen Zustandswechsel als `[t] BLE: advertising` usw.
+
+`security`: RF_SecFlags und Zahl der Kopplungen im Modul (beim Start gelesen, -1 = nicht gelesen), Status/Stufe der letzten Pairing-Meldung (`CMD_SECURITY_IND`: 0 ok, 9 Pairing fehlgeschlagen), Passkey-Anfragen des Moduls (beantwortet die FW nicht), Ergebnis des letzten `ble unbond` bzw. `ble secflags` (0 = ok, -2 = keine Antwort). Pairing-Ergebnisse erscheinen im Log als `[t] BLE: pairing/security status 9, level 1`.
+
+**Entwicklungsstand 13.12.2026 (Entscheidung Alex):** SecFlags 0. Mit SecFlags 1 verlangt das Modul für Notify eine Kopplung; Windows (bleak und Einstellungen) koppelt nicht (Status 9), Handys schon. Für den Betrieb kommt später die PIN.
 
 Beim ersten Start mit dieser FW schreibt der Treiber den Namen `LED-Dimmer-<SN>` ins Modul (Modul-Flash, das Modul startet dabei einmal neu, `starts 2`). Danach wird nur noch bei einer Namensänderung geschrieben.
 

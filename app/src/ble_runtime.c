@@ -30,6 +30,7 @@
 #include "output_stage.h"
 #include "dimmer_version.h"
 #include "can_runtime.h"
+#include "can_config.h"
 #include "settings_store.h"
 #include "boot_shared.h"
 #include "FreeRTOS.h"
@@ -61,6 +62,12 @@ static proteus_decoder decoder;
 static ble_proto proto;
 static ble_runtime_info info;          /* written by the task, copied under a critical section */
 static volatile bool restart_request;
+static volatile bool unbond_request;
+static volatile int16_t secflags_request=-1; /* value to write, -1 = none */
+static bool enter_pending;           /* ENTER accepted: reset into the bootloader once the reply left */
+static uint32_t enter_at;
+static bool tx_complete;             /* TXCOMPLETE_RSP: the last message went over the air */
+static uint32_t cnf_at;               /* time of the last DATA_CNF */
 static uint32_t request_id=0x42000000u; /* "B...": BLE requests */
 static char applied_name[DEVICE_NAME_MAX+1u]; /* device name the module was last set to (or refused) */
 
@@ -185,6 +192,24 @@ static ble_status set_n2k(void *ctx, uint8_t address, uint8_t device_instance, u
 }
 /** @brief true for a store result that means the settings could not be loaded or saved. */
 static bool store_bad(store_result s) { return s!=STORE_OK && s!=STORE_EMPTY && s!=STORE_NOT_FOUND && s!=STORE_NOT_READY; }
+/**
+ * @brief UPDATE (op 0x30): schema 2 INFO and ENTER, like on CAN (can_bridge_update()).
+ *
+ * The transfer itself runs in the bootloader; an accepted ENTER resets into it once the
+ * reply has left (DATA_CNF or 300 ms). The link drops then and the app reconnects.
+ */
+static ble_status update(void *ctx, const uint8_t *req, size_t len, uint8_t *reply, size_t max, size_t *reply_len) {
+    (void)ctx;
+    const uint16_t vendor=(uint16_t)(DIMMER_CAN_MANUFACTURER|0x1800u|(4u<<13)); /* industry 4 (marine) */
+    if(max<26u || req[0]!=(uint8_t)vendor || req[1]!=(uint8_t)(vendor>>8)) return BLE_INVALID;
+    can_boot_info boot=can_runtime_boot_info();
+    bool enter=false;
+    size_t n=can_bridge_update(&boot,req,len,reply,&enter);
+    if(!n) return BLE_INVALID;
+    if(enter) { enter_pending=true; enter_at=now_ms(); }
+    *reply_len=n;
+    return BLE_OK;
+}
 static void status(void *ctx, ble_device_status *st) {
     (void)ctx;
     store_result s=dimmer_storage_status;
@@ -215,6 +240,16 @@ static bool wait_frame(uint8_t cmd, uint32_t timeout_ms) {
 }
 /** @brief Sets the published driver state. */
 static void set_state(ble_module_state s) { taskENTER_CRITICAL(); info.state=s; taskEXIT_CRITICAL(); }
+/** @brief Reads RF_SecFlags and the number of bonded devices (debug information only). */
+static void read_security(void) {
+    uint8_t index=PROTEUS_SETTING_SECFLAGS;
+    int16_t flags=-1, bonds=-1;
+    if(send_cmd(PROTEUS_CMD_GET_REQ,&index,1u) && wait_frame(PROTEUS_CMD_GET_CNF,CNF_TIMEOUT_MS) &&
+       decoder.frame.length>=2u && decoder.frame.payload[0]==0u) flags=decoder.frame.payload[1];
+    if(send_cmd(PROTEUS_CMD_GETBONDS_REQ,NULL,0u) && wait_frame(PROTEUS_CMD_GETBONDS_CNF,CNF_TIMEOUT_MS) &&
+       decoder.frame.length>=2u && decoder.frame.payload[0]==0u) bonds=decoder.frame.payload[1];
+    taskENTER_CRITICAL(); info.sec_flags=flags; info.bonds=bonds; taskEXIT_CRITICAL();
+}
 /**
  * @brief Starts the module and makes it advertise the device name.
  * @return true when the module runs with the right name.
@@ -249,6 +284,7 @@ static bool module_start(void) {
             }
         } else memcpy(current,name,n+1u);
         taskENTER_CRITICAL(); memcpy(info.name,current,sizeof info.name); taskEXIT_CRITICAL();
+        read_security();
         set_state(BLE_MODULE_READY);
         return true;
     }
@@ -280,8 +316,18 @@ static void handle_frame(const proteus_frame *f, bool *tx_pending, uint8_t *resp
     case PROTEUS_CMD_DISCONNECT_IND:
         if(f->length>=1u && p[0]==info.conn_id) { *tx_pending=false; *response_len=0; set_state(BLE_MODULE_READY); }
         break;
-    case PROTEUS_CMD_DATA_CNF:
-        *tx_pending=false;
+    case PROTEUS_CMD_SECURITY_IND: /* payload: connection id, status, level */
+        if(f->length>=3u) { info.security_status=p[1]; info.security_level=p[2]; info.security_events++; }
+        break;
+    case PROTEUS_CMD_PASSKEY_IND:
+    case PROTEUS_CMD_DISPLAY_PASSKEY_IND:
+        info.passkey_events++; /* not answered: the dimmer has no keyboard/display, pairing then times out */
+        break;
+    case PROTEUS_CMD_TXCOMPLETE_RSP:
+        tx_complete=true;
+        break;
+    case PROTEUS_CMD_DATA_CNF: /* accepted by the module; TXCOMPLETE_RSP follows when it was sent */
+        *tx_pending=false; cnf_at=now_ms();
         if(f->length>=1u && p[0]!=0u) info.tx_dropped++;
         break;
     case PROTEUS_CMD_DATA_IND:
@@ -292,12 +338,13 @@ static void handle_frame(const proteus_frame *f, bool *tx_pending, uint8_t *resp
             *response_len=ble_proto_handle(&proto,p+2,f->length-2u,response+1,info.max_payload,now_ms());
         }
         break;
-    default: break; /* TXCOMPLETE_RSP, SECURITY_IND, ... */
+    default: break;
     }
 }
 /** @brief Sends one app message on the open link. */
 static bool send_message(uint8_t *buf, size_t len) {
     buf[0]=info.conn_id; /* DATA_REQ payload: connection id, data */
+    tx_complete=false;
     if(!send_cmd(PROTEUS_CMD_DATA_REQ,buf,(uint16_t)(len+1u))) { info.tx_dropped++; return false; }
     info.tx_messages++;
     return true;
@@ -309,9 +356,10 @@ static bool send_message(uint8_t *buf, size_t len) {
 static void run(void *arg) {
     (void)arg;
     uint32_t uid[3]={*(volatile uint32_t *)(UID_BASE),*(volatile uint32_t *)(UID_BASE+4u),*(volatile uint32_t *)(UID_BASE+8u)};
-    ble_proto_ops ops={0,execute,state,released,current,unlock,output_config_get,set_config,get_name,set_name,get_n2k,set_n2k,status};
+    ble_proto_ops ops={0,execute,state,released,current,unlock,output_config_get,set_config,get_name,set_name,get_n2k,set_n2k,status,update};
     ble_info device={DIMMER_APP_VERSION,boot_version(),device_serial(uid),
-        (uint16_t)(BLE_CAP_CURRENT | BLE_CAP_CONFIG | (output_stage_has_lock() ? BLE_CAP_BRINGUP_LOCK : 0u))};
+        (uint16_t)(BLE_CAP_CURRENT | BLE_CAP_CONFIG | (can_runtime_boot_info().boot_present ? BLE_CAP_UPDATE : 0u) |
+                   (output_stage_has_lock() ? BLE_CAP_BRINGUP_LOCK : 0u))};
     ble_proto_init(&proto,&ops,&device);
     USART1->ICR=USART_ICR_ORECF|USART_ICR_FECF|USART_ICR_NECF;
     USART1->CR1|=USART_CR1_TE|USART_CR1_RE|USART_CR1_UE|USART_CR1_RXNEIE_RXFNEIE;
@@ -331,10 +379,36 @@ static void run(void *arg) {
             }
             uint32_t now=now_ms();
             if(tx_pending && (uint32_t)(now-tx_at)>=CNF_TIMEOUT_MS) { tx_pending=false; info.tx_dropped++; }
+            /* ENTER accepted: reset into the bootloader once its reply went over the air (TXCOMPLETE_RSP, or
+             * 250 ms after DATA_CNF); DATA_CNF alone only means the module queued it. At most 1.5 s. */
+            if(enter_pending && ((!response_len && !tx_pending && (tx_complete || (uint32_t)(now-cnf_at)>=250u)) ||
+                                 (uint32_t)(now-enter_at)>=1500u))
+                can_runtime_enter_bootloader();
             if(info.state==BLE_MODULE_LINK_OPEN && !tx_pending) {
                 size_t n;
                 if(response_len) { n=response_len; response_len=0; tx_pending=send_message(response,n); tx_at=now; }
                 else if((n=ble_proto_poll_event(&proto,event+1,info.max_payload,now))!=0u) { tx_pending=send_message(event,n); tx_at=now; }
+            }
+            /* Debug console "ble unbond": delete all bonds while no link is open, then re-read the count. */
+            if(unbond_request && info.state==BLE_MODULE_READY) {
+                unbond_request=false;
+                int16_t r=-2;
+                if(send_cmd(PROTEUS_CMD_DELETEBONDS_REQ,NULL,0u) && wait_frame(PROTEUS_CMD_DELETEBONDS_CNF,CNF_TIMEOUT_MS) && decoder.frame.length>=1u)
+                    r=decoder.frame.payload[0];
+                taskENTER_CRITICAL(); info.unbond_result=r; taskEXIT_CRITICAL();
+                read_security();
+            }
+            /* Debug console "ble secflags <n>": the module stores the setting and restarts. */
+            if(secflags_request>=0 && info.state==BLE_MODULE_READY) {
+                uint8_t req[2]={PROTEUS_SETTING_SECFLAGS,(uint8_t)secflags_request};
+                secflags_request=-1;
+                int16_t r=-2;
+                if(send_cmd(PROTEUS_CMD_SET_REQ,req,2u) && wait_frame(PROTEUS_CMD_SET_CNF,CNF_TIMEOUT_MS) && decoder.frame.length>=1u) {
+                    r=decoder.frame.payload[0];
+                    if(r==0 && wait_frame(PROTEUS_CMD_STARTUP_IND,STARTUP_TIMEOUT_MS)) info.starts++;
+                }
+                taskENTER_CRITICAL(); info.secflags_result=r; taskEXIT_CRITICAL();
+                read_security();
             }
             /* Name changed (NMEA 2000 or later the app): apply when no link is open (module restarts). */
             if(info.state==BLE_MODULE_READY && can_runtime_name(name) && strcmp(name,applied_name)) break;
@@ -347,6 +421,7 @@ static void run(void *arg) {
 
 /* Public API: see ble_runtime.h. */
 bool ble_runtime_start(void) {
+    info.sec_flags=-1; info.bonds=-1; info.unbond_result=-1; info.secflags_result=-1;
     module_off();
     task=xTaskCreateStatic(run,"BLE",1024,NULL,2,stack,&tcb);
     return task!=NULL;
@@ -356,3 +431,5 @@ void ble_runtime_get_info(ble_runtime_info *out) {
     taskENTER_CRITICAL(); *out=info; taskEXIT_CRITICAL();
 }
 void ble_runtime_restart(void) { restart_request=true; }
+void ble_runtime_unbond(void) { unbond_request=true; }
+void ble_runtime_set_secflags(uint8_t flags) { secflags_request=flags; }

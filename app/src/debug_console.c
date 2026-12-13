@@ -202,7 +202,8 @@ static void help(void) {
         "  mon <ms>        status line every ms (100..10000, 0 = off)\r\n"
         "  log on|off      events (buttons, channels, storage, CAN)\r\n");
     out("  reset           restart\r\n");
-    out("  ble [reset]     BLE driver state and counters, restart the module\r\n"
+    out("  ble [reset|unbond]  BLE driver state and counters, restart the module, delete all bonds\r\n"
+        "  ble secflags <0..9>  write Proteus RF_SecFlags (0 = no pairing, 1 = Just Works)\r\n"
         "  load <n> <0..100> [mA], load off  load test: BTS ON + PWM, max. 60 s, trips above mA (default 1000)\r\n");
     out("  unlock <n> [mA]  release channel n until reset (bring-up lock), optional new trip current in mA\r\n");
     out("  trace <n> [ms] [us]  record IS of channel n for ms (1..1000, default 10) every us (0 = fastest), print CSV\r\n");
@@ -512,8 +513,10 @@ static void trace_cmd(int ch, uint32_t ms, uint32_t us) {
 /** @brief Level of input pin @p pin of port @p p (IDR). */
 static unsigned idr(const GPIO_TypeDef *p, unsigned pin) { return (p->IDR>>pin)&1u; }
 /** @brief "ble": state of the BLE driver (ble_runtime.c), or restart of the module. */
-static void ble_cmd(uint32_t sub) {
+static void ble_cmd(uint32_t sub, uint32_t arg) {
     if(sub==DEBUG_BLE_RESET) { ble_runtime_restart(); out("BLE: module restart requested\r\n"); return; }
+    if(sub==DEBUG_BLE_SECFLAGS) { ble_runtime_set_secflags((uint8_t)arg); out("BLE: SecFlags %lu requested (module restarts; see 'ble')\r\n",(unsigned long)arg); return; }
+    if(sub==DEBUG_BLE_UNBOND) { ble_runtime_unbond(); out("BLE: delete bonds requested (runs when no link is open; see 'ble')\r\n"); return; }
     static const char *const state[]={"OFF","STARTING","CONFIG","READY (advertising)","CONNECTED","LINK OPEN","ERROR (no answer)"};
     ble_runtime_info b;
     ble_runtime_get_info(&b);
@@ -521,6 +524,8 @@ static void ble_cmd(uint32_t sub) {
     if(b.state>=BLE_MODULE_CONNECTED && b.state<=BLE_MODULE_LINK_OPEN) out("     connection %u, max. payload %u bytes\r\n",b.conn_id,b.max_payload);
     out("     messages RX %lu TX %lu dropped %lu, frame errors %lu, UART errors %lu\r\n",(unsigned long)b.rx_messages,
         (unsigned long)b.tx_messages,(unsigned long)b.tx_dropped,(unsigned long)b.frame_errors,(unsigned long)b.uart_errors);
+    out("     security: SecFlags %d, bonds %d, last pairing status %u level %u (%lu events), passkey requests %lu, unbond %d, set %d\r\n",
+        b.sec_flags,b.bonds,b.security_status,b.security_level,(unsigned long)b.security_events,(unsigned long)b.passkey_events,b.unbond_result,b.secflags_result);
     out("     /RESET (PA15) %u, UART_EN (PC10, 0 = on) %u, MODE_0 %u, MODE_1 %u, LED_0 (PC6) %u, LED_1 (PC7) %u\r\n",
         odr(GPIOA,15),odr(GPIOC,10),odr(GPIOC,11),odr(GPIOC,12),idr(GPIOC,6),idr(GPIOC,7));
 }
@@ -544,7 +549,7 @@ static void execute(const char *line) {
     case DEBUG_CMD_DIAG: diag_cmd(c.channel); break;
     case DEBUG_CMD_MON: monitor_ms=c.value; monitor_last=now_ms(); out("Monitor %s\r\n",c.value ? "on" : "off"); break;
     case DEBUG_CMD_LOG: log_on=c.value!=0u; out("Events %s\r\n",log_on ? "on" : "off"); break;
-    case DEBUG_CMD_BLE: ble_cmd(c.value); break;
+    case DEBUG_CMD_BLE: ble_cmd(c.value,c.limit); break;
     case DEBUG_CMD_LOAD: load_cmd(c.channel,c.value,c.limit); break;
     case DEBUG_CMD_UNLOCK: unlock_cmd(c.channel,c.limit); break;
     case DEBUG_CMD_TRACE: trace_cmd(c.channel,c.value,c.limit); break;
@@ -589,6 +594,7 @@ static void events(void) {
     static uint32_t saves;
     static bool can_error, first=true;
     static ble_module_state ble_state=BLE_MODULE_OFF;
+    static uint32_t ble_security, ble_passkey;
     uint32_t t=now_ms();
     ble_runtime_info b; ble_runtime_get_info(&b);
     uint8_t mask=(uint8_t)((~GPIOA->IDR>>4)&15u);
@@ -623,6 +629,14 @@ static void events(void) {
         static const char *const text[]={"off","starting","config","advertising","connected","link open","ERROR (no answer)"};
         out("[%lu.%03lu] BLE: %s\r\n",(unsigned long)(t/1000u),(unsigned long)(t%1000u),(unsigned)b.state<sizeof text/sizeof text[0] ? text[b.state] : "?");
         ble_state=b.state;
+    }
+    if(b.security_events!=ble_security) {
+        out("[%lu.%03lu] BLE: pairing/security status %u, level %u\r\n",(unsigned long)(t/1000u),(unsigned long)(t%1000u),b.security_status,b.security_level);
+        ble_security=b.security_events;
+    }
+    if(b.passkey_events!=ble_passkey) {
+        out("[%lu.%03lu] BLE: module asks for a passkey (not supported)\r\n",(unsigned long)(t/1000u),(unsigned long)(t%1000u));
+        ble_passkey=b.passkey_events;
     }
     /* Take over the save count too, otherwise one completion would be logged every cycle. */
     memcpy(last,s,sizeof last); buttons=mask; storage=st; saves=sv; can_error=ce;

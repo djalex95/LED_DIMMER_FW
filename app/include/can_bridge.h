@@ -83,4 +83,18 @@ void can_bridge_publish(can_bridge *);
  * @param message Received message.
  */
 void can_bridge_message(void *,const n2k_message *);
+
+/**
+ * @brief Update schema 2 in the application (INFO and ENTER), shared by CAN and BLE.
+ *
+ * The caller checked the vendor word (bytes 0..1). Requests are the 8-byte control
+ * messages of CAN_UPDATE_PROTOCOL.md; all other operations are NOT_SUPPORTED.
+ * @param boot  Firmware identity.
+ * @param req   Request bytes (vendor, schema, op, id, ...).
+ * @param len   Request length (8 for INFO/ENTER).
+ * @param reply Receives the reply (26 bytes for INFO, else 8).
+ * @param enter Set to true if ENTER was accepted (reset into the bootloader after the reply).
+ * @return Reply length (8 or 26), 0 if @p req is not a schema 2 request.
+ */
+size_t can_bridge_update(const can_boot_info *boot,const uint8_t *req,size_t len,uint8_t reply[26],bool *enter);
 #endif

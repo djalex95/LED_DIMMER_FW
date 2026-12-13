@@ -2,14 +2,14 @@
 
 Stand 13.12.2026, Protokollversion 1 (noch in Entwicklung, Datensätze können sich bis zur ersten freigegebenen App ändern), App 0.2.0-dev. Dieses Dokument ist die Grundlage für die App-Entwicklung (Flutter mit `flutter_blue_plus`). Es beschreibt die Funkschnittstelle, das Nachrichtenformat, alle Befehle, Status- und Fehlercodes sowie Beispiele.
 
-Umsetzung in der Firmware: `app/src/ble_runtime.c` (Modultreiber), `app/src/ble_proto.c` (Protokoll), `app/src/proteus.c` (UART-Rahmen zum Modul), Hosttest `tests/test_ble_proto.c`.
+Umsetzung in der Firmware: `app/src/ble_runtime.c` (Modultreiber), `app/src/ble_proto.c` (Protokoll), `app/src/proteus.c` (UART-Rahmen zum Modul), `bootloader/src/boot_ble.c` (BLE im Bootloader, Update), Hosttests `tests/test_ble_proto.c` und `bootloader/tests/test_ble_update.py`.
 
 | Stufe | Inhalt | Stand |
 |---|---|---|
 | 1 | Info, Status, Kanäle lesen, Schalten/Dimmen, Fehler quittieren, Live-Ereignisse | umgesetzt |
 | 2 | Strommessung (Mittel- und Spitzenwert) und Überstromschutz in der FW, Versorgungsspannungen, Freigabe der Ausgänge (`UNLOCK`) | umgesetzt |
 | 3 | Konfiguration: Name, Auslösestrom, Low-Light, Startoption, "Kanal aktiviert", NMEA 2000 (Adresse, Instanzen) | umgesetzt (Op-Codes 0x20–0x25) |
-| 4 | Firmware-Update über BLE (`.ldimg`, Bootloader) | geplant (Op-Codes 0x30–0x3F) |
+| 4 | Firmware-Update über BLE (`.ldimg`, Bootloader 1.2.0) | umgesetzt (Op-Code 0x30) |
 | später | PIN/Pairing für Schreibzugriff | geplant (Status `AUTH_REQUIRED` reserviert) |
 
 ---
@@ -34,7 +34,7 @@ Diese UUIDs hat das Proteus-IV auf dem Prototyp gemeldet (nRF Connect, 13.12.). 
 
 Die RX-Characteristic kann **nur Write Without Response**. Ein Schreiben mit Response schlägt fehl. Nicht schneller als etwa alle 20 ms senden, besser: auf die Antwort warten, dann die nächste Anfrage.
 
-**Kopplung:** nRF Connect zeigt "BONDED". Ohne PIN koppelt das Modul trotzdem ("Just Works"). Wenn später die PIN kommt, muss die App eine vorhandene Kopplung ggf. löschen lassen.
+**Kopplung:** Entwicklungsstand: Modul mit RF_SecFlags 0, also ohne Kopplung (Notify geht sofort). Mit SecFlags 1 ("Just Works") verlangt das Modul für Notify eine Kopplung (sonst GATT-Fehler "Insufficient Authentication"); Handys koppeln dann automatisch, Windows scheitert (Status 9). Umschalten per Debug-UART `ble secflags <n>`. Wenn später die PIN kommt, muss die App eine vorhandene Kopplung ggf. löschen lassen.
 
 **Kein Header-Byte:** Das Proteus-IV reicht die GATT-Daten unverändert durch. Die App schreibt die Nachricht (Op, Seq, Argumente) direkt auf RX und bekommt auf TX direkt die Antwort bzw. das Ereignis. Am Prototyp am 13.12. geprüft: `01 01 01` ergab `81 01 06` (das erste `01` wurde als Op gelesen, das dritte als Argument, daher `BAD_LENGTH`), `01 01` ist der richtige `GET_INFO`.
 
@@ -122,7 +122,8 @@ Die Codes 0–4 entsprechen `dimmer_result` der Firmware und dem Ergebnisbyte de
 | `0x23` | `SET_NAME` | Name (1–24 Byte ASCII) | – |
 | `0x24` | `GET_N2K` | – | NMEA-2000-Datensatz (19 Byte) |
 | `0x25` | `SET_N2K` | Adresse (u8), Geräteinstanz (u8), Systeminstanz (u8) | – |
-| `0x30..0x3F` | Firmware-Update | | Stufe 4 |
+| `0x30` | `UPDATE` | Schema-2-Anfrage des CAN-Updates (8 Byte Steuerung oder 14+n Byte Daten) | Schema-2-Antwort (8 oder 26 Byte) |
+| `0x31..0x3F` | frei | | |
 
 ### 4.1 `GET_INFO` (0x01)
 
@@ -142,8 +143,9 @@ Anfrage ohne Argumente. Antwortdaten (16 Byte):
 | 0 | `CURRENT`: Strommessung vorhanden |
 | 1 | `BRINGUP_LOCK`: Build mit Bring-up-Sperre, Ausgänge brauchen `UNLOCK` |
 | 2 | `CONFIG`: Konfigurationsbefehle 0x20–0x25 vorhanden |
-| 3 | `UPDATE`: Firmware-Update über BLE (ab Stufe 4) |
+| 3 | `UPDATE`: Firmware-Update über BLE möglich (`UPDATE` 0x30; nur gesetzt, wenn ein Bootloader vorhanden ist) |
 | 4 | `PIN`: Schreibzugriff braucht Pairing/PIN (später) |
+| 5 | `BOOTLOADER`: Es antwortet der Bootloader, nicht die App (nur `GET_INFO` und `UPDATE` verfügbar) |
 
 Die App blendet Funktionen anhand der Fähigkeiten ein, nicht anhand der Versionsnummer.
 
@@ -282,6 +284,36 @@ NMEA-2000-Datensatz (19 Byte):
 
 `SET_N2K` setzt bevorzugte Adresse (0–251), Geräteinstanz und Systeminstanz (0–15), sonst `INVALID`. Eine geänderte Adresse oder Instanz startet den Address Claim neu (die NAME enthält die Instanzen). Im Datensatz steht die neue bevorzugte Adresse erst, wenn der Claim durch ist; der Zustand zeigt den Fortschritt. Gespeichert wird 10 s nach der Änderung. Antwortet die CAN-Seite nicht innerhalb von 100 ms (z. B. CAN-Task gestoppt, Speicher defekt), kommt `NOT_READY`, bei einer noch laufenden Anfrage `BUSY`.
 
+### 4.12 `UPDATE` (0x30): Firmware-Update
+
+Das BLE-Update benutzt dieselbe `.ldimg`-Datei und dieselben Nachrichten wie das CAN-Update (Schema 2, `docs/CAN_UPDATE_PROTOCOL.md`). Die App packt jede Schema-2-Anfrage unverändert hinter `op` und `seq`, die Antwortdaten sind die unveränderte Schema-2-Antwort. Die Statusbyte-Ebene (Abschnitt 3) meldet nur Transportfehler; ob ein Update-Schritt geklappt hat, steht im Schema-2-Resultat (Byte 5 der Antwortdaten).
+
+Anfrage: `30 seq` + Schema-2-Nachricht. Kopf der Schema-2-Nachricht: `FA 9F` (Hersteller 2042, Industry 4), `02` (Schema), Operation, Token/Session-ID. 8 Byte = Steuernachricht (INFO, ENTER, FINISH, ABORT, BOOT), länger = BEGIN (54 Byte) bzw. DATA (14+n Byte, n = 1..128).
+
+| Status | Bedeutung |
+|---|---|
+| `OK` | Antwortdaten = Schema-2-Antwort (INFO 26 Byte, sonst 8 Byte) |
+| `BAD_LENGTH` | weniger als 8 Byte |
+| `INVALID` | falscher Hersteller/Schema, oder die Nachricht wurde verworfen |
+| `TOO_LONG` | Antwort passt nicht in die aktuelle MTU |
+| `NOT_SUPPORTED` | App ohne Bootloader (Fähigkeit `UPDATE` fehlt) |
+
+**Voraussetzung:** Nutzlast mindestens 145 Byte, also **MTU ≥ 148** (DATA mit 128-Byte-Block = 2 + 14 + 128 Byte). Mit der empfohlenen MTU 247 passt das.
+
+**Ablauf:**
+
+1. `GET_INFO`: Fähigkeit `UPDATE` gesetzt? Bit `BOOTLOADER` gesetzt heißt: das Gerät ist schon im Bootloader (z. B. nach einem abgebrochenen Update), weiter bei 3.
+2. `ENTER` (`FA 9F 02 02 <tok> 55 50 44`). Die App antwortet mit Resultat OK, startet in den Bootloader neu, **die BLE-Verbindung bricht ab**. Die App wartet ca. 1–2 s und verbindet sich neu (gleicher Name, gleiche SN; bei Android ggf. neu scannen). MTU erneut anfragen und Notify erneut einschalten.
+3. `GET_INFO` → Bit `BOOTLOADER` gesetzt, Bootloader-Version 1.2.0 oder neuer.
+4. Schema-2 `INFO`, `BEGIN` mit dem 48-Byte-Header aus der `.ldimg` (Antwort nach dem Löschen, bis ca. 1 s), dann `DATA`-Blöcke streng nacheinander (auf jede Antwort warten), `FINISH`, `BOOT`. Nach `BOOT` bricht die Verbindung wieder ab, die neue App meldet sich unter demselben Namen.
+5. Neu verbinden, `GET_INFO` → neue App-Version, Bit `BOOTLOADER` aus.
+
+Regeln wie beim CAN-Update: Wiederholen eines Blocks nach verlorener Antwort ist erlaubt, `SEQUENCE` nennt den erwarteten Offset (in 16-Byte-Einheiten), 10 s ohne Anfrage beenden die Session. Der Bootloader hört gleichzeitig auf CAN und BLE: wer zuerst `BEGIN` schickt, besitzt die Session, der andere Weg bekommt Resultat `BUSY`. Ohne gültiges Image bleibt der Bootloader unbegrenzt aktiv, ein abgebrochenes Update lässt sich also jederzeit wiederholen. Mit gültigem Image startet er nach 30 s ohne Anfrage die App.
+
+Im Bootloader beantwortet das Gerät nur `GET_INFO` (16 Byte, App-Version 0 wenn kein gültiges Image, Kanäle 0, Fähigkeiten `UPDATE`+`BOOTLOADER`) und `UPDATE`; alle anderen Befehle → `NOT_SUPPORTED`. Es gibt dort keine Ereignisse.
+
+Referenzumsetzung für PC: `bootloader/tools/ble_update.py` (Python, `bleak`).
+
 ---
 
 ## 5. Ereignisse
@@ -301,8 +333,8 @@ Eine Strom- oder Spannungsänderung allein erzeugt kein Ereignis, dafür sind `S
 
 ```
 App → RX:  01 01
-TX → App:  81 01 00 01 00 02 00 00 00 01 01 00 1B C2 A9 3F 04 03 00
-           |  |  |  |  App 0.2.0   Boot 1.1.0  SN 3FA9C21B  |  Fähigkeiten 0x0003 (CURRENT, BRINGUP_LOCK)
+TX → App:  81 01 00 01 00 02 00 00 00 02 01 00 1B C2 A9 3F 04 0F 00
+           |  |  |  |  App 0.2.0   Boot 1.2.0  SN 3FA9C21B  |  Fähigkeiten 0x000F (CURRENT, BRINGUP_LOCK, CONFIG, UPDATE)
            |  |  |  Protokoll 1                             4 Kanäle
            |  |  Status OK
            |  Seq
@@ -335,6 +367,24 @@ Derselbe Befehl bei gesperrtem Kanal: `90 02 03 00 30 00 00 10 27 F4 01 00 00 00
 **Konfiguration CH4 lesen:** `20 09 03` → `A0 09 00 03 01 F4 01 88 13` (aktiviert, Startoption LAST, Low-Light 5 %, Auslösestrom 5,0 A).
 
 **CH4 deaktivieren:** `21 0A 03 00 F4 01 88 13` → `A1 0A 00 03 00 F4 01 88 13`. Danach ergibt `10 0B 03 01 88 13` den Status `0B` (`DISABLED`).
+
+**Firmware-Update** (Werte aus dem Simulator, App 0.1.0 installiert, Bootloader 1.2.0):
+
+```
+Update-Info an die App:   30 0C FA 9F 02 01 07 FF FF FF
+                       → B0 0C 00 FA 9F 02 81 07 00 00 01 00 02 01 00 00 01 00 00 B8 0B 00 00 FF FF FF FF 80 00
+                                  |  Kopf (Antwort INFO)  |  |  |  Boot 1.2.0  App 0.1.0   Länge 3000  kein Offset  Block 128
+                                  Status OK               |  |  Flags (Bit0 gültiges Image)
+                                                          |  Modus 0 = App
+                                                          Resultat 0 = OK
+ENTER:                    30 0D FA 9F 02 02 08 55 50 44
+                       → B0 0D 00 FA 9F 02 82 08 00 00 FF      (danach Neustart, Verbindung bricht ab)
+Nach dem Neuverbinden:    01 02
+                       → 81 02 00 01 00 01 00 00 00 02 01 00 1B C2 A9 3F 00 28 00
+                                     App 0.1.0   Boot 1.2.0  SN          0 Kanäle, Fähigkeiten 0x0028 (UPDATE, BOOTLOADER)
+```
+
+Danach `BEGIN` (`30 seq FA 9F 02 03 <sid> FF` + 48 Byte Header), `DATA` (`30 seq FA 9F 02 04 <sid> n off32 crc32` + n Byte), `FINISH`, `BOOT` wie in `CAN_UPDATE_PROTOCOL.md`.
 
 **CH1: Auslösestrom 2,5 A, Startoption MAX:** `21 0C 00 03 F4 01 C4 09` → `A1 0C 00 00 03 F4 01 C4 09`.
 
@@ -434,6 +484,6 @@ Hinweise für die App:
 
 **Konfiguration 0x26–0x2F:** frei für weitere Einstellungen.
 
-**Stufe 4 (0x30–0x3F):** Firmware-Update mit derselben `.ldimg`-Datei wie beim CAN-Update (`docs/CAN_UPDATE_PROTOCOL.md`): App fragt Info ab, schickt `ENTER`, der Dimmer startet in den Bootloader, die BLE-Verbindung bleibt bestehen, dann Übertragung in Blöcken mit Prüfsumme, Prüfung und Start des neuen Images. Ein abgebrochenes Update lässt sich wiederholen, auch ohne gültige App.
+**Update 0x31–0x3F:** frei.
 
 **Später:** Pairing mit 6-stelligem Passkey für Schreibzugriffe (Status `AUTH_REQUIRED`, Fähigkeit `PIN`).

@@ -4,6 +4,7 @@
  *        normal update, lost ACKs, foreign senders, timeouts, ECC flag and power loss.
  */
 #include "boot_proto.h"
+#include "boot_ble.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -98,12 +99,34 @@ static n2k_message msg(uint8_t src, uint32_t pgn, uint8_t op, uint8_t id)
 
 static n2k_message reply;
 static uint32_t now;
+static bool via_ble;      /* send requests through the BLE tunnel (boot_ble.c) */
+static uint8_t ble_seq;
+
+/** @brief BLE tunnel: wraps @p m into op 0x30, checks the response frame and unpacks the reply. */
+static bool ble_send(boot_proto *p, const n2k_message *m, n2k_message *out)
+{
+    uint8_t req[2 + N2K_MAX_DATA], rsp[244];
+    req[0] = BOOT_BLE_OP_UPDATE;
+    req[1] = ++ble_seq;
+    memcpy(req + 2, m->data, m->len);
+    size_t n = boot_ble_handle(p, 0x3FA9C21Bu, req, 2u + m->len, rsp, sizeof rsp, now);
+    assert(n >= 3 && rsp[0] == (BOOT_BLE_OP_UPDATE | 0x80u) && rsp[1] == ble_seq);
+    if (rsp[2] != BOOT_BLE_OK) {
+        assert(rsp[2] == BOOT_BLE_INVALID && n == 3);
+        return false;
+    }
+    out->len = (uint16_t)(n - 3);
+    out->pgn = out->len == 8 ? BOOT_PGN_CONTROL : BOOT_PGN_DATA;
+    out->dst = m->src;
+    memcpy(out->data, rsp + 3, out->len);
+    return true;
+}
 
 /** @brief Passes a request to the protocol; returns the result code of the reply, -1 if none. */
 static int send(boot_proto *p, const n2k_message *m)
 {
     memset(&reply, 0, sizeof reply);
-    if (!boot_proto_handle(p, m, &reply, now)) return -1;
+    if (via_ble ? !ble_send(p, m, &reply) : !boot_proto_handle(p, m, &reply, now)) return -1;
     assert(reply.dst == m->src);
     assert(reply.data[0] == (uint8_t)(VENDOR & 0xFFu) && reply.data[2] == BOOT_SCHEMA);
     assert(reply.data[3] == (m->data[3] | BOOT_REPLY) && reply.data[4] == m->data[4]);
@@ -349,12 +372,66 @@ static void test_power_loss(void)
 }
 
 /** @brief Runs all tests; aborts via assert() on the first failure. */
+/** @brief BLE tunnel: complete update, GET_INFO, CAN sender locked out, framing errors. */
+static void test_ble(void)
+{
+    boot_proto p;
+    memset(flash, 255, sizeof flash);
+    now = 5000;
+    boot_proto_init(&p, &io, VENDOR, false, now);
+    uint8_t rsp[244];
+    /* GET_INFO without image: app version 0, caps UPDATE | BOOTLOADER */
+    const uint8_t gi[] = {0x01, 0x11};
+    assert(boot_ble_handle(&p, 0x3FA9C21Bu, gi, 2, rsp, 20, now) == 19);
+    assert(rsp[0] == 0x81 && rsp[1] == 0x11 && rsp[2] == 0 && rsp[3] == 1 && rsp[4] == 0 && rsp[8] == (uint8_t)(BOOT_VERSION & 0xFFu));
+    assert(rsp[12] == 0x1B && rsp[15] == 0x3F && rsp[16] == 0 && rsp[17] == (BOOT_BLE_CAP_UPDATE | BOOT_BLE_CAP_BOOTLOADER));
+    assert(boot_ble_handle(&p, 0, gi, 2, rsp, 18, now) == 3 && rsp[2] == BOOT_BLE_TOO_LONG);
+    const uint8_t gi_bad[] = {0x01, 0x12, 0x00};
+    assert(boot_ble_handle(&p, 0, gi_bad, 3, rsp, 20, now) == 3 && rsp[2] == BOOT_BLE_BAD_LENGTH);
+    /* dimmer operations do not exist in the bootloader; responses and short frames */
+    const uint8_t set[] = {0x10, 0x13, 0, 1, 0x88, 0x13};
+    assert(boot_ble_handle(&p, 0, set, 6, rsp, 20, now) == 3 && rsp[0] == 0x90 && rsp[2] == BOOT_BLE_NOT_SUPPORTED);
+    assert(boot_ble_handle(&p, 0, set, 1, rsp, 20, now) == 0);
+    const uint8_t resp_in[] = {0x81, 0x01};
+    assert(boot_ble_handle(&p, 0, resp_in, 2, rsp, 20, now) == 0);
+    const uint8_t short_upd[] = {0x30, 0x14, 1, 2, 3};
+    assert(boot_ble_handle(&p, 0, short_upd, 5, rsp, 20, now) == 3 && rsp[2] == BOOT_BLE_BAD_LENGTH);
+    /* INFO reply (26 bytes) needs more than the default 20-byte payload */
+    n2k_message info = msg(BOOT_BLE_SOURCE, BOOT_PGN_CONTROL, BOOT_OP_INFO, 3);
+    uint8_t req[10] = {0x30, 0x15};
+    memcpy(req + 2, info.data, 8);
+    assert(boot_ble_handle(&p, 0, req, 10, rsp, 20, now) == 3 && rsp[2] == BOOT_BLE_TOO_LONG);
+    via_ble = true;
+    assert(control(&p, BOOT_BLE_SOURCE, BOOT_OP_INFO, 3, NULL) == BOOT_RES_OK && reply.len == 26 && reply.data[6] == BOOT_MODE_WAIT);
+    /* wrong vendor: boot_proto ignores it, the tunnel answers INVALID */
+    n2k_message wrong = msg(BOOT_BLE_SOURCE, BOOT_PGN_CONTROL, BOOT_OP_INFO, 4);
+    wrong.data[0] ^= 1;
+    assert(send(&p, &wrong) == -1);
+    /* complete update over BLE; a CAN sender is BUSY meanwhile */
+    make_image(0x5A, 0x00000300u);
+    assert(begin(&p, BOOT_BLE_SOURCE, 9) == BOOT_RES_OK);
+    via_ble = false;
+    assert(begin(&p, SENDER, 10) == BOOT_RES_BUSY);
+    via_ble = true;
+    for (uint32_t off = 0; off < sizeof image; off += 128) {
+        size_t n = sizeof image - off < 128 ? sizeof image - off : 128;
+        assert(block(&p, BOOT_BLE_SOURCE, 9, off, n, false) == BOOT_RES_OK);
+        if (off == 256) assert(block(&p, BOOT_BLE_SOURCE, 9, off, n, false) == BOOT_RES_OK); /* lost ACK */
+    }
+    assert(control(&p, BOOT_BLE_SOURCE, BOOT_OP_FINISH, 9, NULL) == BOOT_RES_OK);
+    assert(p.image_valid && p.image.version == 0x00000300u);
+    assert(boot_ble_handle(&p, 0, gi, 2, rsp, 20, now) == 19 && rsp[4] == 0x00 && rsp[5] == 0x03);
+    assert(control(&p, BOOT_BLE_SOURCE, BOOT_OP_BOOT, 0, "RUN") == BOOT_RES_OK && boot_proto_should_boot(&p, now));
+    via_ble = false;
+}
+
 int main(void)
 {
     test_basic();
     test_timeout_and_takeover();
     test_ecc_flag();
     test_power_loss();
+    test_ble();
     puts("boot_proto tests passed");
     return 0;
 }

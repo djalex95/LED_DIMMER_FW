@@ -80,5 +80,45 @@ Select-String -Path build-bootloader\DimmerBoot.map -Pattern 'dimmer_boot_state'
 
 1 Prüfung, 2 Updatemodus, 3 Sprung, 4 CPU-Fault, 5 Init-Fehler, 6 ECC-Reset.
 
+## 5. Bootloader 1.2.0 und Update über BLE
+
+Bootloader 1.2.0 hört im Update-Modus zusätzlich auf BLE (Proteus IV). Ein vorhandener
+Bootloader ersetzt sich nicht selbst; der Wechsel auf 1.2.0 geht einmalig per ST-Link,
+**ohne `-e all`, ohne Option Bytes** (der Programmer löscht nur die beschriebenen Seiten).
+`LED_Dimmer.factory.elf` enthält nur Manifest + App ab 0x08010000, der Bootloader liegt
+getrennt in `bootloader\DimmerBoot.elf` (0x08000000..0x0800FFFF):
+
+```powershell
+& $cli -c port=SWD mode=UR -w build\boot_app\bootloader\DimmerBoot.elf -v
+& $cli -c port=SWD mode=UR -w build\boot_app\LED_Dimmer.factory.elf -v -rst
+& $cli -c port=SWD mode=HOTPLUG -r32 0x0800FFE0 2   # 54424C44 00010200 = Bootloader 1.2.0
+```
+
+Debug-UART danach im Update-Modus: `... -> update mode (CAN, BLE)`.
+
+PC-Werkzeug (Bluetooth am PC nötig, Windows 10/11):
+
+```powershell
+py -m pip install bleak
+py bootloader\tools\ble_update.py scan
+py bootloader\tools\ble_update.py info
+py bootloader\tools\ble_update.py flash build\boot_app\LED_Dimmer.ldimg
+py bootloader\tools\ble_update.py --name LED-Dimmer-6497EE9F abort
+```
+
+Ohne `--name`/`--address` nimmt das Werkzeug den einzigen `LED-Dimmer-*` in Reichweite.
+Abbruch mit Strg+C sendet ABORT. Vorher nRF Connect auf dem Handy trennen (eine Verbindung zur Zeit).
+Das Modul muss auf SecFlags 0 stehen (Debug-UART `ble secflags 0`, prüfen mit `ble`), sonst scheitert
+Notify unter Windows mit "Insufficient Authentication". Am Prototyp am 13.12. erfolgreich:
+74.888 Byte in 54,5 s.
+
+| # | Aktion | Erwartet |
+|---|---|---|
+| i | `ble_update.py info` | mode APP, Bootloader 1.2.0, Fähigkeit UPDATE |
+| j | `ble_update.py flash …ldimg` | ENTER, Neuverbinden, Übertragung, „Done: application … running“ |
+| k | Während der Übertragung Strg+C, dann `info` und `flash` erneut | BOOT_WAIT, zweiter Versuch erfolgreich |
+| l | BLE-Update läuft, gleichzeitig `can_update.py flash` | CAN bekommt BUSY, BLE-Update läuft weiter |
+| m | `can_update.py flash` (nur CAN) | wie bisher erfolgreich |
+
 Bitte bei jedem Schritt die Konsolenausgabe und beobachteten LEDs festhalten. Erst
 wenn alle Punkte bestanden sind, wird der Schreibschutz der Bootseiten (WRP) geplant.

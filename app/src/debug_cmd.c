@@ -152,6 +152,8 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
     case DEBUG_CMD_BLE:
         if(n==1u) { c.value=DEBUG_BLE_STATUS; c.kind=kind; }
         else if(n==2u && same(w[1],"reset")) { c.value=DEBUG_BLE_RESET; c.kind=kind; }
+        else if(n==2u && same(w[1],"unbond")) { c.value=DEBUG_BLE_UNBOND; c.kind=kind; }
+        else if(n==3u && same(w[1],"secflags") && number(w[2],DEBUG_BLE_SECFLAGS_MAX,&c.limit)) { c.value=DEBUG_BLE_SECFLAGS; c.kind=kind; }
         break;
     case DEBUG_CMD_LOAD:
         if(n==2u && same(w[1],"off")) { c.channel=-1; c.kind=kind; }

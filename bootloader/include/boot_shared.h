@@ -56,6 +56,13 @@ typedef enum {
     BOOT_MODE_DONE = 4       /* image committed, waiting for BOOT or timeout */
 } boot_mode;
 
+/* BLE transport (docs/BLE_APP_PROTOCOL.md, op UPDATE): the schema 2 messages above travel
+ * unchanged in the arguments of app protocol op 0x30; the reply comes back as op 0xB0, seq,
+ * status 0, reply bytes. The bootloader treats the BLE client as source address
+ * BOOT_BLE_SOURCE (not a valid NMEA 2000 source, so it never collides with a CAN sender). */
+#define BOOT_BLE_OP_UPDATE  0x30u
+#define BOOT_BLE_SOURCE     0xFDu
+
 /** @brief A session without request from its owner is dropped after this time. */
 #define BOOT_SESSION_TIMEOUT_MS 10000u
 /** @brief With a valid image the bootloader starts it after this time without schema-2 request. */

@@ -5,11 +5,16 @@
  * stdin/stdout: one frame per line, "<29-bit id hex> <data hex>".
  * Options: --image  start with a valid application image (version 0.1.0)
  *          --drop N  drop every N-th frame received from the tool (bus errors)
+ *          --ble     BLE mode for ble_update.py: one hex app protocol message per line in,
+ *                    the hex response (or "-") per line out; the application part uses the
+ *                    real can_bridge_update(), the bootloader part the real boot_ble.c
  * The "application" only answers INFO/ENTER like can_bridge.c; resets are modelled
  * by re-initialising the node (app at address 45, bootloader at its default 40).
  */
 #define _POSIX_C_SOURCE 200809L
 #include "boot_proto.h"
+#include "boot_ble.h"
+#include "can_bridge.h"
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -140,13 +145,63 @@ static void reset(bool app)
     if (!app) boot_proto_init(&proto, &io, VENDOR, false, now_ms());
 }
 
+/** @brief BLE mode: handles one app protocol message, returns the response length. */
+static size_t ble_message(const uint8_t *m, size_t n, uint8_t *out)
+{
+    if (!app_mode) return boot_ble_handle(&proto, 0x3FA9C21Bu, m, n, out, 244, now_ms());
+    if (n < 2) return 0;
+    out[0] = (uint8_t)(m[0] | 0x80u);
+    out[1] = m[1];
+    boot_manifest man;
+    bool valid = boot_image_valid(&io, &man);
+    if (m[0] == 0x01) { /* GET_INFO as the application: 4 channels, caps UPDATE */
+        memset(out + 2, 0, 17);
+        out[3] = 1;
+        put32(out + 4, valid ? man.version : 0);
+        put32(out + 8, BOOT_VERSION);
+        put32(out + 12, 0x3FA9C21Bu);
+        out[16] = 4;
+        out[17] = 1u << 3;
+        return 19;
+    }
+    if (m[0] != 0x30 || n < 10 || m[2] != (uint8_t)VENDOR || m[3] != (uint8_t)(VENDOR >> 8)) {
+        out[2] = m[0] == 0x30 ? 1 : 5; /* INVALID / UNKNOWN_OP (other ops are not modelled) */
+        return 3;
+    }
+    can_boot_info b = {true, BOOT_VERSION, valid ? man.version : 0, valid ? man.length : 0};
+    bool enter = false;
+    size_t r = can_bridge_update(&b, m + 2, n - 2, out + 3, &enter);
+    out[2] = r ? 0 : 1;
+    if (enter) enter_pending = true;
+    return r ? 3 + r : 3;
+}
+
+/** @brief BLE mode loop (see the file comment). */
+static int ble_loop(void)
+{
+    static char line[1024];
+    static uint8_t msg[400], out[300];
+    while (fgets(line, sizeof line, stdin)) {
+        size_t n = 0;
+        for (const char *h = line; n < sizeof msg && sscanf(h, "%2hhx", &msg[n]) == 1; h += 2) n++;
+        size_t r = ble_message(msg, n, out);
+        if (!r) printf("-\n");
+        for (size_t i = 0; i < r; i++) printf("%02x%s", out[i], i + 1 == r ? "\n" : "");
+        fflush(stdout);
+        if (app_mode && enter_pending) reset(false);
+        else if (!app_mode && boot_proto_should_boot(&proto, now_ms())) reset(true);
+    }
+    return 0;
+}
+
 /** @brief Frame loop between stdin/stdout and the node; see the file comment for options. */
 int main(int argc, char **argv)
 {
     unsigned drop = 0, received = 0;
-    bool image = false;
+    bool image = false, ble_mode = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--image")) image = true;
+        else if (!strcmp(argv[i], "--ble")) ble_mode = true;
         else if (!strcmp(argv[i], "--drop") && i + 1 < argc) drop = (unsigned)atoi(argv[++i]);
     }
     memset(flash, 255, sizeof flash);
@@ -170,6 +225,7 @@ int main(int argc, char **argv)
         if (boot_update_finish(&u) != BOOT_OK) return 4;
     }
     reset(image);
+    if (ble_mode) return ble_loop();
     setvbuf(stdin, NULL, _IONBF, 0); /* poll() must see every pending line */
     char line[64];
     struct pollfd in = {0, POLLIN, 0};

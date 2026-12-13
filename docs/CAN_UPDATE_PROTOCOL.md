@@ -1,6 +1,6 @@
 # CAN-Firmware-Update – Protokoll Schema 2
 
-Stand 2026-12-05, Bootloader 1.1.0. Entscheidung Alex 05.12.: eigene adressierte
+Stand 2026-12-13, Bootloader 1.2.0 (1.1.0: nur CAN). Entscheidung Alex 05.12.: eigene adressierte
 Proprietary-PGNs statt ISO-TP. Implementiert in `bootloader/src/boot_proto.c` (Gerät),
 `app/src/can_bridge.c` (INFO/ENTER in der App) und `bootloader/tools/can_update.py`
 (PC/Cerbo). Gemeinsame Konstanten: `bootloader/include/boot_shared.h`.
@@ -67,6 +67,17 @@ Resultate: 0 OK, 1 INVALID, 2 BUSY, 3 SEQUENCE, 4 CRC, 5 IO_ERROR, 6 NOT_ACTIVE,
   Ohne gültiges Image wartet er unbegrenzt.
 - Flash-ECC-Doppelfehler (z. B. nach Stromausfall beim Programmieren) → NMI, Marker
   `LECC` in TAMP, Reset; das Image wird dann bis zum nächsten BEGIN nicht mehr gelesen.
+
+## Transport über BLE (ab Bootloader 1.2.0)
+
+Dieselben Schema-2-Nachrichten laufen unverändert über BLE, verpackt im App-Protokoll-Befehl
+`UPDATE` (0x30): `30 seq` + Schema-2-Nachricht, Antwort `B0 seq status` + Schema-2-Antwort
+(Details `BLE_APP_PROTOCOL.md`, Abschnitt 4.12). Der Bootloader schaltet im Update-Modus das
+Proteus-Modul ein und hört gleichzeitig auf CAN und BLE. BLE-Anfragen tragen intern die
+Quelladresse 0xFD (`BOOT_BLE_SOURCE`), damit gilt dieselbe Session-Regel: Wer zuerst BEGIN
+schickt, besitzt die Session, der andere Weg bekommt BUSY. Bei ENTER und BOOT bricht die
+BLE-Verbindung ab (Neustart), das Werkzeug verbindet sich neu. Mindest-MTU 148
+(128-Byte-Blöcke). Werkzeug: `bootloader/tools/ble_update.py` (bleak).
 
 ## Buslast und Dauer
 

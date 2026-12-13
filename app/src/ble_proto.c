@@ -183,6 +183,15 @@ size_t ble_proto_handle(ble_proto *p, const uint8_t *q, size_t n, uint8_t *r, si
         if(args!=3u) return header(r,op,seq,BLE_BAD_LENGTH);
         if(a[0]>251u || a[2]>15u) return header(r,op,seq,BLE_INVALID);
         return header(r,op,seq,p->ops.set_n2k(p->ops.context,a[0],a[1],a[2]));
+    case BLE_OP_UPDATE: {
+        if(args<8u) return header(r,op,seq,BLE_BAD_LENGTH);
+        size_t reply_len=0;
+        uint8_t reply[32];
+        ble_status st=p->ops.update(p->ops.context,a,args,reply,sizeof reply,&reply_len);
+        if(st!=BLE_OK) return header(r,op,seq,st);
+        need+=reply_len; if(need>max) break;
+        memcpy(r+3,reply,reply_len); return need;
+    }
     case BLE_OP_UNLOCK:
         if(args!=1u) return header(r,op,seq,BLE_BAD_LENGTH);
         if(a[0]>=DIMMER_CHANNELS) return header(r,op,seq,BLE_INVALID);

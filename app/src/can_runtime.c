@@ -105,7 +105,7 @@ volatile uint32_t dimmer_can_rx_dropped, dimmer_can_hw_lost, dimmer_can_bus_offs
 static uint32_t request_id;
 /* Identity of bootloader and running image for INFO (schema 2). Only an image linked
    for the boot slot and started by a bootloader with info block can enter update mode. */
-static can_boot_info boot_info(void) {
+can_boot_info can_runtime_boot_info(void) {
     can_boot_info b={0};
     const volatile uint32_t *info=(const volatile uint32_t *)BOOT_INFO_ADDR;
     b.boot_present=SCB->VTOR==0x08012000u && info[0]==BOOT_INFO_MAGIC && info[2]==~info[1];
@@ -121,7 +121,7 @@ static can_boot_info boot_info(void) {
 /* Hand over to the bootloader through TAMP backup registers and reset. Outputs follow
    the reset state; the bootloader drives all gates LOW first. EEPROM records are
    written alternately with CRC, so an interrupted save cannot corrupt the valid one. */
-static __attribute__((noreturn)) void enter_bootloader(void) {
+__attribute__((noreturn)) void can_runtime_enter_bootloader(void) {
     taskDISABLE_INTERRUPTS();GPIOB->BSRR=1u<<14; /* CAN standby */
     RCC->APB3ENR|=RCC_APB3ENR_RTCAPBEN;(void)RCC->APB3ENR;PWR->RTCCR|=PWR_RTCCR_DRTCP;
     TAMP->BKP0R=BOOT_REQUEST_UPDATE;TAMP->BKP1R=~BOOT_REQUEST_UPDATE;__DSB();
@@ -213,7 +213,7 @@ static void run(void *arg) {
     strcpy(identity.model,"CAN LED Dimmer");strcpy(identity.software,DIMMER_APP_VERSION_TEXT);
     strcpy(identity.model_version,"STM32C552RET6");
     identity.proprietary=true; /* 61184 schema 1/2 and 126720 replies */
-    bridge=(can_bridge){.node=&node,.execute=execute,.state=state,.boot=boot_info()};
+    bridge=(can_bridge){.node=&node,.execute=execute,.state=state,.boot=can_runtime_boot_info()};
     n2k_callbacks cb={&bridge,send_frame,can_bridge_output,can_bridge_message,cancel};
     if(!n2k_init(&node,&identity,&settings,&cb,now_ms()) || !enable_can())vTaskSuspend(NULL);
     uint32_t seen_revision=0,changed=now_ms(),attempt=0;
@@ -266,7 +266,7 @@ static void run(void *arg) {
             if(!enter_at)enter_at=now|1u;
             if((node.tx_count==0 &&
                 HAL_FDCAN_GetTxBufferMessageStatus(can,HAL_FDCAN_TX_BUFFER_ALL)==HAL_FDCAN_TX_BUFFER_NOT_PENDING) ||
-               (uint32_t)(now-enter_at)>=200u)enter_bootloader();
+               (uint32_t)(now-enter_at)>=200u)can_runtime_enter_bootloader();
         }
         uint32_t drops=dimmer_can_rx_dropped+dimmer_can_hw_lost;
         if(drops!=seen_drops){seen_drops=drops;last_drop=now;drop_seen=true;}

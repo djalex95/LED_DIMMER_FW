@@ -133,6 +133,11 @@ int main(void) {
     /* ble */
     expect("ble",DEBUG_CMD_BLE,-1,DEBUG_BLE_STATUS);
     expect("BLE Reset",DEBUG_CMD_BLE,-1,DEBUG_BLE_RESET);
+    expect("ble unbond",DEBUG_CMD_BLE,-1,DEBUG_BLE_UNBOND);
+    expect_limit("ble secflags 0",DEBUG_CMD_BLE,-1,DEBUG_BLE_SECFLAGS,0);
+    expect_limit("ble SecFlags 9",DEBUG_CMD_BLE,-1,DEBUG_BLE_SECFLAGS,9);
+    expect("ble secflags 10",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("ble secflags",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble on",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble state",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble 1",DEBUG_CMD_BAD_ARGS,-1,0);

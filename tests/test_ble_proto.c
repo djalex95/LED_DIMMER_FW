@@ -55,6 +55,15 @@ static bool get_name(void *ctx, char out[25]) { (void)ctx; memcpy(out,name,sizeo
 static ble_status set_name(void *ctx, const char *n, unsigned len) { (void)ctx; memcpy(name,n,len); name[len]=0; return BLE_OK; }
 static bool get_n2k(void *ctx, ble_n2k_info *out) { (void)ctx; *out=n2k; return true; }
 static ble_status set_n2k(void *ctx, uint8_t a, uint8_t di, uint8_t si) { (void)ctx; set_n2k_args[0]=a; set_n2k_args[1]=di; set_n2k_args[2]=si; return BLE_OK; }
+static size_t update_calls;
+static ble_status update(void *ctx, const uint8_t *req, size_t len, uint8_t *reply, size_t max, size_t *reply_len) {
+    (void)ctx; update_calls++;
+    if(req[0]!=0xFA) return BLE_INVALID;
+    size_t n=req[3]==1 ? 26u : 8u;
+    assert(max>=n && len>=8);
+    memcpy(reply,req,5); reply[3]|=0x80; memset(reply+5,0,n-5);
+    *reply_len=n; return BLE_OK;
+}
 static void status(void *ctx, ble_device_status *s) { (void)ctx; *s=dev; s->uptime_s=now/1000u; }
 
 static ble_proto p;
@@ -111,7 +120,7 @@ static void test_device_id(void) {
 }
 static void setup(void) {
     dimmer_init(&d,apply,NULL); now=1000; released_mask=1u; enabled_mask=15u; force_busy=false;
-    ble_proto_ops ops={NULL,execute,state,released,current_ma,unlock,output_cfg,set_config,get_name,set_name,get_n2k,set_n2k,status};
+    ble_proto_ops ops={NULL,execute,state,released,current_ma,unlock,output_cfg,set_config,get_name,set_name,get_n2k,set_n2k,status,update};
     ble_info info={0x00000200u,0x00010100u,0x3FA9C21Bu,BLE_CAP_BRINGUP_LOCK};
     ble_proto_init(&p,&ops,&info);
     ble_proto_connected(&p,now);
@@ -263,6 +272,18 @@ static void test_config(void) {
     released_mask&=~(1u<<2); enabled_mask=15u;
     assert(req(19,on3,6)==16 && resp[2]==BLE_NOT_READY); /* locked, not disabled */
 }
+static void test_update(void) {
+    setup();
+    const uint8_t info[]={0x30,0x50,0xFA,0x9F,0x02,0x01,0x07,0xFF,0xFF,0xFF};
+    assert(req(19,info,10)==3 && resp[0]==0xB0 && resp[2]==BLE_TOO_LONG);       /* 26-byte reply needs a larger MTU */
+    assert(req(64,info,10)==29 && resp[2]==BLE_OK && resp[3]==0xFA && resp[6]==0x81 && resp[7]==0x07);
+    const uint8_t enter[]={0x30,0x51,0xFA,0x9F,0x02,0x02,0x00,'U','P','D'};
+    assert(req(19,enter,10)==11 && resp[2]==BLE_OK && resp[6]==0x82);
+    const uint8_t wrong[]={0x30,0x52,0xFB,0x9F,0x02,0x01,0x07,0xFF,0xFF,0xFF};
+    assert(req(64,wrong,10)==3 && resp[2]==BLE_INVALID);
+    const uint8_t shrt[]={0x30,0x53,0xFA,0x9F,0x02};
+    size_t calls=update_calls; assert(req(64,shrt,5)==3 && resp[2]==BLE_BAD_LENGTH && update_calls==calls);
+}
 static void test_output_config(void) {
     output_config c, back; output_config_default(&c);
     assert(c.enabled==15u && c.trip_ma[0]==5000u && c.trip_ma[3]==5000u);
@@ -284,6 +305,7 @@ int main(void) {
     test_events();
     test_config();
     test_output_config();
+    test_update();
     puts("test_ble_proto: all tests passed");
     return 0;
 }

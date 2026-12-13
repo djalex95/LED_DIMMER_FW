@@ -57,7 +57,7 @@ else()
 endif()
 add_test(NAME boot_image_power_loss COMMAND test_boot)
 
-add_executable(test_boot_proto ../bootloader/tests/test_proto.c ../bootloader/src/boot_proto.c ../bootloader/src/boot_image.c)
+add_executable(test_boot_proto ../bootloader/tests/test_proto.c ../bootloader/src/boot_proto.c ../bootloader/src/boot_image.c ../bootloader/src/boot_ble.c)
 target_include_directories(test_boot_proto PRIVATE ../bootloader/include ../app/include ../../NMEA2000-STM32/include)
 if(MSVC)
  target_compile_options(test_boot_proto PRIVATE /W4 /WX /UNDEBUG)
@@ -71,13 +71,16 @@ target_compile_definitions(test_boot PRIVATE _CRT_SECURE_NO_WARNINGS)
 # End-to-end: Python updater against a simulated device (POSIX host only).
 if(NOT WIN32)
  add_executable(sim_device ../bootloader/tests/sim_device.c ../bootloader/src/boot_proto.c
-  ../bootloader/src/boot_image.c ../../NMEA2000-STM32/src/n2k.c)
+  ../bootloader/src/boot_image.c ../bootloader/src/boot_ble.c ../app/src/can_bridge.c ../app/src/dimmer.c
+  ../../NMEA2000-STM32/src/n2k.c)
  target_include_directories(sim_device PRIVATE ../bootloader/include ../app/include ../../NMEA2000-STM32/include)
  target_compile_options(sim_device PRIVATE -Wall -Wextra -Werror)
  find_package(Python3 COMPONENTS Interpreter)
  if(Python3_FOUND)
   add_test(NAME can_update_end_to_end COMMAND ${Python3_EXECUTABLE}
    ${CMAKE_CURRENT_SOURCE_DIR}/../bootloader/tests/test_can_update.py $<TARGET_FILE:sim_device>)
+  add_test(NAME ble_update_end_to_end COMMAND ${Python3_EXECUTABLE}
+   ${CMAKE_CURRENT_SOURCE_DIR}/../bootloader/tests/test_ble_update.py $<TARGET_FILE:sim_device>)
  endif()
 endif()
 

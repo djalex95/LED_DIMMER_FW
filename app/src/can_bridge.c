@@ -34,33 +34,43 @@ void can_bridge_publish(can_bridge *b) {
 }
 /** @brief Stores a 32-bit value little endian. */
 static void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8*i));}
+/* Public API: see can_bridge.h. INFO (op 1) gets the 26-byte reply (mode APP, bootloader
+   present, versions, image length, block size 128); ENTER (op 2, "UPD") is accepted only
+   with a bootloader; all other operations are NOT_SUPPORTED (transfer is bootloader-only). */
+size_t can_bridge_update(const can_boot_info *boot,const uint8_t *req,size_t len,uint8_t reply[26],bool *enter) {
+    *enter=false;
+    if(len<8 || req[2]!=BOOT_SCHEMA || (req[3]&BOOT_REPLY))return 0;
+    uint8_t op=req[3];
+    memcpy(reply,req,5);reply[3]=(uint8_t)(op|BOOT_REPLY);
+    if(op==BOOT_OP_INFO && len==8) {
+        memset(reply+5,0,21);
+        reply[5]=(uint8_t)BOOT_RES_OK;reply[6]=(uint8_t)BOOT_MODE_APP;reply[7]=(uint8_t)(boot->boot_present ? 1u : 0u);
+        put32(reply+8,boot->boot_present ? boot->boot_version : 0u);
+        put32(reply+12,boot->app_version);put32(reply+16,boot->app_length);
+        put32(reply+20,0xFFFFFFFFu);reply[24]=128;reply[25]=0;
+        return 26;
+    }
+    boot_res r=BOOT_RES_NOT_SUPPORTED;
+    if(op==BOOT_OP_ENTER && len==8) {
+        if(memcmp(req+5,"UPD",3))r=BOOT_RES_INVALID;
+        else if(boot->boot_present){r=BOOT_RES_OK;*enter=true;}
+    }
+    reply[5]=(uint8_t)r;reply[6]=(uint8_t)BOOT_MODE_APP;reply[7]=0xFF;
+    return 8;
+}
 /**
- * @brief Answers update schema 2 requests while the application runs.
- *
- * INFO (op 1) is answered with a 26-byte fast packet on PGN 126720 (mode APP,
- * bootloader present, versions, image length, block size 128). ENTER (op 2, data "UPD")
- * sets can_bridge::enter_update if a bootloader is present. All other operations
- * are NOT_SUPPORTED: the transfer runs in the bootloader only.
+ * @brief Answers update schema 2 requests while the application runs (can_bridge_update()).
  * @param b Bridge.
  * @param m Request (vendor and address already checked).
  */
 static void update_message(can_bridge *b,const n2k_message *m) {
-    n2k_message reply=*m;reply.dst=m->src;reply.priority=6;reply.pgn=BOOT_PGN_CONTROL;reply.len=8;
-    uint8_t op=m->data[3];reply.data[3]=(uint8_t)(op|BOOT_REPLY);
-    if(op==BOOT_OP_INFO && m->pgn==BOOT_PGN_CONTROL && m->len==8) {
-        reply.pgn=BOOT_PGN_DATA;reply.len=26;memset(reply.data+5,0,21);
-        reply.data[5]=(uint8_t)BOOT_RES_OK;reply.data[6]=(uint8_t)BOOT_MODE_APP;reply.data[7]=(uint8_t)(b->boot.boot_present ? 1u : 0u);
-        put32(reply.data+8,b->boot.boot_present ? b->boot.boot_version : 0u);
-        put32(reply.data+12,b->boot.app_version);put32(reply.data+16,b->boot.app_length);
-        put32(reply.data+20,0xFFFFFFFFu);reply.data[24]=128;reply.data[25]=0;
-    } else {
-        boot_res r=BOOT_RES_NOT_SUPPORTED;
-        if(op==BOOT_OP_ENTER && m->pgn==BOOT_PGN_CONTROL && m->len==8) {
-            if(memcmp(m->data+5,"UPD",3))r=BOOT_RES_INVALID;
-            else if(b->boot.boot_present){r=BOOT_RES_OK;b->enter_update=true;}
-        }
-        reply.data[5]=(uint8_t)r;reply.data[6]=(uint8_t)BOOT_MODE_APP;reply.data[7]=0xFF;
-    }
+    n2k_message reply=*m;reply.dst=m->src;reply.priority=6;
+    bool enter=false;
+    /* INFO and ENTER are single-frame requests: a fast packet one is answered NOT_SUPPORTED. */
+    size_t n=can_bridge_update(&b->boot,m->data,m->pgn==BOOT_PGN_CONTROL ? m->len : 0u,reply.data,&enter);
+    if(!n){memcpy(reply.data,m->data,5);reply.data[3]=(uint8_t)(m->data[3]|BOOT_REPLY);reply.data[5]=(uint8_t)BOOT_RES_NOT_SUPPORTED;reply.data[6]=(uint8_t)BOOT_MODE_APP;reply.data[7]=0xFF;n=8;}
+    reply.pgn=n==26 ? BOOT_PGN_DATA : BOOT_PGN_CONTROL;reply.len=(uint16_t)n;
+    if(enter)b->enter_update=true;
     (void)n2k_send(b->node,&reply);
 }
 /* Filters: node ready, PGN 61184/126720, addressed to us, valid source, own vendor word, no reply bit. */

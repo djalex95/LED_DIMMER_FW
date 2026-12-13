@@ -246,7 +246,7 @@ static boot_res finish(boot_proto *p, const n2k_message *in)
 bool boot_proto_handle(boot_proto *p, const n2k_message *in, n2k_message *out, uint32_t now)
 {
     boot_proto_poll(p, now);
-    if (in->src > N2K_MAX_ADDRESS || in->len < 8) return false;
+    if ((in->src > N2K_MAX_ADDRESS && in->src != BOOT_BLE_SOURCE) || in->len < 8) return false;
     bool control = in->pgn == BOOT_PGN_CONTROL;
     if ((!control && in->pgn != BOOT_PGN_DATA) || (control && in->len != 8)) return false;
     if (in->data[0] != (uint8_t)p->vendor || in->data[1] != (uint8_t)(p->vendor >> 8) ||

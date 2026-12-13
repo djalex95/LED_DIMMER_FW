@@ -6,6 +6,7 @@
 #define CAN_RUNTIME_H
 #include <stdbool.h>
 #include <stdint.h>
+#include "can_bridge.h"
 
 /**
  * @brief Creates the CAN task and its queues. Call once after the dimmer runtime started.
@@ -84,4 +85,19 @@ can_config_result can_runtime_set_name(const char *name, unsigned length);
  * Task context, one caller task (BLE). Waits up to 100 ms for the CAN task.
  */
 can_config_result can_runtime_set_n2k(uint8_t address, uint8_t device_instance, uint8_t system_instance);
+
+/**
+ * @brief Firmware identity for the update protocol (schema 2): bootloader present (image in
+ *        the boot slot behind a bootloader with info block), versions, image length.
+ *        Reads flash only; any task.
+ */
+can_boot_info can_runtime_boot_info(void);
+
+/**
+ * @brief Hands over to the bootloader (update mode): TAMP request "LDUP", CAN standby, reset.
+ *
+ * Outputs follow the reset state; the bootloader drives all gates LOW first. Used after
+ * an accepted ENTER (CAN or BLE) once its reply has left. Does not return.
+ */
+__attribute__((noreturn)) void can_runtime_enter_bootloader(void);
 #endif

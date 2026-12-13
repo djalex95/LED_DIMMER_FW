@@ -1,7 +1,7 @@
 /**
  * @file boot_main.c
  * @brief Bootloader entry: validate and start the application, or stay and serve the
- *        CAN update protocol (schema 2, see docs/CAN_UPDATE_PROTOCOL.md).
+ *        CAN update protocol (schema 2, see docs/CAN_UPDATE_PROTOCOL.md) on CAN and BLE.
  *
  * The application is always started through a fresh reset, never from a running
  * HAL/CAN state: the fast path below jumps before any peripheral is initialised.
@@ -12,12 +12,21 @@
  * - a flash ECC error occurred (BOOT_REQUEST_ECC, set by NMI_Handler), or
  * - button BTN4 (PA7) is held LOW during reset.
  *
+ * In update mode the Proteus-IV BLE module (USART1) is started as well: the schema 2
+ * messages arrive tunnelled in app protocol op 0x30 (boot_ble.c, docs/BLE_APP_PROTOCOL.md).
+ * The module keeps its advertised name in its own flash, so the app finds the device
+ * under the same name after ENTER. CAN and BLE share one boot_proto: the first BEGIN
+ * owns the session, the other transport gets BUSY.
+ *
  * Debug builds (DIMMER_DEBUG_UART) print a few start lines on the debug UART
  * (USART2 TX, PA2, J11, 115200 8N1): version, boot decision and reason. The UART is
  * reset to its reset state before the application or the update mode starts.
  */
 #include "boot_flash.h"
 #include "boot_proto.h"
+#include "boot_ble.h"
+#include "device_id.h"
+#include "proteus.h"
 #include "can_config.h"
 #include "mx_fdcan1.h"
 #include "mx_rcc.h"
@@ -238,6 +247,163 @@ static void log_stop(void) {}
 static n2k_node node;
 /** @brief Update protocol state. */
 static boot_proto proto;
+
+/* ---------------------------------------------------------------- BLE (Proteus-IV on USART1) */
+
+/** @brief Time the module gets to report STARTUP_IND after reset, and retry interval, ms. */
+#define BLE_STARTUP_MS 1500u
+#define BLE_RETRY_MS 10000u
+/** @brief Longest wait for DATA_CNF and for TXCOMPLETE_RSP of a reply, ms. */
+#define BLE_CNF_MS 300u
+/** @brief Longest wait before a reset until the BOOT reply went over the air, ms. */
+#define BLE_LEAVE_MS 1500u
+
+/** @brief Driver state (polled from the update loop, no interrupts). */
+static struct {
+    enum { BLE_OFF, BLE_STARTING, BLE_READY, BLE_LINK } state;
+    uint32_t since;        /* start of the current state, ms */
+    uint8_t conn;          /* connection id of the open link */
+    uint16_t payload;      /* usable payload per message on the link */
+    bool cnf_pending;      /* DATA_REQ sent, DATA_CNF not seen yet */
+    bool air_pending;      /* DATA_CNF seen, TXCOMPLETE_RSP (sent over the air) not yet */
+    uint32_t sent_at;      /* time of the last DATA_REQ */
+    uint32_t serial;       /* serial number for GET_INFO */
+    proteus_decoder decoder;
+} ble;
+/** @brief Number of frames received from and sent to the module (debugger). */
+volatile uint32_t dimmer_boot_ble_rx, dimmer_boot_ble_tx;
+
+/** @brief Sends @p n bytes on USART1 (blocking; CTS may hold the transmitter, 50 ms limit per byte). */
+static void ble_write(const uint8_t *b, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        uint32_t start = HAL_GetTick();
+        while (!(USART1->ISR & USART_ISR_TXE_TXFNF)) {
+            if ((uint32_t)(HAL_GetTick() - start) > 50u) return;
+        }
+        USART1->TDR = b[i];
+    }
+}
+
+/** @brief Encodes and sends one module command. */
+static void ble_command(uint8_t cmd, const uint8_t *payload, uint16_t length)
+{
+    static uint8_t frame[PROTEUS_MAX_PAYLOAD + PROTEUS_OVERHEAD];
+    size_t n = proteus_encode(cmd, payload, length, frame, sizeof frame);
+    if (n) ble_write(frame, n);
+}
+
+/**
+ * @brief USART1 (PA9 TX, PA10 RX, PA11 CTS, PA12 RTS, AF7, 115200 8N1, RTS/CTS) and module
+ *        control pins: MODE_0/1 (PC11/PC12) low = command mode, UART_EN (PC10) low = on,
+ *        /RESET (PA15, open drain) low for 10 ms. Register access, PCLK2 = SystemCoreClock.
+ */
+static void ble_start(uint32_t now)
+{
+    RCC->APB2ENR |= RCC_APB2ENR_USART1EN;
+    (void)RCC->APB2ENR;
+    __DSB();
+    RCC->CCIPR1 &= ~RCC_CCIPR1_USART1SEL; /* kernel clock PCLK2 */
+    USART1->CR1 = 0;
+    for (unsigned pin = 9; pin <= 12; pin++) {
+        GPIOA->AFR[1] = (GPIOA->AFR[1] & ~(15u << ((pin - 8u) * 4u))) | (7u << ((pin - 8u) * 4u));
+        GPIOA->MODER = (GPIOA->MODER & ~(3u << (pin * 2u))) | (2u << (pin * 2u));
+    }
+    USART1->BRR = (SystemCoreClock + 115200u / 2u) / 115200u;
+    USART1->CR3 = USART_CR3_RTSE | USART_CR3_CTSE;
+    USART1->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF;
+    USART1->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_UE;
+    output(GPIOC, 11, false);
+    output(GPIOC, 12, false);
+    output(GPIOC, 10, false);
+    GPIOA->BSRR = 1u << (15 + 16); /* /RESET low (open drain, safe_outputs()) */
+    HAL_Delay(10);
+    GPIOA->BSRR = 1u << 15;        /* release */
+    proteus_decoder_reset(&ble.decoder);
+    ble.state = BLE_STARTING;
+    ble.since = now;
+    ble.cnf_pending = false;
+}
+
+/** @brief Handles one module frame. */
+static void ble_frame(const proteus_frame *f, uint32_t now)
+{
+    const uint8_t *p = f->payload;
+    dimmer_boot_ble_rx++;
+    switch (f->cmd) {
+    case PROTEUS_CMD_STARTUP_IND: /* (re)started: no link */
+        ble.state = BLE_READY;
+        ble.cnf_pending = false;
+        break;
+    case PROTEUS_CMD_CONNECT_IND: /* connection id, status; the payload size follows in MAXPAYLOAD_IND */
+        if (f->length >= 2u && p[1] == 0u) {
+            ble.conn = p[0];
+            ble.payload = PROTEUS_DEFAULT_PAYLOAD;
+        }
+        break;
+    case PROTEUS_CMD_LINKOPEN_RSP: /* comes after MAXPAYLOAD_IND: keep the negotiated payload */
+        if (f->length >= 2u && p[1] == 1u) {
+            if (p[0] != ble.conn) ble.payload = PROTEUS_DEFAULT_PAYLOAD;
+            ble.conn = p[0];
+            ble.state = BLE_LINK;
+        }
+        break;
+    case PROTEUS_CMD_MAXPAYLOAD_IND:
+        if (f->length >= 3u && p[0] == ble.conn) {
+            uint16_t m = (uint16_t)(p[1] | (uint16_t)p[2] << 8);
+            ble.payload = m > PROTEUS_MAX_RADIO_PAYLOAD ? PROTEUS_MAX_RADIO_PAYLOAD : m;
+        }
+        break;
+    case PROTEUS_CMD_DISCONNECT_IND:
+        if (ble.state == BLE_LINK) ble.state = BLE_READY;
+        ble.cnf_pending = false;
+        ble.air_pending = false;
+        break;
+    case PROTEUS_CMD_DATA_CNF: /* queued by the module; TXCOMPLETE_RSP follows once it was sent */
+        ble.air_pending = ble.cnf_pending && f->length >= 1u && p[0] == 0u;
+        ble.cnf_pending = false;
+        ble.sent_at = now;
+        break;
+    case PROTEUS_CMD_TXCOMPLETE_RSP:
+        ble.air_pending = false;
+        break;
+    case PROTEUS_CMD_DATA_IND:
+        /* connection id, RSSI, message. One request at a time: the client waits for the response. */
+        if (ble.state == BLE_LINK && f->length >= 4u && p[0] == ble.conn) {
+            static uint8_t rsp[1u + PROTEUS_MAX_RADIO_PAYLOAD];
+            size_t n = boot_ble_handle(&proto, ble.serial, p + 2, f->length - 2u, rsp + 1, ble.payload, now);
+            if (n) {
+                rsp[0] = ble.conn;
+                ble_command(PROTEUS_CMD_DATA_REQ, rsp, (uint16_t)(n + 1u));
+                dimmer_boot_ble_tx++;
+                ble.cnf_pending = true;
+                ble.sent_at = now;
+            }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+/** @brief Polls USART1 and the module start; call every loop pass. */
+static void ble_poll(uint32_t now)
+{
+    if (ble.state == BLE_OFF) return;
+    if (USART1->ISR & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE))
+        USART1->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF;
+    for (unsigned i = 0; i < 64u && (USART1->ISR & USART_ISR_RXNE_RXFNE); i++) {
+        if (proteus_decoder_feed(&ble.decoder, (uint8_t)USART1->RDR)) ble_frame(&ble.decoder.frame, now);
+    }
+    if (ble.cnf_pending && (uint32_t)(now - ble.sent_at) >= BLE_CNF_MS) ble.cnf_pending = false;
+    if (ble.air_pending && (uint32_t)(now - ble.sent_at) >= BLE_CNF_MS) ble.air_pending = false;
+    /* Module did not start: keep CAN running, try again later. */
+    if (ble.state == BLE_STARTING && (uint32_t)(now - ble.since) >= BLE_STARTUP_MS) {
+        GPIOA->BSRR = 1u << (15 + 16);
+        ble.state = BLE_OFF;
+        ble.since = now;
+    }
+}
 /** @brief FDCAN1 handle from mx_fdcan1_init(). */
 static hal_fdcan_handle_t *can;
 
@@ -261,6 +427,7 @@ static void on_message(void *ctx, const n2k_message *m)
     (void)ctx;
     n2k_message reply;
     if (m->dst != node.address) return; /* addressed protocol only, never broadcast */
+    if (m->src == BOOT_BLE_SOURCE) return; /* reserved for the BLE client */
     if (boot_proto_handle(&proto, m, &reply, HAL_GetTick())) (void)n2k_send(&node, &reply);
 }
 
@@ -341,6 +508,10 @@ static __attribute__((noreturn)) void update_mode(bool ecc_fault)
     uint16_t vendor = (uint16_t)(id.manufacturer | 0x1800u | ((uint16_t)id.industry << 13));
     boot_proto_init(&proto, &io, vendor, ecc_fault, HAL_GetTick());
     if (!n2k_init(&node, &id, &settings, &cb, HAL_GetTick())) halt_error();
+    uint32_t uid[3] = {*(volatile uint32_t *)(UID_BASE), *(volatile uint32_t *)(UID_BASE + 4u),
+                       *(volatile uint32_t *)(UID_BASE + 8u)};
+    ble.serial = device_serial(uid);
+    ble_start(HAL_GetTick());
 
     uint32_t leaving = 0;
     bool leave = false;
@@ -359,6 +530,8 @@ static __attribute__((noreturn)) void update_mode(bool ecc_fault)
         }
         n2k_frame f;
         for (unsigned i = 0; i < 32 && n2k_hal2_receive(can, &f); i++) n2k_receive(&node, &f, HAL_GetTick());
+        ble_poll(now);
+        if (ble.state == BLE_OFF && (uint32_t)(now - ble.since) >= BLE_RETRY_MS) ble_start(now);
         boot_proto_poll(&proto, now);
         n2k_poll(&node, now);
 
@@ -374,8 +547,8 @@ static __attribute__((noreturn)) void update_mode(bool ecc_fault)
             leave = true;
             leaving = now;
         }
-        /* Let the BOOT reply leave the controller (max. 200 ms), then restart cleanly. */
-        if (leave && (tx_idle() || (uint32_t)(now - leaving) >= 200u)) {
+        /* Let the BOOT reply leave the CAN controller and go over the air via BLE (max. 1.5 s), then restart cleanly. */
+        if (leave && ((tx_idle() && !ble.cnf_pending && !ble.air_pending) || (uint32_t)(now - leaving) >= BLE_LEAVE_MS)) {
             GPIOB->BSRR = 1u << 14;
             NVIC_SystemReset();
         }
@@ -427,7 +600,7 @@ int main(void)
     }
     log_text(recovery ? "button BTN4 pressed" : request == BOOT_REQUEST_ECC ? "flash ECC error"
              : request ? "update request from app" : "no valid app image");
-    log_text(" -> update mode (CAN)\r\n");
+    log_text(" -> update mode (CAN, BLE)\r\n");
     log_stop();
     update_mode(request == BOOT_REQUEST_ECC);
 }

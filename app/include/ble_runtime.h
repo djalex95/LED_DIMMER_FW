@@ -30,6 +30,14 @@ typedef struct {
              frame_errors,   /**< UART frames with bad checksum or length. */
              uart_errors;    /**< USART1 overrun/framing/noise errors. */
     char name[29];           /**< Name the module advertises. */
+    int16_t sec_flags;       /**< RF_SecFlags of the module, -1 = not read. */
+    int16_t bonds;           /**< Bonded devices stored in the module, -1 = not read. */
+    uint32_t security_events;/**< CMD_SECURITY_IND seen (pairing/encryption results). */
+    uint8_t security_status, /**< Status of the last CMD_SECURITY_IND (0 = success). */
+            security_level;  /**< Security level of the last successful CMD_SECURITY_IND (1..4). */
+    uint32_t passkey_events; /**< CMD_PASSKEY_IND / CMD_DISPLAY_PASSKEY_IND seen (the firmware answers neither). */
+    int16_t unbond_result;   /**< Status of the last "delete bonds" (0 = OK), -1 = none yet. */
+    int16_t secflags_result; /**< Status of the last "set SecFlags" (0 = OK, -2 = no answer), -1 = none yet. */
 } ble_runtime_info;
 
 /**
@@ -46,4 +54,13 @@ void ble_runtime_get_info(ble_runtime_info *out);
 
 /** @brief Asks the task to restart the module (reset pulse). */
 void ble_runtime_restart(void);
+
+/** @brief Asks the task to delete all bonds stored in the module (done once no link is open). */
+void ble_runtime_unbond(void);
+
+/**
+ * @brief Asks the task to write RF_SecFlags (stored in the module flash; the module restarts).
+ * @param flags 0 = no security, 1 = Just Works (minimum level 2), see the Proteus-IV manual.
+ */
+void ble_runtime_set_secflags(uint8_t flags);
 #endif
