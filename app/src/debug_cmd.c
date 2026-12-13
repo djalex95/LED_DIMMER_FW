@@ -119,7 +119,7 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         {"help",DEBUG_CMD_HELP},{"?",DEBUG_CMD_HELP},{"stat",DEBUG_CMD_STAT},{"adc",DEBUG_CMD_ADC},
         {"bts",DEBUG_CMD_BTS},{"reset",DEBUG_CMD_RESET},{"ch",DEBUG_CMD_CH},{"pwm",DEBUG_CMD_PWM},
         {"diag",DEBUG_CMD_DIAG},{"mon",DEBUG_CMD_MON},{"log",DEBUG_CMD_LOG},{"ble",DEBUG_CMD_BLE},
-        {"load",DEBUG_CMD_LOAD},{"unlock",DEBUG_CMD_UNLOCK}};
+        {"load",DEBUG_CMD_LOAD},{"unlock",DEBUG_CMD_UNLOCK},{"trace",DEBUG_CMD_TRACE}};
     debug_cmd_kind kind=DEBUG_CMD_UNKNOWN;
     for(unsigned i=0; i<sizeof table/sizeof table[0]; i++) if(same(w[0],table[i].word)) kind=table[i].kind;
     c.kind=kind==DEBUG_CMD_UNKNOWN ? DEBUG_CMD_UNKNOWN : DEBUG_CMD_BAD_ARGS;
@@ -166,6 +166,14 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         if((n==2u || n==3u) && channel(w[1],&c.channel)) {
             c.limit=DEBUG_LOAD_DEFAULT_MA;
             if(n==2u || (number(w[2],DEBUG_LOAD_MAX_MA,&c.limit) && c.limit>=100u)) c.kind=kind;
+        }
+        break;
+    case DEBUG_CMD_TRACE:
+        if(n>=2u && channel(w[1],&c.channel)) {
+            c.value=DEBUG_TRACE_DEFAULT_MS; c.limit=0;
+            bool ok=n<3u || (number(w[2],DEBUG_TRACE_MAX_MS,&c.value) && c.value>=1u);
+            if(ok && n==4u) ok=number(w[3],DEBUG_TRACE_MAX_US,&c.limit);
+            if(ok) c.kind=kind;
         }
         break;
     default:

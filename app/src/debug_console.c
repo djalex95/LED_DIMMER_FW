@@ -27,6 +27,11 @@
  *   console checks its IS reading every cycle (10 ms) and trips the channel through
  *   dimmer_runtime_trip() above the limit or on IS saturation. One unlocked channel per
  *   BTS7020, because DSEL selects only one IS reading.
+ * - "trace": records the IS reading of one channel as fast as the ADC allows (or at a
+ *   fixed interval) into a static buffer, then prints it as CSV for tools/plot_trace.py.
+ *   Sampling runs in this task with the scheduler suspended only for one conversion
+ *   sequence at a time; a running load/unlock on the traced channel is checked on every
+ *   sample, all others every 10 ms as usual.
  */
 #include "debug_console.h"
 #if defined(DIMMER_DEBUG_UART) && DIMMER_DEBUG_UART
@@ -173,21 +178,39 @@ static void adc_start(void) {
     if(!calibrated) out("ADC: calibration failed\r\n");
     if(!adc_ok) out("ADC: start failed\r\n");
 }
-/** @brief Converts the 4-rank sequence (VIN1, VIN2, IS_A, IS_B). @return false on timeout or if the ADC is not running. */
-static bool adc_read(uint16_t raw[AIN_COUNT]) {
+/** @brief Sequences converted again because an interrupt delayed reading a rank (ADC overrun). */
+static uint32_t adc_overruns;
+/**
+ * @brief Converts the first @p ranks ranks of the sequence (VIN1, VIN2, IS_A, IS_B) and stops.
+ *
+ * A stopped partial sequence may leave EOC of the next rank set, so EOC/EOS/OVR are cleared
+ * before each start. A sequence with an overrun (a rank overwritten before it was read) is
+ * repeated, at most 3 attempts.
+ * @return false on timeout, on 3 overruns in a row or if the ADC is not running.
+ */
+static bool adc_read_ranks(uint16_t raw[AIN_COUNT], unsigned ranks) {
     if(!adc_ok) return false;
-    bool ok=true;
-    /* EOC per rank must be read before the next rank overwrites the data register. */
-    vTaskSuspendAll();
-    if(HAL_ADC_REG_StartConv(adc)!=HAL_OK) ok=false;
-    for(unsigned i=0;ok && i<AIN_COUNT;i++) {
-        if(HAL_ADC_REG_PollForConv(adc,5u)!=HAL_OK) ok=false;
-        else raw[i]=(uint16_t)HAL_ADC_REG_ReadConversionData(adc);
+    for(unsigned attempt=0; attempt<3u; attempt++) {
+        bool ok=true, overrun;
+        /* EOC per rank must be read before the next rank overwrites the data register. */
+        vTaskSuspendAll();
+        ADC1->ISR=ADC_ISR_EOC|ADC_ISR_EOS|ADC_ISR_OVR; /* write 1 to clear */
+        if(HAL_ADC_REG_StartConv(adc)!=HAL_OK) ok=false;
+        for(unsigned i=0;ok && i<ranks;i++) {
+            if(HAL_ADC_REG_PollForConv(adc,5u)!=HAL_OK) ok=false;
+            else raw[i]=(uint16_t)HAL_ADC_REG_ReadConversionData(adc);
+        }
+        (void)HAL_ADC_REG_StopConv(adc);
+        overrun=(ADC1->ISR&ADC_ISR_OVR)!=0u;
+        (void)xTaskResumeAll();
+        if(!ok) return false;
+        if(!overrun) return true;
+        adc_overruns++;
     }
-    (void)HAL_ADC_REG_StopConv(adc);
-    (void)xTaskResumeAll();
-    return ok;
+    return false;
 }
+/** @brief Converts the 4-rank sequence (VIN1, VIN2, IS_A, IS_B). @return false on timeout or if the ADC is not running. */
+static bool adc_read(uint16_t raw[AIN_COUNT]) { return adc_read_ranks(raw,AIN_COUNT); }
 /** @brief Raw 12-bit value to mV at the pin. */
 static uint32_t to_mv(uint16_t raw) { return (uint32_t)raw*ADC_VREF_MV/4095u; }
 /** @brief Load current in mA from the IS voltage (typical kILIS, R_SENSE). */
@@ -223,6 +246,7 @@ static void help(void) {
     out("  ble [on|off|state]  BLE module: pins, release/hold reset, query state\r\n"
         "  load <n> <0..100> [mA], load off  load test: BTS ON + PWM, max. 60 s, trips above mA (default 1000)\r\n");
     out("  unlock <n> [mA]  real ON of channel n via the dimmer until reset, trips above mA (default 1000)\r\n");
+    out("  trace <n> [ms] [us]  record IS of channel n for ms (1..1000, default 10) every us (0 = fastest), print CSV\r\n");
 }
 /** @brief Channel states (one line per channel). */
 static void channels(void) {
@@ -244,7 +268,8 @@ static void stat(void) {
     out("CAN: %s, RX dropped %lu, HW lost %lu, bus-off %lu, reply mismatch %lu\r\n",
         can_runtime_error() ? "ERROR" : "ok",(unsigned long)dimmer_can_rx_dropped,(unsigned long)dimmer_can_hw_lost,
         (unsigned long)dimmer_can_bus_offs,(unsigned long)dimmer_can_reply_mismatch);
-    out("Debug UART: TX dropped %lu, RX lost %lu\r\n",(unsigned long)dimmer_debug_tx_dropped,(unsigned long)dimmer_debug_rx_lost);
+    out("Debug UART: TX dropped %lu, RX lost %lu, ADC overruns repeated %lu\r\n",(unsigned long)dimmer_debug_tx_dropped,
+        (unsigned long)dimmer_debug_rx_lost,(unsigned long)adc_overruns);
     channels();
 }
 /** @brief "adc". */
@@ -351,17 +376,22 @@ static void load_cmd(int ch, uint32_t pct, uint32_t limit_ma) {
     out("Load test CH%d: BTS ON, PWM %lu %%, trips above %lu mA or IS >= %u mV, max. %u s. 'load off' ends it.\r\n",
         ch+1,(unsigned long)pct,(unsigned long)limit_ma,IS_SATURATION_MV,LOAD_TIMEOUT_MS/1000u);
 }
-/** @brief Supervises a running load test (every console cycle). */
-static void load_poll(void) {
+/** @brief Checks a running load test with one IS reading of its channel (@p ok false: ADC error). */
+static void load_check(bool ok, uint32_t mv) {
     if(load_ch<0) return;
     if(!((in_port[load_ch]->ODR>>in_pin[load_ch])&1u)) { load_stop("OFF command from dimmer"); return; }
     if((uint32_t)(now_ms()-load_start)>=LOAD_TIMEOUT_MS) { load_stop("time limit reached"); return; }
-    uint16_t raw[AIN_COUNT];
-    if(!adc_read(raw)) { load_stop("ADC error"); return; }
-    uint32_t mv=to_mv(raw[load_ch<2 ? AIN_IS_A : AIN_IS_B]);
+    if(!ok) { load_stop("ADC error"); return; }
     if(mv>load_peak_mv) load_peak_mv=mv;
     if(mv>=IS_SATURATION_MV) load_stop("TRIPPED, IS saturated (BTS fault/overcurrent)");
     else if(is_ma(mv)>load_limit_ma) load_stop("TRIPPED, current above limit");
+}
+/** @brief Supervises a running load test (every console cycle). */
+static void load_poll(void) {
+    if(load_ch<0) return;
+    uint16_t raw[AIN_COUNT];
+    bool ok=adc_read(raw);
+    load_check(ok,ok ? to_mv(raw[load_ch<2 ? AIN_IS_A : AIN_IS_B]) : 0u);
 }
 
 /* ------------------------------------------------------------------ unlock */
@@ -388,32 +418,159 @@ static void unlock_cmd(int ch, uint32_t limit_ma) {
     if(!dimmer_runtime_debug_submit(&cmd)) out("CH%d: queue full, fault not cleared\r\n",ch+1);
     out("  Fault of CH%d is cleared if it is OFF. A pending restore switches it on within 100 ms.\r\n",ch+1);
 }
+/** @brief Tracks the ON edge of channel @p ch for the blanking time. @return true if it is unlocked and ON (supervised). */
+static bool unlock_active(int ch) {
+    bool on=((dimmer_runtime_debug_unlocked()>>ch)&1u) && ((in_port[ch]->ODR>>in_pin[ch])&1u);
+    if(on && !unlock_was_on[ch]) unlock_on_since[ch]=now_ms();
+    unlock_was_on[ch]=on;
+    return on;
+}
+/** @brief Checks one IS reading of unlocked channel @p ch that is ON (@p ok false: ADC error); trips it if needed. */
+static void unlock_check(int ch, bool ok, uint32_t mv) {
+    bool blank=(uint32_t)(now_ms()-unlock_on_since[ch])<UNLOCK_BLANK_MS;
+    uint32_t fault=DIMMER_FAULT_OVERCURRENT;
+    const char *why=NULL;
+    if(!ok) { why="ADC error"; fault=DIMMER_FAULT_DRIVER; mv=0; }
+    else {
+        if(mv>unlock_peak_mv[ch]) unlock_peak_mv[ch]=mv;
+        if(blank) return; /* inrush after switch-on; the BTS7020 limits the current itself */
+        if(mv>=IS_SATURATION_MV) { why="IS saturated (BTS fault/overcurrent)"; fault|=DIMMER_FAULT_DRIVER; }
+        else if(is_ma(mv)>unlock_limit_ma[ch]) why="current above limit";
+    }
+    if(!why) return;
+    in_port[ch]->BSRR=1u<<(in_pin[ch]+16u); /* off at once; the dimmer latches the fault next cycle */
+    dimmer_runtime_trip((unsigned)ch,fault);
+    out("CH%d TRIPPED: %s, IS %lu mV = approx. %lu mA (peak %lu mV). Fault latched, 'unlock %d' clears it.\r\n",
+        ch+1,why,(unsigned long)mv,(unsigned long)is_ma(mv),(unsigned long)unlock_peak_mv[ch],ch+1);
+}
 /** @brief Supervises unlocked channels that are ON (every console cycle). */
 static void unlock_poll(void) {
     uint32_t mask=dimmer_runtime_debug_unlocked();
     for(int ch=0; mask && ch<(int)DIMMER_CHANNELS; ch++) {
-        bool on=((mask>>ch)&1u) && ((in_port[ch]->ODR>>in_pin[ch])&1u);
-        if(on && !unlock_was_on[ch]) unlock_on_since[ch]=now_ms();
-        unlock_was_on[ch]=on;
-        if(!on) continue;
-        bool blank=(uint32_t)(now_ms()-unlock_on_since[ch])<UNLOCK_BLANK_MS;
+        if(!unlock_active(ch)) continue;
         uint16_t raw[AIN_COUNT];
-        uint32_t mv=0, fault=DIMMER_FAULT_OVERCURRENT;
-        const char *why=NULL;
-        if(!adc_read(raw)) { why="ADC error"; fault=DIMMER_FAULT_DRIVER; }
-        else {
-            mv=to_mv(raw[ch<2 ? AIN_IS_A : AIN_IS_B]);
-            if(mv>unlock_peak_mv[ch]) unlock_peak_mv[ch]=mv;
-            if(blank) continue; /* inrush after switch-on; the BTS7020 limits the current itself */
-            if(mv>=IS_SATURATION_MV) { why="IS saturated (BTS fault/overcurrent)"; fault|=DIMMER_FAULT_DRIVER; }
-            else if(is_ma(mv)>unlock_limit_ma[ch]) why="current above limit";
-        }
-        if(!why) continue;
-        in_port[ch]->BSRR=1u<<(in_pin[ch]+16u); /* off at once; the dimmer latches the fault next cycle */
-        dimmer_runtime_trip((unsigned)ch,fault);
-        out("CH%d TRIPPED: %s, IS %lu mV = approx. %lu mA (peak %lu mV). Fault latched, 'unlock %d' clears it.\r\n",
-            ch+1,why,(unsigned long)mv,(unsigned long)is_ma(mv),(unsigned long)unlock_peak_mv[ch],ch+1);
+        bool ok=adc_read(raw);
+        unlock_check(ch,ok,ok ? to_mv(raw[ch<2 ? AIN_IS_A : AIN_IS_B]) : 0u);
     }
+}
+
+/* ------------------------------------------------------------------ trace */
+
+/** @brief Size of the trace buffer in samples (4 bytes each). */
+#define TRACE_MAX_SAMPLES 1024u
+/** @brief One sample: bits 31..12 time in us since the start (max. 1048575), bits 11..0 raw ADC value. */
+static uint32_t trace_buf[TRACE_MAX_SAMPLES];
+
+/** @brief Runs the load/unlock supervision while the console is busy (every 10 ms). */
+static void supervise(uint32_t *last_ms) {
+    if((uint32_t)(now_ms()-*last_ms)<10u) return;
+    *last_ms=now_ms();
+    load_poll();
+    unlock_poll();
+}
+/** @brief Free TX space put_wait() leaves for messages of the supervision (trip reports). */
+#define TX_RESERVE 256u
+/** @brief Waits until @p len bytes (plus TX_RESERVE) fit into the TX ring, then queues them. @return false if 'q' or Ctrl+C was received. */
+static bool put_wait(const char *s, size_t len, uint32_t *last_ms) {
+    while(TX_SIZE-(tx_head-tx_tail)<len+TX_RESERVE) { vTaskDelay(1); supervise(last_ms); }
+    put(s,len);
+    bool abort=false;
+    while(rx_tail!=rx_head) { char c=(char)rx_buf[rx_tail&(RX_SIZE-1u)]; rx_tail++; if(c=='q' || c=='Q' || c==0x03) abort=true; }
+    return !abort;
+}
+/** @brief printf variant of put_wait() (one line up to 191 characters). */
+static bool out_wait(uint32_t *last_ms, const char *fmt, ...) __attribute__((format(printf,2,3)));
+static bool out_wait(uint32_t *last_ms, const char *fmt, ...) {
+    char line[192];
+    va_list ap;
+    va_start(ap,fmt);
+    int n=vsnprintf(line,sizeof line,fmt,ap);
+    va_end(ap);
+    if(n<0) return true;
+    return put_wait(line,(size_t)n<sizeof line ? (size_t)n : sizeof line-1u,last_ms);
+}
+/** @brief Starts the DWT cycle counter if needed. @return false if the core has none. */
+static bool cycles_start(void) {
+    DCB->DEMCR|=DCB_DEMCR_TRCENA_Msk;
+    if(DWT->CTRL&DWT_CTRL_NOCYCCNT_Msk) return false;
+    DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
+    return true;
+}
+
+/** @brief "trace": records the IS reading of channel @p ch for @p ms ms every @p us us (0 = as fast as possible) and prints it as CSV. */
+static void trace_cmd(int ch, uint32_t ms, uint32_t us) {
+    int other=ch^1;
+    unsigned rank=ch<2 ? AIN_IS_A : AIN_IS_B;
+    char bts=ch<2 ? 'A' : 'B';
+    uint32_t unlocked=dimmer_runtime_debug_unlocked();
+    if(!adc_ok) { out("Trace not possible: ADC not running\r\n"); return; }
+    if(load_ch==other) { out("Trace not possible: load test on CH%d uses IS_%c\r\n",other+1,bts); return; }
+    if((unlocked>>other)&1u) { out("Trace not possible: CH%d is unlocked and uses IS_%c\r\n",other+1,bts); return; }
+    if(!cycles_start()) { out("Trace not possible: no DWT cycle counter\r\n"); return; }
+    /* DEN/DSEL like "diag" unless a load test of this channel owns them. An unlocked channel keeps them set (the
+     * dimmer sets the same pins when it switches on), otherwise the previous levels are restored afterwards. */
+    GPIO_TypeDef *dsel_port=ch<2 ? GPIOD : GPIOC, *den_port=ch<2 ? GPIOB : GPIOC;
+    unsigned dsel_pin=ch<2 ? 2u : 15u, den_pin=ch<2 ? 9u : 14u;
+    bool own=load_ch!=ch, restore=own && !((unlocked>>ch)&1u);
+    unsigned old_dsel=odr(dsel_port,dsel_pin), old_den=odr(den_port,den_pin);
+    bool high=(ch%2)==0;
+    if(own) {
+        dsel_port->BSRR=high ? 1u<<dsel_pin : 1u<<(dsel_pin+16u);
+        den_port->BSRR=1u<<den_pin;
+        if(old_den==0u || old_dsel!=(high ? 1u : 0u)) vTaskDelay(pdMS_TO_TICKS(2)); /* IS settling */
+    }
+    out("Trace CH%d (IS_%c) %lu ms, %s ...\r\n",ch+1,bts,(unsigned long)ms,us ? "fixed interval" : "as fast as possible");
+
+    const uint32_t cyc_us=SystemCoreClock/1000000u, duration=ms*1000u;
+    uint32_t n=0, next=0, elapsed=0, last_poll=now_ms(), overruns=adc_overruns;
+    const char *end="duration";
+    uint32_t c0=DWT->CYCCNT;
+    for(;;) {
+        elapsed=(DWT->CYCCNT-c0)/cyc_us;
+        if(elapsed>=duration) break;
+        if(n>=TRACE_MAX_SAMPLES) { end="buffer_full"; break; }
+        supervise(&last_poll);
+        if(us && elapsed<next) { if(next-elapsed>=2000u) vTaskDelay(1); continue; }
+        uint16_t raw[AIN_COUNT];
+        uint32_t t=(DWT->CYCCNT-c0)/cyc_us;
+        bool ok=adc_read_ranks(raw,rank+1u);
+        uint32_t mv=ok ? to_mv(raw[rank]) : 0u;
+        if(load_ch==ch) load_check(ok,mv);
+        if(unlock_active(ch)) unlock_check(ch,ok,mv);
+        if(!ok) { end="adc_error"; break; }
+        trace_buf[n++]=(t<0x100000u ? t : 0xFFFFFu)<<12 | (raw[rank]&0xFFFu);
+        if(us) { next+=us; if(next<=t) next=t+us; }
+    }
+    overruns=adc_overruns-overruns;
+    if(restore) {
+        dsel_port->BSRR=old_dsel ? 1u<<dsel_pin : 1u<<(dsel_pin+16u);
+        den_port->BSRR=old_den ? 1u<<den_pin : 1u<<(den_pin+16u);
+    }
+
+    uint32_t span=n>1u ? (trace_buf[n-1u]>>12)-(trace_buf[0]>>12) : 0u;
+    uint32_t rate=span ? (uint32_t)(((uint64_t)(n-1u)*1000000u+span/2u)/span) : 0u;
+    bool go=out_wait(&last_poll,"# trace CH%d IS_%c samples=%lu duration_us=%lu rate_hz=%lu rsense=%u kilis=%u\r\n",ch+1,bts,
+        (unsigned long)n,(unsigned long)elapsed,(unsigned long)rate,DIMMER_IS_RSENSE_OHM,BTS_KILIS);
+    if(go) go=out_wait(&last_poll,"# stop=%s adc_overruns=%lu ('q' aborts the output)\r\n",end,(unsigned long)overruns);
+    if(go) go=out_wait(&last_poll,"t_us,raw,mv,ma\r\n");
+    uint32_t min_ma=UINT32_MAX, max_ma=0;
+    uint64_t sum_ma=0;
+    for(uint32_t i=0; i<n; i++) {
+        uint16_t raw=(uint16_t)(trace_buf[i]&0xFFFu);
+        uint32_t mv=to_mv(raw), ma=is_ma(mv);
+        if(ma<min_ma) min_ma=ma;
+        if(ma>max_ma) max_ma=ma;
+        sum_ma+=ma;
+        if(go) go=out_wait(&last_poll,"%lu,%u,%lu,%lu\r\n",(unsigned long)(trace_buf[i]>>12),raw,(unsigned long)mv,(unsigned long)ma);
+    }
+    if(!n) min_ma=0;
+    if(go) (void)out_wait(&last_poll,"# end\r\n");
+    else (void)out_wait(&last_poll,"\r\n# aborted\r\n");
+    (void)out_wait(&last_poll,"Trace CH%d: %lu samples in %lu.%03lu ms (%lu Hz), min %lu mA, mean %lu mA, max %lu mA\r\n",ch+1,(unsigned long)n,
+        (unsigned long)(elapsed/1000u),(unsigned long)(elapsed%1000u),(unsigned long)rate,(unsigned long)min_ma,
+        (unsigned long)(n ? sum_ma/n : 0u),(unsigned long)max_ma);
+    if(n>=TRACE_MAX_SAMPLES) (void)out_wait(&last_poll,"  Buffer full (%u samples): use a sample interval, e.g. 'trace %d %lu %lu'\r\n",TRACE_MAX_SAMPLES,ch+1,
+        (unsigned long)ms,(unsigned long)((duration+TRACE_MAX_SAMPLES-1u)/TRACE_MAX_SAMPLES));
 }
 
 /* ------------------------------------------------------------------ BLE (Proteus IV on USART1) */
@@ -522,6 +679,7 @@ static void execute(const char *line) {
     case DEBUG_CMD_BLE: ble_cmd(c.value); break;
     case DEBUG_CMD_LOAD: load_cmd(c.channel,c.value,c.limit); break;
     case DEBUG_CMD_UNLOCK: unlock_cmd(c.channel,c.limit); break;
+    case DEBUG_CMD_TRACE: trace_cmd(c.channel,c.value,c.limit); break;
     case DEBUG_CMD_CH: {
         dimmer_command cmd={DIMMER_CMD_SET,++request_id,(unsigned)c.channel,c.value>0u,(uint16_t)(c.value*100u),0,false};
         if(dimmer_runtime_debug_submit(&cmd)) out("CH%d: command sent (%lu %%)\r\n",c.channel+1,(unsigned long)c.value);

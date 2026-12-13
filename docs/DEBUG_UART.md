@@ -261,6 +261,52 @@ CH1: OK
 - War der Kanal vor dem Start EIN gespeichert, schaltet die Wiederherstellung ihn spätestens 100 ms nach `unlock` ein.
 - Wie bei `load`: Augenblickswert, bei kleinem Duty wird nicht jede Einschaltphase gemessen; ersetzt keine Strombegrenzung am Netzteil. Nur im Debug-Build vorhanden.
 
+### `trace <n> [ms] [us]` – Stromverlauf aufzeichnen
+
+Tastet den IS-Wert von Kanal n (IS_A für CH1/CH2, IS_B für CH3/CH4) eine Zeit lang so schnell wie möglich ab und gibt danach alle Messwerte als CSV aus. Die Ausgabe wird ins Terminal kopiert und mit `tools/plot_trace.py` als Stromkurve angezeigt.
+
+- `ms` Dauer 1..1000, ohne Angabe **10 ms** (ca. 10 PWM-Perioden bei 1 kHz).
+- `us` Abtastabstand 0..10000 µs, ohne Angabe bzw. 0 = **so schnell wie möglich**.
+- Abtastrate „so schnell wie möglich“ (geschätzt aus der Cube-Konfiguration: ADC-Takt 36 MHz, 289,5 + 12,5 Takte je Rang = 8,4 µs; gewandelt wird nur bis zum IS-Rang): **IS_A ca. 35 kHz** (3 Ränge, ca. 28 µs je Messwert), **IS_B ca. 27 kHz** (4 Ränge, ca. 37 µs). Der wirkliche Wert steht als `rate_hz` in der Kopfzeile. Bei 1-kHz-PWM sind das ca. 27..35 Punkte pro Periode.
+- Puffer: **1024 Messwerte** (4 KiB RAM). Bei voller Rate reicht er für ca. 29 ms (IS_A) bzw. 38 ms (IS_B); danach endet die Aufnahme früher (`stop=buffer_full`), und die Konsole schlägt einen passenden Abtastabstand vor, z. B. `trace 1 1000 977` (1024 Messwerte über 1 s).
+- Zeitstempel in µs aus dem Zykluszähler (DWT CYCCNT, 144 MHz) ab dem ersten Messwert.
+- DEN/DSEL werden wie bei `diag` auf den Kanal gestellt und danach zurückgesetzt. Läuft auf dem Kanal ein `load`-Test, bleiben sie, wie sie sind; bei einem freigegebenen (`unlock`) Kanal bleiben sie danach gesetzt (das setzt der Dimmer beim Einschalten ohnehin). Abgelehnt wird `trace`, wenn auf dem anderen Kanal desselben BTS ein `load`-Test läuft oder er freigegeben ist (DSEL zeigt nur einen IS-Wert).
+- Schutz während der Aufnahme: Läuft auf dem Kanal `load` oder ist er freigegeben und EIN, wird **jeder Messwert** gegen dieselben Grenzen geprüft wie bei `load`/`unlock` (IS ≥ 3,0 V, Stromgrenze, `load`-Zeitlimit, 30 ms Austastung nach dem Einschalten bei `unlock`) und genauso abgeschaltet. Alle anderen Kanäle werden weiter alle 10 ms überwacht, auch während der CSV-Ausgabe. Nach einer Abschaltung läuft die Aufnahme weiter und zeigt den Stromabfall.
+- Der Scheduler wird nur für eine Wandlungssequenz (≤ 37 µs) angehalten; Control-, CAN- und Storage-Task laufen weiter. Verzögert ein Interrupt das Auslesen eines Rangs (ADC-Overrun), wird die Sequenz wiederholt (`adc_overruns` in der Ausgabe, Summe in `stat`).
+- Ausgabe: ca. 22 Byte je Zeile, bei 115200 Baud knapp 1 s für die ca. 350 Messwerte der Standarddauer 10 ms, ca. 2 s für einen vollen Puffer. Die Konsole wartet auf Platz im Sendepuffer, es gehen keine Zeilen verloren. **`q` oder Strg+C bricht die Ausgabe ab** (`# aborted`). Während der Ausgabe werden keine Befehle angenommen.
+- Umrechnung wie bei `adc`: mV = raw · 3300 / 4095, mA = mV · kILIS / R_SENSE (Werte aus der Kopfzeile). Nur im Debug-Build vorhanden.
+
+```
+> unlock 1 2000
+> ch 1 30
+> trace 1
+Trace CH1 (IS_A) 10 ms, as fast as possible ...
+# trace CH1 IS_A samples=352 duration_us=10012 rate_hz=35100 rsense=1500 kilis=3700
+# stop=duration adc_overruns=0 ('q' aborts the output)
+t_us,raw,mv,ma
+0,12,9,22
+28,618,498,1228
+...
+# end
+Trace CH1: 352 samples in 10.012 ms (35100 Hz), min 22 mA, mean 391 mA, max 1260 mA
+```
+
+(Zahlen im Beispiel erfunden, nur zur Form.)
+
+#### Kurve anzeigen: `tools/plot_trace.py`
+
+Nur Python-Standardbibliothek, läuft z. B. mit dem Python von KiCad. Im Terminal alles von `# trace` bis `# end` markieren und kopieren (mehr schadet nicht: Prompt, Echo und Logzeilen werden ignoriert; mehrere Aufnahmen ergeben mehrere Diagramme), dann:
+
+```powershell
+$py = 'C:/Program Files/KiCad/10.0/bin/python.exe'
+& $py tools\plot_trace.py                # liest die Zwischenablage
+& $py tools\plot_trace.py trace.txt      # aus Datei, schreibt trace.html daneben
+& $py tools\plot_trace.py --mpl trace.txt  # matplotlib-Fenster, falls installiert
+& $py tools\plot_trace.py --selftest     # synthetische PWM-Daten -> Test-HTML
+```
+
+Das Skript schreibt eine eigenständige HTML-Seite (SVG: Strom in mA über Zeit in ms, Gitter, Mittelwertlinie, min/mean/max, Kanal und Rate aus der Kopfzeile, Fadenkreuz mit Messwert beim Überfahren, CSV-Download) neben die Eingabedatei bzw. nach `%TEMP%\trace_<Datum>_<Zeit>.html` und öffnet sie im Browser. Optionen: `-o datei.html`, `--no-open`, `--help`. Ohne Datei liest es stdin, wenn etwas hineingeleitet wird (`Get-Content t.txt | & $py tools\plot_trace.py`), sonst die Zwischenablage (`Get-Clipboard`).
+
 ### `ble`, `ble on`, `ble off`, `ble state` – Proteus IV
 
 Die App hält das Modul bis zum BLE-Treiber im Reset (/RESET = PA15 LOW, UART_ENABLE = PC10 HIGH = aus). Diese Befehle steuern das Modul direkt (USART1 115200 8N1 mit RTS/CTS, Registerzugriff, Protokoll laut Proteus-IV-Handbuch).
@@ -324,6 +370,6 @@ Software-Reset; danach folgen Bootloader-Zeilen und Startmeldung.
 - App: `app/src/debug_console.c` (Task „DebugUart“, Priorität 1, 10-ms-Raster), Parser `app/src/debug_cmd.c` mit Hosttest `tests/test_debug_cmd.c`.
 - Senden: 2-KiB-Ringpuffer, Übertragung per USART2-Interrupt (HAL_UART_Transmit_IT), Priorität 15 (niedrigste, FDCAN hat 5). Ist der Puffer voll, wird die ganze Zeile verworfen und gezählt; keine Task wartet auf die UART. Kein DMA, weil der Cube-Export UART-DMA nicht aktiviert hat (`USE_HAL_UART_DMA 0`).
 - Empfang: 1 Byte per Interrupt in einen 64-Byte-Ringpuffer.
-- ADC1 nutzt bisher nur die Konsole (Kalibrierung und Start einmal, dann 4 Wandlungen per Polling bei angehaltenem Scheduler). Mit dem Messtreiber aus Phase 4 liest die Konsole dessen Werte.
+- ADC1 nutzt bisher nur die Konsole (Kalibrierung und Start einmal, dann 4 Wandlungen per Polling bei angehaltenem Scheduler; `trace` wandelt nur bis zum IS-Rang). Vor jedem Start werden EOC/EOS/OVR gelöscht, eine Sequenz mit Overrun wird wiederholt (höchstens 3 Versuche). Mit dem Messtreiber aus Phase 4 liest die Konsole dessen Werte.
 - `ch` läuft über eine eigene Queue (`dimmer_runtime_debug_submit()`), damit die CAN-Antwortverwaltung keine fremden Antworten sieht.
 - Bootloader: `bootloader/src/boot_main.c`, nur TX, Registerzugriff, Resettakt 48 MHz, danach RCC-Reset von USART2 und PA2 zurück auf analog.

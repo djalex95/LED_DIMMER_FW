@@ -162,6 +162,24 @@ int main(void) {
     expect_limit("unlock 1 off",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("unlock 1 1000 x",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("pwm 1 50",DEBUG_CMD_PWM,0,50,0);
+    /* trace: value = duration ms, limit = sample interval us */
+    expect_limit("trace 1",DEBUG_CMD_TRACE,0,DEBUG_TRACE_DEFAULT_MS,0);
+    expect_limit("trace 1",DEBUG_CMD_TRACE,0,10,0);
+    expect_limit("trace 4 10",DEBUG_CMD_TRACE,3,10,0);
+    expect_limit("TRACE 4 250",DEBUG_CMD_TRACE,3,250,0);
+    expect_limit("trace 2 1",DEBUG_CMD_TRACE,1,1,0);
+    expect_limit("trace 3 1000 10000",DEBUG_CMD_TRACE,2,1000,10000);
+    expect_limit("trace 3 100 0",DEBUG_CMD_TRACE,2,100,0);
+    expect_limit("trace 1 50 20",DEBUG_CMD_TRACE,0,50,20);
+    expect_limit("trace",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("trace 0",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("trace 5",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("trace 1 0",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("trace 1 1001",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("trace 1 100 10001",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("trace 1 100 -1",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("trace 1 fast",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("trace 1 100 10 x",DEBUG_CMD_BAD_ARGS,-1,0,0);
     assert(!debug_cmd_parse("help",NULL));
     puts("debug_cmd: all tests passed");
     return 0;
