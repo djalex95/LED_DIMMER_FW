@@ -2,6 +2,18 @@
 
 Stand 13.12.2026. Abgleich mit dem lokalen Quellstand. Die README beschreibt teilweise noch den früheren Stand ohne Leistungstreiber und BLE. Hardwaretests sind nur dort bestätigt, wo ausdrücklich vermerkt.
 
+## Stand 14.12.2026 – Branch `nmea-dev` (lokal, nicht gepusht)
+
+Prototyp Rev 0.5 (BTS7020, 8-MHz-Quarz) mit Bootloader 1.2.1 und App von `1766c68` (per CAN-Update). Gegenstelle: Cerbo-Testplatz (Raspberry Pi, Venus OS v3.85) mit Treiber 1.13 aus `NMEA2000-STM32/integrations/cerbo` und PCAN-USB.
+
+- NMEA 2000 am echten Bus geprüft (`tools/n2k_check.py` 17/17): Address Claim, Instanzen per 126208, Heartbeat, 126996 (LEN 1), 127500/127501/127502, 65280 mit gemessenen Strömen, ausgelöste Kanäle als Error in 127501.
+- CAN-Update funktioniert Ende zu Ende (Bootloader 1.2.1, ENTER-Antwort wird nicht mehr abgeschnitten). Der Bootloader-Stand mit LEN-Änderung ist gebaut, aber nicht geflasht.
+- Kanalkonfiguration: Funktion je Kanal CIE, linear oder Ein/Aus; Auslösestrom je Kanal 0,5–9,5 A. Hardware-Auslösestrom = höchster Kanalwert + 1 A (2,5–9,5 A), nur Anzeige. PWM-Frequenz änderbar, nicht gespeichert (1 kHz nach dem Start). Startverhalten für alle Kanäle: LAST oder alle aus. Kanalnamen bis 10 Byte. Zugriff über BLE, CAN (Schema 1 Ops 4–11 auf 126720), Debug-UART und Cerbo.
+- EEPROM: 225 von 232 Byte je Slot belegt, 7 Byte frei (Tabelle in `docs/STORAGE_AND_STARTUP.md`). Ältere Datensätze werden übernommen, am Prototyp geprüft.
+- Ausgelöster Kanal: der erste Einschaltbefehl löscht nur den Fehler, der zweite schaltet ein (Taster, BLE, CAN, Cerbo, Debug-UART).
+- Host-Tests 9/9. Unter Windows öffnen fehlgeschlagene Tests keine Dialoge mehr (`tests/no_crt_dialogs.c`).
+- Offen: Werksreset A/B löscht die Kanalnamen (nur Host-getestet), Firmware für Rev 0.6 (INA301, DAC-Schwelle, 16 MHz), Anhebung der CI-Referenz auf den neuen Lib-Stand nach Alex' Push.
+
 ## Git
 
 - Lokal erfasster Git-Stand am 13.12.2026 vor dieser Dokumentation: `main` auf `5dbb897`, neun Commits vor dem lokalen Tracking-Stand `origin/main` (`d903122`). Weitere uncommittete Änderungen u. a. an BLE-Sicherheit, Werksreset und Speicherung. Push durch Alex.
@@ -12,6 +24,18 @@ Stand 13.12.2026. Abgleich mit dem lokalen Quellstand. Die README beschreibt tei
 - NMEA2000-STM32 wird als Nachbarordner `../NMEA2000-STM32` eingebunden (`firmware.cmake`), CI-Referenz `tools/ci/nmea2000.ref` = `24b249d` (Tag v0.2.0).
 - Lokal steht der NMEA-Nachbarordner auf `e8441de` (EEPROM-Ready-Polling). Die CI referenziert weiterhin `24b249d`. Beide Stände getrennt prüfen.
 - Hardware: `../CAN_LEDDIMMER` (STM32C552RET6, Rev 0.6).
+
+## Hardware Rev. 0.6 – neue Ausgangsstufe, Stand 14.12.2026
+
+Gilt erst für die neue Platine. Prototyp 1 (Rev 0.5, BTS7020, 8 MHz) behält die jetzige Firmware; die alte Firmware darf **nicht** auf Rev 0.6 laufen (PB7/PB8/PB9/PC13 wären Ausgänge gegen OC_ALERT bzw. Taster). Bauteilnummern der Hardware seit 14.12. neu (Tabelle `../CAN_LEDDIMMER/docs/Umnummerierung_Rev06.csv`); diese Datei und `docs/` nennen weiter die alten Nummern.
+
+- HSE 16 MHz statt 8 MHz (PLL anpassen, PWM TIM8 1 kHz bleibt).
+- PWM_0..3 weiter TIM8_CH1..4 auf PB3–PB6 (AF13). BTS-Pins (IN0_A, IN1_A, DEN_A usw.) entfallen.
+- Strom: I_SENSE_1/2 an PC2/PC3 (ADC1_IN10/11), I_SENSE_3/4 an PB1/PB2 (nur ADC2_IN7/8, ADC2 neu einrichten). 0,2 V/A. VIN1/VIN2 bleiben PC0/PC1.
+- Abschaltschwelle: DAC1_OUT1 an PA4, INA_LIMIT = 0,488 × U_DAC + 0,40 V (ca. 2,5–9,5 A).
+- Überstrom: OC_ALERT_1..4 an PB8, PB9, PC13, PD2 als Eingänge (aktiv Low, externer Pull-up, EXTI 8/9/13/2 frei). Die Hardware schaltet den Kanal selbst ab.
+- Quittieren: PWM des Kanals 0, INA_LATCH (PB0) ≥ 1 µs Low, dann wieder High (Latch). Wiederholte Auslösungen zählen und begrenzen.
+- BTN1 von PA4 auf PB7 (EXTI 7 teilt sich mit BTN4/PA7, nur relevant bei Interrupt-Tastern). PC5 frei.
 
 ## Hardware Rev. 0.6 – Nachtrag vom 13.12.2026
 
@@ -51,7 +75,7 @@ Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/rev
 
 ### Speicherung und Start
 
-- Nach Versorgungsausfall Ein/Aus und Helligkeit wiederherstellen. Startoption je Kanal LAST oder MAX; bei MAX bleibt ein zuvor ausgeschalteter Kanal aus. [umgesetzt, Host-getestet]
+- Nach Versorgungsausfall Ein/Aus und Helligkeit wiederherstellen. Startverhalten seit 14.12.2026 für alle Kanäle gemeinsam: LAST oder alle aus (MAX entfallen, Entscheidung Alex). [umgesetzt, am Prototyp geprüft]
 - Speichern nach 10 s Ruhe seit der letzten Änderung; jede weitere Änderung startet die Frist neu. [umgesetzt, Host-getestet]
 - Das EEPROM (M24C04) gehört einem zentralen FreeRTOS-Storage-Dienst; die NMEA-Bibliothek ist Client über versionierte Datensätze. Zwei wechselnde Records für stromausfallsicheres Speichern. Ungültiger Datensatz: alle Kanäle aus. [umgesetzt, Hardwaretest offen]
 - Ob Watchdog- oder Software-Reset wie ein 12-V-Kaltstart behandelt wird, ist noch festzulegen.

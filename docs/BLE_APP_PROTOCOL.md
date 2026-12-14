@@ -443,7 +443,7 @@ Nach dem Neuverbinden:    01 02
 
 Danach `BEGIN` (`30 seq FA 9F 02 03 <sid> FF` + 48 Byte Header), `DATA` (`30 seq FA 9F 02 04 <sid> n off32 crc32` + n Byte), `FINISH`, `BOOT` wie in `CAN_UPDATE_PROTOCOL.md`.
 
-**CH1: Auslösestrom 2,5 A, Startoption MAX:** `21 0C 00 03 F4 01 C4 09` → `A1 0C 00 00 03 F4 01 C4 09`.
+**CH1: aktiviert, Auslösestrom 2,5 A:** `21 0C 00 01 F4 01 C4 09` → `A1 0C 00 00 01 F4 01 C4 09`. **Alle Kanäle nach dem Einschalten aus:** `2E 0D 01` → `AE 0D 00`. **CH2 heißt „Salon“:** `32 0E 01 53 61 6C 6F 6E` → `B2 0E 00`.
 
 **Name setzen "Salon":** `23 0D 53 61 6C 6F 6E` → `A3 0D 00`. Lesen: `22 0E` → `A2 0E 00 53 61 6C 6F 6E`.
 
