@@ -31,7 +31,9 @@ Stand: 2026-12-05. Implementiert und auf dem Host/mit ARM-Compiler geprüft, noc
 ## Kanalbefehle und tatsächlicher Zustand
 
 PGN 126208 Command auf 127500: Ein/Aus und Helligkeit. PGN 127502: Bankschalten.
-PGN 127500/127501 melden den beobachteten Kanalzustand. Auf dem Draht ist die
+PGN 127500/127501 melden den beobachteten Kanalzustand. Ein Kanal mit verriegeltem Fehler (Überstrom,
+Treiber, Ausgang) meldet in 127501 „Error“ (Wert 2) statt Off/On, bis der Fehler
+zurückgesetzt ist; die genauen Fehlerbits liefert weiterhin 61184 (Operation 3). Auf dem Draht ist die
 Helligkeit ganzzahlig 0..100 %, intern 0,01 %. Beobachtete Werte werden gerundet.
 0 % bedeutet AUS und erhält den letzten Nichtnullwert. OFF mit einem Nichtnullwert
 setzt die gespeicherte nächste Helligkeit. Ein gesperrtes ON bleibt abgewiesen.

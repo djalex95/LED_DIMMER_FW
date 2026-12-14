@@ -29,8 +29,10 @@ bool can_bridge_output(void *ctx,uint8_t ch,bool on,uint8_t duty) {
 }
 void can_bridge_publish(can_bridge *b) {
     dimmer_channel state[DIMMER_CHANNELS];b->state(b->context,state);
-    for(uint8_t i=0;i<DIMMER_CHANNELS;i++)
+    for(uint8_t i=0;i<DIMMER_CHANNELS;i++) {
         (void)n2k_observe_output(b->node,i,state[i].on,(uint8_t)(((state[i].on ? state[i].level : state[i].brightness)+50u)/100u));
+        (void)n2k_observe_fault(b->node,i,state[i].faults!=0u); /* 127501: Error while latched */
+    }
 }
 /* Public API: see can_bridge.h. */
 void can_bridge_measure(can_bridge *b,uint32_t now) {

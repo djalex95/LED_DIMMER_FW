@@ -84,6 +84,7 @@ bool can_bridge_output(void *,uint8_t,bool,uint8_t);
  * @brief Reports the current state of all channels to the N2K node.
  *
  * The node sends binary/load status when a value changed (n2k_observe_output()).
+ * A channel with latched faults is reported as Error in 127501 (n2k_observe_fault()).
  * @param bridge Bridge instance.
  */
 void can_bridge_publish(can_bridge *);
