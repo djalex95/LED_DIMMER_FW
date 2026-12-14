@@ -5,7 +5,7 @@
  * Private PGN 61184, common header (8 bytes):
  * byte 0..1 vendor word (manufacturer | 0x1800 | industry << 13), byte 2 schema,
  * byte 3 operation (bit 7 set = reply), byte 4 channel, bytes 5..7 operation data.
- * Schema 1 operations: 1 reset fault, 2 configure (low-light %, start MAX), 3 query.
+ * Schema 1 operations: 1 reset fault, 2 configure (low-light %; byte 7 ignored), 3 query.
  * Reply: byte 6 = dimmer_result, byte 7 = fault bits of the channel.
  */
 #include "can_bridge.h"
@@ -96,47 +96,53 @@ static void update_message(can_bridge *b,const n2k_message *m) {
 static uint16_t get16(const uint8_t *p){return (uint16_t)(p[0]|(uint16_t)p[1]<<8);}
 static void put16(uint8_t *p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
 /**
- * @brief Schema 1 ops 4..7 on PGN 126720: channel configuration and hardware trip current.
- * Same record and limits as BLE GET_CONFIG/SET_CONFIG and GET_HW_TRIP/SET_HW_TRIP.
- * Reply on 126720: header, op|0x80, channel, token, result, then for ops 4/5 (valid channel)
- * flags, low-light u16, trip u16, hardware trip u16, for ops 6/7 hardware trip u16.
+ * @brief Schema 1 ops 4..11 on PGN 126720: channel configuration, hardware trip current,
+ * channel names and start option. Same records and limits as the BLE operations.
+ * Reply on 126720: header, op|0x80, channel, token, result, then
+ * ops 4/5 (valid channel): flags, low-light u16, trip u16, hardware trip u16;
+ * ops 6/7: hardware trip u16; ops 8/9 (valid channel): name (0..10 bytes); ops 10/11: start option u8.
+ * The data always show the state after the request, also after a refusal.
  */
 static void config_message(can_bridge *b,const n2k_message *m) {
     uint8_t op=m->data[3],ch=m->data[4];const uint8_t *a=m->data+6;
-    if(op<CAN_OP_GET_CONFIG || op>CAN_OP_SET_HW_TRIP)return;
+    if(op<CAN_OP_GET_CONFIG || op>CAN_OP_SET_START)return;
     output_config oc;b->output_config(b->context,&oc);
-    dimmer_result r=DIMMER_INVALID;bool channel_op=op<=CAN_OP_SET_CONFIG;
-    if(channel_op && ch<DIMMER_CHANNELS) {
-        if(op==CAN_OP_GET_CONFIG && m->len==6)r=DIMMER_OK;
-        else if(op==CAN_OP_SET_CONFIG && m->len==11) {
-            uint16_t low=get16(a+1),trip=get16(a+3);
-            if(!(a[0]&~(CAN_CFG_ENABLED|CAN_CFG_BOOT_MAX|CAN_CFG_LINEAR|CAN_CFG_ON_OFF)) && low>=DIMMER_MIN_LIGHT &&
-               low<=DIMMER_FULL_SCALE && output_config_trip_valid(trip) && trip<=oc.hw_trip_ma) {
-                dimmer_command c={0};c.kind=DIMMER_CMD_OUTPUT;c.channel=ch;c.on=(a[0]&CAN_CFG_ENABLED)!=0u;
-                c.linear=(a[0]&CAN_CFG_LINEAR)!=0u;c.on_off=(a[0]&CAN_CFG_ON_OFF)!=0u;c.trip_ma=trip;
-                r=b->execute(b->context,&c);
-                if(r==DIMMER_OK) {
-                    dimmer_command k={0};k.kind=DIMMER_CMD_CONFIGURE;k.channel=ch;k.low_light=low;
-                    k.boot_max=(a[0]&CAN_CFG_BOOT_MAX)!=0u;r=b->execute(b->context,&k);
-                }
+    dimmer_result r=DIMMER_INVALID;
+    bool channel_op=op<=CAN_OP_SET_CONFIG || op==CAN_OP_GET_NAME || op==CAN_OP_SET_NAME,valid_ch=ch<DIMMER_CHANNELS;
+    if(op==CAN_OP_GET_CONFIG || op==CAN_OP_GET_HW_TRIP || op==CAN_OP_GET_NAME || op==CAN_OP_GET_START) {
+        if(m->len==6 && (!channel_op || valid_ch))r=DIMMER_OK;
+    } else if(op==CAN_OP_SET_CONFIG && valid_ch && m->len==11) {
+        uint16_t low=get16(a+1),trip=get16(a+3);
+        if(!(a[0]&~(CAN_CFG_ENABLED|CAN_CFG_LINEAR|CAN_CFG_ON_OFF)) && low>=DIMMER_MIN_LIGHT &&
+           low<=DIMMER_FULL_SCALE && output_config_trip_valid(trip)) {
+            dimmer_command c={0};c.kind=DIMMER_CMD_OUTPUT;c.channel=ch;c.on=(a[0]&CAN_CFG_ENABLED)!=0u;
+            c.linear=(a[0]&CAN_CFG_LINEAR)!=0u;c.on_off=(a[0]&CAN_CFG_ON_OFF)!=0u;c.trip_ma=trip;
+            r=b->execute(b->context,&c);
+            if(r==DIMMER_OK) {
+                dimmer_command k={0};k.kind=DIMMER_CMD_CONFIGURE;k.channel=ch;k.low_light=low;r=b->execute(b->context,&k);
             }
         }
-    } else if(!channel_op) {
-        if(op==CAN_OP_GET_HW_TRIP && m->len==6)r=DIMMER_OK;
-        else if(op==CAN_OP_SET_HW_TRIP && m->len==8) {
-            dimmer_command c={0};c.kind=DIMMER_CMD_HW_TRIP;c.trip_ma=get16(a);
-            if(output_config_hw_trip_valid(c.trip_ma))r=b->execute(b->context,&c); /* rejects < a channel trip */
+    } else if(op==CAN_OP_SET_NAME && valid_ch && m->len>=6 && m->len<=6u+OUTPUT_NAME_MAX) {
+        unsigned n=m->len-6u;
+        if(output_config_name_valid((const char *)a,n)) {
+            dimmer_command c={0};c.kind=DIMMER_CMD_NAME;c.channel=ch;c.name_length=(uint8_t)n;memcpy(c.name,a,n);
+            r=b->execute(b->context,&c);
         }
-    }
+    } else if(op==CAN_OP_SET_START && m->len==7 && a[0]<=1u) {
+        dimmer_command c={0};c.kind=DIMMER_CMD_START;c.start_off=a[0]!=0u;r=b->execute(b->context,&c);
+    } /* CAN_OP_SET_HW_TRIP: always INVALID */
     b->output_config(b->context,&oc);
     n2k_message reply={0};reply.pgn=m->pgn;reply.priority=6;reply.dst=m->src;
     memcpy(reply.data,m->data,6);reply.data[3]=(uint8_t)(op|0x80u);reply.data[6]=(uint8_t)r;reply.len=7;
-    if(channel_op && ch<DIMMER_CHANNELS) {
+    if(op<=CAN_OP_SET_CONFIG && valid_ch) {
         dimmer_channel state[DIMMER_CHANNELS];b->state(b->context,state);
-        reply.data[7]=(uint8_t)((((oc.enabled>>ch)&1u) ? CAN_CFG_ENABLED : 0u) | (state[ch].boot_max ? CAN_CFG_BOOT_MAX : 0u) |
+        reply.data[7]=(uint8_t)((((oc.enabled>>ch)&1u) ? CAN_CFG_ENABLED : 0u) |
                                 (((oc.linear>>ch)&1u) ? CAN_CFG_LINEAR : 0u) | (((oc.on_off>>ch)&1u) ? CAN_CFG_ON_OFF : 0u));
-        put16(reply.data+8,state[ch].low_light);put16(reply.data+10,oc.trip_ma[ch]);put16(reply.data+12,oc.hw_trip_ma);reply.len=14;
-    } else if(!channel_op) {put16(reply.data+7,oc.hw_trip_ma);reply.len=9;}
+        put16(reply.data+8,state[ch].low_light);put16(reply.data+10,oc.trip_ma[ch]);put16(reply.data+12,output_config_hw_trip(&oc));reply.len=14;
+    } else if(op==CAN_OP_GET_HW_TRIP || op==CAN_OP_SET_HW_TRIP) {put16(reply.data+7,output_config_hw_trip(&oc));reply.len=9;}
+    else if((op==CAN_OP_GET_NAME || op==CAN_OP_SET_NAME) && valid_ch) {
+        size_t n=strlen(oc.names[ch]);memcpy(reply.data+7,oc.names[ch],n);reply.len=(uint16_t)(7u+n);
+    } else if(op==CAN_OP_GET_START || op==CAN_OP_SET_START) {reply.data[7]=oc.start_off ? 1u : 0u;reply.len=8;}
     (void)n2k_send(b->node,&reply);
 }
 /* Filters: node ready, PGN 61184/126720, addressed to us, valid source, own vendor word, no reply bit. */
@@ -155,8 +161,8 @@ void can_bridge_message(void *ctx,const n2k_message *m) {
         if(op==1 && m->data[6]==0 && m->data[7]==0) {
             c.kind=DIMMER_CMD_RESET_FAULT;r=b->execute(b->context,&c);
         } else if(op==2 && m->data[6]>=1 && m->data[6]<=100 && m->data[7]<=1) {
-            c.kind=DIMMER_CMD_CONFIGURE;c.low_light=(uint16_t)(m->data[6]*100u);
-            c.boot_max=m->data[7]!=0;r=b->execute(b->context,&c);
+            /* data[7] was the start option MAX; it is accepted and ignored (START is global now). */
+            c.kind=DIMMER_CMD_CONFIGURE;c.low_light=(uint16_t)(m->data[6]*100u);r=b->execute(b->context,&c);
         } else if(op==3 && m->data[6]==0 && m->data[7]==0)r=DIMMER_OK;
     }
     dimmer_channel state[DIMMER_CHANNELS];b->state(b->context,state);

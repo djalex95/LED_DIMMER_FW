@@ -164,7 +164,6 @@ void dimmer_get_snapshot(const dimmer *d, dimmer_snapshot *s) {
     s->revision=d->revision;
     for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
         s->channels[i].on=d->channels[i].on || d->channels[i].restore_pending;
-        s->channels[i].boot_max=d->channels[i].boot_max;
         s->channels[i].brightness=d->channels[i].brightness;
         s->channels[i].low_light=d->channels[i].low_light;
     }
@@ -183,7 +182,7 @@ bool dimmer_restore(dimmer *d,const dimmer_snapshot *s) {
     }
     for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
         d->channels[i].brightness=s->channels[i].brightness;d->channels[i].low_light=s->channels[i].low_light;
-        d->channels[i].boot_max=s->channels[i].boot_max;d->channels[i].restore_pending=s->channels[i].on;
+        d->channels[i].restore_pending=s->channels[i].on;
         d->channels[i].level=s->channels[i].brightness;
     }
     d->revision=0;d->saved_revision=0;return true;
@@ -191,8 +190,7 @@ bool dimmer_restore(dimmer *d,const dimmer_snapshot *s) {
 void dimmer_restore_try(dimmer *d,uint32_t now) {
     for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
         dimmer_channel *c=&d->channels[i];
-        /* MAX only selects the start level; LAST stays stored until the user changes it. */
-        if(c->restore_pending && !c->faults)(void)apply_level(d,i,true,c->boot_max ? DIMMER_FULL_SCALE : c->brightness,false,now);
+        if(c->restore_pending && !c->faults)(void)apply_level(d,i,true,c->brightness,false,now);
     }
 }
 dimmer_result dimmer_set_on_off(dimmer *d, unsigned i, bool on_off, uint32_t now) {
@@ -204,9 +202,9 @@ dimmer_result dimmer_set_on_off(dimmer *d, unsigned i, bool on_off, uint32_t now
     /* An ON channel follows at once: 100 % or back to LAST. */
     return c->on ? apply_level(d,i,true,on_off ? DIMMER_FULL_SCALE : c->brightness,false,now) : DIMMER_OK;
 }
-dimmer_result dimmer_configure(dimmer *d,unsigned i,uint16_t low,bool max,uint32_t now) {
+dimmer_result dimmer_configure(dimmer *d,unsigned i,uint16_t low,uint32_t now) {
     if(!d || i>=DIMMER_CHANNELS || low<DIMMER_MIN_LIGHT || low>DIMMER_FULL_SCALE)return DIMMER_INVALID;
     dimmer_channel *c=&d->channels[i];
-    if(c->low_light!=low || c->boot_max!=max){c->low_light=low;c->boot_max=max;d->revision++;d->changed_at=now;}
+    if(c->low_light!=low){c->low_light=low;d->revision++;d->changed_at=now;}
     return DIMMER_OK;
 }

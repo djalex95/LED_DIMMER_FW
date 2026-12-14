@@ -96,7 +96,7 @@ der zugehörige Cerbo-Treiber erkennt sie anhand Modell/Softwareversion.
 | 4 | Kanal 0..3 |
 | 5 | Request-Token, in Antwort unverändert |
 | 6 | Bei Op2 Low-Light in Prozent 1..100, sonst 0 |
-| 7 | Bei Op2 Starthelligkeit: 0 LAST, 1 MAX, sonst 0 |
+| 7 | Bei Op2: 0 oder 1, wird ignoriert (früher Startoption MAX; das Startverhalten gilt jetzt für alle Kanäle, Op 10/11) |
 
 Antwort an Anfrager: gleicher Header/Kanal/Token, Op mit Bit7 gesetzt;
 Byte6 Resultat 0 OK, 1 INVALID, 2 LOCKED, 3 NOT_READY, 4 IO_ERROR;
@@ -104,28 +104,32 @@ Byte7 aktuelle Fault-Bits (1 Überstrom, 2 Treiber, 4 Ausgang), 255 bei ungülti
 Unpassender Hersteller/Version, falsche Länge/Zieladresse und Antwortframes werden
 ignoriert. Reset bleibt AUS. Konfiguration gilt nach OK im RAM; dauerhafte Speicherung
 folgt nach 10 s und ist damit nicht schon durch diese Antwort bestätigt.
-### Kanalkonfiguration, Schema 1 auf PGN 126720 (Ops 4–7)
+### Kanalkonfiguration, Schema 1 auf PGN 126720 (Ops 4–11)
 
 Gleicher Kopf (Hersteller, Schema 1, Op, Kanal, Token), aber als adressiertes
 Fast Packet auf 126720, weil die Datensätze nicht in 8 Byte passen. Inhalt und
-Grenzen wie BLE `GET_CONFIG`/`SET_CONFIG` und `GET_HW_TRIP`/`SET_HW_TRIP`
-(BLE_APP_PROTOCOL.md 4.9, 4.9b).
+Grenzen wie BLE `GET_CONFIG`/`SET_CONFIG`, `GET_HW_TRIP`, `GET_START`/`SET_START`
+und `GET_CH_NAME`/`SET_CH_NAME` (BLE_APP_PROTOCOL.md 4.9–4.9d).
 
 | Op | Anfrage ab Byte 6 | Länge |
 |---|---|---|
 | 4 GET_CONFIG | – | 6 |
 | 5 SET_CONFIG | Flags u8, Low-Light u16 (0,01 %), Auslösestrom u16 (mA) | 11 |
 | 6 GET_HW_TRIP | – (Kanal 0) | 6 |
-| 7 SET_HW_TRIP | Hardware-Auslösestrom u16 (mA, 2500–9500) | 8 |
+| 7 SET_HW_TRIP | u16, wird immer mit INVALID abgelehnt (nur Anzeige) | 8 |
+| 8 GET_NAME | – | 6 |
+| 9 SET_NAME | Name 0–10 Byte UTF-8, keine Steuerzeichen | 6–16 |
+| 10 GET_START | – (Kanal 0) | 6 |
+| 11 SET_START | u8: 0 LAST, 1 alle aus | 7 |
 
-Flags: Bit 0 aktiviert, Bit 1 Start MAX, Bit 2 linear, Bit 3 Ein/Aus. Antwort auf
+Flags: Bit 0 aktiviert, Bit 1 reserviert 0 (früher Start MAX, jetzt INVALID), Bit 2 linear, Bit 3 Ein/Aus. Antwort auf
 126720 an den Anfrager: Kopf mit Op|0x80 und gleichem Token, Byte 6 Resultat
 (0 OK, 1 INVALID, 2 LOCKED, 3 NOT_READY, 4 IO_ERROR). Bei Op 4/5 mit gültigem Kanal
 folgen Flags, Low-Light, Auslösestrom und Hardware-Auslösestrom (14 Byte), bei
-Op 6/7 der Hardware-Auslösestrom (9 Byte). Die Antwort zeigt immer den Stand nach
-der Ausführung, auch nach einer Ablehnung. Ein Auslösestrom über dem
-Hardware-Auslösestrom und ein Hardware-Auslösestrom unter einem Kanalwert sind
-`INVALID`. Ein Kanal mit Ein/Aus ist in 127500/127501 nicht dimmbar: Einschalten
+Op 6/7 der Hardware-Auslösestrom (9 Byte), bei Op 8/9 der Name (7+n Byte), bei
+Op 10/11 das Startverhalten (8 Byte). Die Antwort zeigt immer den Stand nach
+der Ausführung, auch nach einer Ablehnung. Der Hardware-Auslösestrom ist der
+höchste Kanalwert + 1 A (2,5–9,5 A) und wird nicht gespeichert. Ein Kanal mit Ein/Aus ist in 127500/127501 nicht dimmbar: Einschalten
 nur mit State (Feld 3), ein Duty-Feld lehnt er ab.
 
 126996 meldet LEN = 1 (der Dimmer wird nicht aus dem Bus versorgt).

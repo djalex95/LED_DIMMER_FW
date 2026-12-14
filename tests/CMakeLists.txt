@@ -101,3 +101,10 @@ else()
  target_compile_options(test_ble_proto PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 endif()
 add_test(NAME ble_app_protocol COMMAND test_ble_proto)
+
+# Windows: no assert/abort dialogs in any test (see no_crt_dialogs.c).
+if(MSVC)
+ foreach(t test_dimmer test_current_average test_settings test_can_bridge test_debug_cmd test_boot test_boot_proto test_factory test_ble_proto)
+  target_sources(${t} PRIVATE no_crt_dialogs.c)
+ endforeach()
+endif()

@@ -112,7 +112,7 @@ debug_line_event debug_line_feed(debug_line *l, char ch, char *cmd, char *echo, 
 bool debug_cmd_parse(const char *line, debug_cmd *out) {
     char buf[DEBUG_CMD_MAX_LINE+2u];
     const char *w[4]={NULL,NULL,NULL,NULL};
-    debug_cmd c={DEBUG_CMD_EMPTY,-1,0,0};
+    debug_cmd c={DEBUG_CMD_EMPTY,-1,0,"",0};
     if(!out) return false;
     unsigned n=line ? split(line,buf,w) : 0u;
     if(n==0u) { *out=c; return false; }
@@ -121,11 +121,12 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         {"bts",DEBUG_CMD_BTS},{"reset",DEBUG_CMD_RESET},{"ch",DEBUG_CMD_CH},{"pwm",DEBUG_CMD_PWM},
         {"diag",DEBUG_CMD_DIAG},{"mon",DEBUG_CMD_MON},{"log",DEBUG_CMD_LOG},{"ble",DEBUG_CMD_BLE},
         {"load",DEBUG_CMD_LOAD},{"unlock",DEBUG_CMD_UNLOCK},{"trace",DEBUG_CMD_TRACE},{"factory",DEBUG_CMD_FACTORY},
-        {"freq",DEBUG_CMD_FREQ},{"curve",DEBUG_CMD_CURVE},{"dsel",DEBUG_CMD_DSEL},{"hwtrip",DEBUG_CMD_HWTRIP}};
+        {"freq",DEBUG_CMD_FREQ},{"curve",DEBUG_CMD_CURVE},{"dsel",DEBUG_CMD_DSEL},{"hwtrip",DEBUG_CMD_HWTRIP},
+        {"start",DEBUG_CMD_START},{"name",DEBUG_CMD_NAME}};
     debug_cmd_kind kind=DEBUG_CMD_UNKNOWN;
     for(unsigned i=0; i<sizeof table/sizeof table[0]; i++) if(same(w[0],table[i].word)) kind=table[i].kind;
     c.kind=kind==DEBUG_CMD_UNKNOWN ? DEBUG_CMD_UNKNOWN : DEBUG_CMD_BAD_ARGS;
-    if(kind==DEBUG_CMD_UNKNOWN || n>4u) { *out=c; return false; }
+    if(kind==DEBUG_CMD_UNKNOWN || (n>4u && kind!=DEBUG_CMD_NAME)) { *out=c; return false; }
     switch(kind) {
     case DEBUG_CMD_HELP: case DEBUG_CMD_STAT: case DEBUG_CMD_ADC: case DEBUG_CMD_BTS: case DEBUG_CMD_RESET:
         if(n==1u) c.kind=kind;
@@ -190,8 +191,20 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
         }
         break;
     case DEBUG_CMD_HWTRIP:
-        if(n==1u) { c.value=0; c.kind=kind; }
-        else if(n==2u && number(w[1],9500u,&c.value) && c.value>=2500u) c.kind=kind;
+        if(n==1u) c.kind=kind;
+        break;
+    case DEBUG_CMD_START:
+        if(n==2u && same(w[1],"last")) { c.value=0; c.kind=kind; }
+        else if(n==2u && same(w[1],"off")) { c.value=1; c.kind=kind; }
+        break;
+    case DEBUG_CMD_NAME:
+        if(n>=2u && channel(w[1],&c.channel)) {
+            /* The rest of the line after the channel number, blanks inside kept. */
+            const char *p=line; unsigned skip=0;
+            while(*p) { while(blank(*p)) p++; if(skip==2u || !*p) break; while(*p && !blank(*p)) p++; skip++; }
+            unsigned len=length(p); while(len && blank(p[len-1u])) len--;
+            if(len<=DEBUG_NAME_MAX) { copy(c.text,p,len); c.text[len]='\0'; c.kind=kind; }
+        }
         break;
     case DEBUG_CMD_DSEL:
         if(n==2u && same(w[1],"auto")) { c.channel=-1; c.kind=kind; }
@@ -206,7 +219,7 @@ bool debug_cmd_parse(const char *line, debug_cmd *out) {
     default:
         break;
     }
-    if(c.kind==DEBUG_CMD_BAD_ARGS) { c.channel=-1; c.value=0; c.limit=0; }
+    if(c.kind==DEBUG_CMD_BAD_ARGS) { c.channel=-1; c.value=0; c.limit=0; c.text[0]='\0'; }
     *out=c;
     return c.kind!=DEBUG_CMD_BAD_ARGS;
 }

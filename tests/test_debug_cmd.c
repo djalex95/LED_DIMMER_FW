@@ -163,9 +163,21 @@ int main(void) {
     expect("curve 1 log",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("curve 2 switch",DEBUG_CMD_CURVE,1,2);
     expect("hwtrip",DEBUG_CMD_HWTRIP,-1,0);
-    expect("hwtrip 9500",DEBUG_CMD_HWTRIP,-1,9500);
-    expect("hwtrip 2400",DEBUG_CMD_BAD_ARGS,-1,0);
-    expect("hwtrip 9600",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("hwtrip 9500",DEBUG_CMD_BAD_ARGS,-1,0); /* display only */
+    expect("start last",DEBUG_CMD_START,-1,0);
+    expect("START Off",DEBUG_CMD_START,-1,1);
+    expect("start max",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("start",DEBUG_CMD_BAD_ARGS,-1,0);
+    {
+        debug_cmd c;
+        assert(debug_cmd_parse("name 2 Salon",&c) && c.kind==DEBUG_CMD_NAME && c.channel==1 && !strcmp(c.text,"Salon"));
+        assert(debug_cmd_parse("  name 4   Kabine ach  ",&c) && c.channel==3 && !strcmp(c.text,"Kabine ach"));
+        assert(debug_cmd_parse("name 1 a b c d e",&c) && !strcmp(c.text,"a b c d e"));
+        assert(debug_cmd_parse("name 1",&c) && c.kind==DEBUG_CMD_NAME && c.channel==0 && !c.text[0]);
+        assert(!debug_cmd_parse("name 1 Kabine achtern",&c) && c.kind==DEBUG_CMD_BAD_ARGS && !c.text[0]);
+        assert(!debug_cmd_parse("name 5 x",&c) && c.kind==DEBUG_CMD_BAD_ARGS);
+        assert(!debug_cmd_parse("name",&c) && c.kind==DEBUG_CMD_BAD_ARGS);
+    }
     expect("ble on",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble state",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble 1",DEBUG_CMD_BAD_ARGS,-1,0);

@@ -70,11 +70,11 @@ static store_result validate_loaded(void){
         if(!ble_security_decode(&v,&b))return STORE_CORRUPT;
     }
     if(settings_get(&store,SETTINGS_KEY_OUTPUT,&v)==STORE_OK){
-        if(v.schema<1u || v.schema>OUTPUT_CONFIG_SCHEMA)return STORE_UNSUPPORTED; /* schemas 1 and 2 are migrated on load */
+        if(v.schema<1u || v.schema>OUTPUT_CONFIG_SCHEMA)return STORE_UNSUPPORTED; /* schemas 1..3 are migrated on load */
         if(!output_config_decode(&v,&o))return STORE_CORRUPT;
     }
     if(settings_get(&store,SETTINGS_KEY_DIMMER,&v)==STORE_OK){
-        if(v.schema!=1)return STORE_UNSUPPORTED;
+        if(v.schema<1u || v.schema>DIMMER_STORAGE_SCHEMA)return STORE_UNSUPPORTED; /* schema 1 is migrated on load */
         if(!dimmer_storage_decode(&v,&d))return STORE_CORRUPT;
     }
     if(settings_get(&store,SETTINGS_KEY_N2K,&v)==STORE_OK){
@@ -112,6 +112,11 @@ static void worker(void *arg){
             if(boot_status==STORE_OK || boot_status==STORE_EMPTY){
                 result=store.writable ? STORE_OK : open_store(io);
                 if(result==STORE_OK || result==STORE_EMPTY)result=settings_remove(&store,req.revision);
+                /* The channel names belong to the names (key 2) but live in the output record:
+                   clear them there, the rest of the output configuration stays. */
+                settings_value v;output_config o;
+                if(result==STORE_OK && (req.revision&(1u<<SETTINGS_KEY_N2K)) && settings_get(&store,SETTINGS_KEY_OUTPUT,&v)==STORE_OK &&
+                   output_config_decode(&v,&o)){memset(o.names,0,sizeof o.names);if(output_config_encode(&o,&v))result=settings_put(&store,&v);}
             }
             if(result==STORE_OK){vTaskDelay(pdMS_TO_TICKS(20));NVIC_SystemReset();}
             factory_result=result;factory_pending=false;

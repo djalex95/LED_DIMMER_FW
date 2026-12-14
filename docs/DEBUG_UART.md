@@ -105,16 +105,18 @@ Gesamtstatus.
 > stat
 App 0.2.0-dev, uptime 12.345 s, control cycles 2469
 Storage: OK
+PWM: 1000 Hz, function CH1..CH4: CIE LIN CIE CIE, HW trip 6000 mA, start LAST
+Names CH1..CH4: "Salon" "" "" "Kabine ach"
 CAN: ok, RX dropped 0, HW lost 0, bus-off 0, reply mismatch 0
 CAN controller: error active, TEC 0, REC 0
 Debug UART: TX dropped 0, RX lost 0
   CH1 ON 40.00 % (LAST 40.00 %, low light 5.00 %) faults 0x0, 412 mA (peak 1030), trip 5000 mA RELEASED
   CH2 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0, 0 mA (peak 0), trip 5000 mA
   CH3 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0, 0 mA (peak 0), trip 5000 mA
-  CH4 OFF 100.00 % (LAST 100.00 %, low light 5.00 %, start MAX) faults 0x0, 0 mA (peak 0), trip 5000 mA DISABLED
+  CH4 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0, 0 mA (peak 0), trip 5000 mA DISABLED
 ```
 
-Kanalzeile: `start MAX` = Startoption MAX, `RELEASED` = freigegeben (Bring-up-Sperre), `DISABLED` = per Konfiguration deaktiviert (BLE `SET_CONFIG`), Einschalten nicht möglich.
+`start LAST|OFF` = Startverhalten aller Kanäle, `Names` = Kanalnamen. Kanalzeile: `RELEASED` = freigegeben (Bring-up-Sperre), `DISABLED` = per Konfiguration deaktiviert (BLE `SET_CONFIG`), Einschalten nicht möglich.
 
 | Feld | Bedeutung |
 |---|---|
@@ -345,9 +347,9 @@ Zustände: `STARTING` (Reset frei, warten auf `CMD_STARTUP_IND`), `CONFIG` (Name
 
 Beim ersten Start mit dieser FW schreibt der Treiber den Namen `LED-Dimmer-<SN>` ins Modul (Modul-Flash, das Modul startet dabei einmal neu, `starts 2`). Danach wird nur noch bei einer Namensänderung geschrieben.
 
-### `freq <200..2000>`, `curve <n> cie|lin|switch` und `hwtrip [<mA>]` – PWM-Frequenz, Kanalfunktion, Hardware-Auslösestrom
+### `freq`, `curve`, `hwtrip`, `start`, `name` – PWM-Frequenz, Kanalfunktion, Hardware-Auslösestrom, Startverhalten, Kanalnamen
 
-`freq 500` setzt die PWM-Frequenz aller Kanäle (Hz, 200–2000, Werk 1000), `curve 2 lin` stellt CH2 auf die lineare Kurve, `curve 2 cie` zurück auf CIE 1931 (Werk). Beides geht über den Control-Task wie die BLE-Befehle `SET_PWM`/`SET_CONFIG` und wird 2 s später gespeichert; die Antwort erscheint als `CH1: OK` bzw. `CHn: OK`. `curve 1 switch` macht CH1 zum reinen Ein/Aus-Kanal (100 % beim Einschalten, jeder Tastendruck schaltet um, siehe BLE `ON_OFF`), `curve 1 cie` oder `lin` macht ihn wieder zum Dimmer. `hwtrip` zeigt den Hardware-Auslösestrom und die Kanalwerte, `hwtrip 8000` setzt ihn (2500–9500 mA, nicht unter einem Kanalwert; Rev 0.5 speichert ihn nur). `stat` zeigt `PWM: 1000 Hz, function CH1..CH4: CIE ON/OFF LIN CIE, HW trip 6000 mA`. Mit `bts` sieht man die Vergleichswerte (CCR) gegen ARR+1 (1 kHz: 48000).
+`freq 500` setzt die PWM-Frequenz aller Kanäle (Hz, 200–2000, Werk 1000); sie wird **nicht** gespeichert, nach jedem Start gilt 1 kHz. `curve 2 lin` stellt CH2 auf die lineare Kurve, `curve 2 cie` zurück auf CIE 1931 (Werk); das wird 2 s später gespeichert. Beides geht über den Control-Task wie die BLE-Befehle `SET_PWM`/`SET_CONFIG`; die Antwort erscheint als `All channels: OK` bzw. `CHn: OK`. `curve 1 switch` macht CH1 zum reinen Ein/Aus-Kanal (100 % beim Einschalten, jeder Tastendruck schaltet um, siehe BLE `ON_OFF`), `curve 1 cie` oder `lin` macht ihn wieder zum Dimmer. `hwtrip` zeigt den Hardware-Auslösestrom (höchster Kanalwert + 1 A, 2500–9500 mA, Rev 0.5 ohne Wirkung) und die Kanalwerte; setzen lässt er sich nicht mehr. `start off` lässt nach dem Einschalten der Versorgung alle Kanäle aus, `start last` (Werk) schaltet zuvor eingeschaltete Kanäle mit ihrer letzten Helligkeit wieder ein. `name 2 Salon` gibt CH2 einen Namen (bis 10 Zeichen, Leerzeichen erlaubt), `name 2` löscht ihn. Beides wird 2 s später gespeichert. `stat` zeigt `PWM: 1000 Hz, function CH1..CH4: CIE ON/OFF LIN CIE, HW trip 6000 mA, start LAST` und die Namen. Mit `bts` sieht man die Vergleichswerte (CCR) gegen ARR+1 (1 kHz: 48000).
 
 ### `factory reset a|b|c` – Werksreset
 

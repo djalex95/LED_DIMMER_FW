@@ -7,7 +7,8 @@
  * pwm off, diag <n>, diag off, mon <0|100..10000>, log <on|off>, reset,
  * ble, ble on, ble off, ble state, load <n> <0..100> [max_mA], load off,
  * unlock <n> [max_mA], trace <n> [ms] [us], ble unbond, ble secflags <0..9>,
- * ble pin <6 digits>, factory reset <a|b|c>, freq <200..2000>, curve <n> <cie|lin>.
+ * ble pin <6 digits>, factory reset <a|b|c>, freq <200..2000>, curve <n> <cie|lin|switch>,
+ * hwtrip, start <last|off>, name <n> [text].
  * See docs/DEBUG_UART.md.
  */
 #ifndef DEBUG_CMD_H
@@ -33,9 +34,11 @@ typedef enum {
     DEBUG_CMD_UNLOCK,  /**< unlock: release the output stage of one channel until reset (limit = new trip current, 0 = keep). */
     DEBUG_CMD_TRACE,   /**< trace: fast IS recording of one channel (value = duration ms, limit = sample interval us). */
     DEBUG_CMD_FACTORY, /**< factory reset <a|b|c>: factory reset, value = level 1..3 (factory_reset.h). */
-    DEBUG_CMD_FREQ,    /**< freq <200..2000>: PWM frequency in Hz (value), stored. */
+    DEBUG_CMD_FREQ,    /**< freq <200..2000>: PWM frequency in Hz (value), not stored (1 kHz after a start). */
     DEBUG_CMD_CURVE,   /**< curve <n> <cie|lin|switch>: channel function (value 0 CIE, 1 linear, 2 on/off), stored. */
-    DEBUG_CMD_HWTRIP,  /**< hwtrip [<2500..9500>]: hardware trip current of all channels in mA (value, 0 = show), stored. */
+    DEBUG_CMD_HWTRIP,  /**< hwtrip: show the hardware trip current (follows the channel trip currents). */
+    DEBUG_CMD_START,   /**< start <last|off>: start option of all channels (value 0 last state, 1 stay off), stored. */
+    DEBUG_CMD_NAME,    /**< name <n> [text]: name of channel n (text, up to DEBUG_NAME_MAX characters; none = delete), stored. */
     DEBUG_CMD_DSEL,    /**< dsel <n>|auto: hold DSEL of the BTS on channel n (channel = -1: automatic alternation). */
     DEBUG_CMD_UNKNOWN, /**< Unknown command word. */
     DEBUG_CMD_BAD_ARGS /**< Known command, wrong or missing arguments. */
@@ -70,8 +73,12 @@ typedef struct {
     debug_cmd_kind kind; /**< What to do. */
     int channel;         /**< Zero-based channel 0..3, or -1 for "off"/"all". */
     uint32_t value;      /**< ch/pwm/load: percent 0..100; mon: period in ms; log: 0/1; ble: DEBUG_BLE_*; trace: duration in ms. */
+    char text[11];       /**< name: channel name (0-terminated, "" = delete). */
     uint32_t limit;      /**< load/unlock: current limit in mA (100..DEBUG_LOAD_MAX_MA, unlock without limit: 0); trace: sample interval in us (0 = fastest); ble secflags: value; ble pin: PIN as number; otherwise 0. */
 } debug_cmd;
+
+/** @brief Longest channel name of "name". */
+#define DEBUG_NAME_MAX 10u
 
 /** @brief Longest accepted command line without terminator. */
 #define DEBUG_CMD_MAX_LINE 48u

@@ -53,9 +53,11 @@ typedef void (*can_measure_fn)(void *,unsigned,uint16_t *,uint16_t *);
 typedef void (*can_output_config_fn)(void *,output_config *);
 
 /** @brief Flag bits of the channel configuration (schema 1 ops 4/5), identical to BLE GET_CONFIG. */
-enum { CAN_CFG_ENABLED=1u<<0, CAN_CFG_BOOT_MAX=1u<<1, CAN_CFG_LINEAR=1u<<2, CAN_CFG_ON_OFF=1u<<3 };
-/** @brief Schema 1 operations on PGN 126720 (CAN_INTEGRATION.md). */
-enum { CAN_OP_GET_CONFIG=4u, CAN_OP_SET_CONFIG=5u, CAN_OP_GET_HW_TRIP=6u, CAN_OP_SET_HW_TRIP=7u };
+enum { CAN_CFG_ENABLED=1u<<0, CAN_CFG_LINEAR=1u<<2, CAN_CFG_ON_OFF=1u<<3 }; /* bit 1 (former BOOT_MAX) reserved, 0 */
+/** @brief Schema 1 operations on PGN 126720 (CAN_INTEGRATION.md). SET_HW_TRIP is refused (INVALID):
+ *  the hardware trip follows the channel trip currents. */
+enum { CAN_OP_GET_CONFIG=4u, CAN_OP_SET_CONFIG=5u, CAN_OP_GET_HW_TRIP=6u, CAN_OP_SET_HW_TRIP=7u,
+       CAN_OP_GET_NAME=8u, CAN_OP_SET_NAME=9u, CAN_OP_GET_START=10u, CAN_OP_SET_START=11u };
 
 /** @brief Firmware identity for the update protocol (schema 2), filled by the owner at start. */
 typedef struct {

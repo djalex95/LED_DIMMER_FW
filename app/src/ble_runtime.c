@@ -181,14 +181,14 @@ static ble_status from_result(dimmer_result r, bool busy) { return busy ? BLE_BU
  * Both are executed by the control task: DIMMER_CMD_OUTPUT (stored after 2 s, key 3) and
  * DIMMER_CMD_CONFIGURE (stored with the dimmer settings after 10 s).
  */
-static ble_status set_config(void *ctx, unsigned ch, bool enabled, bool boot_max, bool linear, bool on_off, uint16_t low_light, uint16_t trip_ma) {
+static ble_status set_config(void *ctx, unsigned ch, bool enabled, bool linear, bool on_off, uint16_t low_light, uint16_t trip_ma) {
     bool busy=false;
     dimmer_command c={0}; c.kind=DIMMER_CMD_OUTPUT; c.channel=ch; c.on=enabled; c.trip_ma=trip_ma; c.linear=linear; c.on_off=on_off;
     dimmer_result r=execute(ctx,&c,&busy);
     if(r!=DIMMER_OK || busy) return from_result(r,busy);
     dimmer_channel s[DIMMER_CHANNELS]; dimmer_runtime_get_state(s);
-    if(s[ch].low_light==low_light && s[ch].boot_max==boot_max) return BLE_OK; /* nothing to store */
-    dimmer_command k={0}; k.kind=DIMMER_CMD_CONFIGURE; k.channel=ch; k.low_light=low_light; k.boot_max=boot_max;
+    if(s[ch].low_light==low_light) return BLE_OK; /* nothing to store */
+    dimmer_command k={0}; k.kind=DIMMER_CMD_CONFIGURE; k.channel=ch; k.low_light=low_light;
     r=execute(ctx,&k,&busy);
     return from_result(r,busy);
 }

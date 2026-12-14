@@ -29,9 +29,19 @@ M24C04: 512 Byte, Basisadresse 0x50 (7 Bit), Bankbit A8 über die Geräteadresse
 | 252..254 | Reserviert 0 |
 | 255 | Commit-Marker A5 |
 
-Maximal vier Namespaces, pro Wert höchstens 192 Byte, insgesamt höchstens 232 Byte TLV-Daten. Key 1: Dimmer, Schema 1, 24 Byte. Key 2: NMEA, Schema 1, 134 Byte. Key 3: Ausgänge, Schema 2, 12 Byte (Auslösestrom u16 ×4, Maske "Kanal aktiviert", Maske lineare Dimmkurve, PWM-Frequenz u16 in Hz); Schema 1 (9 Byte, ohne die letzten beiden Felder) wird noch gelesen, dann gelten CIE-Kurve und 1 kHz. Key 4: BLE-Sicherheit, Schema 1, 8 Byte (PIN 6 ASCII-Ziffern, RF_SecFlags, reserviert 0). Alle vier zusammen belegen mit TLV-Köpfen 194 Byte, 38 Byte bleiben frei; damit sind alle vier Namespaces vergeben. Fehlt Key 4, gelten PIN 123456 und SecFlags 5; die BLE-Task speichert diese dann und löscht alle Kopplungen im Modul. Unbekannte Namespaces werden beim Speichern anderer Keys erhalten; unbekannte Gesamtformatversionen sperren Schreibzugriffe.
+Maximal vier Namespaces, pro Wert höchstens 192 Byte, insgesamt höchstens 232 Byte TLV-Daten (4 Byte TLV-Kopf je Datensatz).
 
-Ein Dimmerkanal belegt sechs Byte: on u8, brightness u16 LE, low_light u16 LE, boot_max u8. Helligkeitseinheit 0,01 %, zulässig 100..10000. Bool-Werte nur 0/1. Laufzeitrevisionen und Fehlerverriegelungen gehören nicht ins Payload.
+| Key | Inhalt | Schema | Payload | mit Kopf |
+|---|---|---|---|---|
+| 1 | Dimmer: Ein-Maske u8 (Bit 0..3 = CH1..CH4), dann je Kanal LAST u16 und Low-Light u16 | 2 | 17 | 21 |
+| 2 | NMEA 2000 (Adresse, Instanzen, Beschreibungstexte 2×65 Byte) | 1 | 134 | 138 |
+| 3 | Ausgänge: Auslösestrom u16 ×4, Byte 8 Maske aktiviert (Bit 0..3) + Maske linear (Bit 4..7), Byte 9 Maske Ein/Aus (Bit 0..3) + Start AUS (Bit 7, Bit 4..6 = 0), dann 4 Kanalnamen à 10 Byte (UTF-8, ohne Steuerzeichen, mit 0 aufgefüllt) | 4 | 50 | 54 |
+| 4 | BLE-Sicherheit (PIN 6 ASCII-Ziffern, RF_SecFlags, reserviert 0) | 1 | 8 | 12 |
+| | **Summe** | | | **225 von 232, 7 Byte frei** |
+
+Nicht gespeichert: PWM-Frequenz (nach jedem Start 1 kHz) und Hardware-Auslösestrom (wird aus den Kanalwerten berechnet: höchster Auslösestrom + 1 A, auf 2,5–9,5 A begrenzt). Ältere Schemata werden gelesen: Key 1 Schema 1 (24 Byte, je Kanal on, LAST, Low-Light, boot_max; MAX wird zu LAST), Key 3 Schema 1–3 (PWM und HW-Schwelle werden ignoriert, Namen leer, Start LAST). Gespeichert wird danach im neuen Schema. Fehlt Key 4, gelten PIN 123456 und SecFlags 5; die BLE-Task speichert diese dann und löscht alle Kopplungen im Modul. Unbekannte Namespaces werden beim Speichern anderer Keys erhalten; unbekannte Gesamtformatversionen sperren Schreibzugriffe. Ein Test (`test_settings`) prüft, dass alle vier Datensätze in einen Slot passen und genau 7 Byte frei bleiben.
+
+Ein Dimmerkanal belegt vier Byte (brightness u16 LE, low_light u16 LE), der Ein-Zustand aller Kanäle steht zusammen in Byte 0. Helligkeitseinheit 0,01 %, zulässig 100..10000. Nicht benutzte Bits sind 0. Laufzeitrevisionen und Fehlerverriegelungen gehören nicht ins Payload.
 
 ## Commit und Fehler
 
@@ -43,7 +53,7 @@ Ein Dimmerkanal belegt sechs Byte: on u8, brightness u16 LE, low_light u16 LE, b
 
 Nach unsicherem Schreibfehler wird vor dem nächsten Versuch neu geladen: Ein verlorenes ACK kann trotz Fehlermeldung bereits ein gültiges neues Image hinterlassen haben. Gleiche Daten verursachen keinen erneuten Schreibzyklus. CRC/Commit liefern Integrität, keine kryptografische Authentizität.
 
-Leer bedeutet: kein Slot hat das Commit-Byte 0xA5 (frisch = vollständig FF). Beschädigt, nicht unterstützte Version und I/O-Fehler sind unterschiedliche Statuswerte. Bei Fehler beim Start bleiben Defaults im RAM, Ausgänge aus und ERR aktiv; Schreibzugriffe werden nicht automatisch freigegeben. Ein Werksreset (BLE `FACTORY_RESET`, Debug-UART `factory reset a|b|c`, Taster 1 beim Einschalten 10 s = Stufe B) entfernt die Datensätze der Stufe mit einem normalen Commit (`settings_remove`, andere Datensätze bleiben) und startet die MCU neu: Stufe A Keys 1, 2, 4; Stufe B Keys 2, 4; Stufe C alle. Er setzt einen nutzbaren Speicher voraus (OK oder leer); einen defekten Speicher überschreibt er nicht. Ab der Anforderung nimmt der Speicherdienst keine weiteren Schreibaufträge an. Ein unterbrochener allererster Commit (kein Slot mit Commit-Byte) gilt als leer und bleibt beschreibbar, damit ein Stromausfall beim ersten Speichern den Speicher nicht dauerhaft sperrt. Ein Slot mit Commit-Byte, aber ungültigem Inhalt bleibt beschädigt.
+Leer bedeutet: kein Slot hat das Commit-Byte 0xA5 (frisch = vollständig FF). Beschädigt, nicht unterstützte Version und I/O-Fehler sind unterschiedliche Statuswerte. Bei Fehler beim Start bleiben Defaults im RAM, Ausgänge aus und ERR aktiv; Schreibzugriffe werden nicht automatisch freigegeben. Ein Werksreset (BLE `FACTORY_RESET`, Debug-UART `factory reset a|b|c`, Taster 1 beim Einschalten 10 s = Stufe B) entfernt die Datensätze der Stufe mit einem normalen Commit (`settings_remove`, andere Datensätze bleiben) und startet die MCU neu: Stufe A Keys 1, 2, 4; Stufe B Keys 2, 4; Stufe C alle. Stufe A und B löschen außerdem die Kanalnamen in Key 3 (Auslösestrom, Funktion und Startverhalten bleiben). Er setzt einen nutzbaren Speicher voraus (OK oder leer); einen defekten Speicher überschreibt er nicht. Ab der Anforderung nimmt der Speicherdienst keine weiteren Schreibaufträge an. Ein unterbrochener allererster Commit (kein Slot mit Commit-Byte) gilt als leer und bleibt beschreibbar, damit ein Stromausfall beim ersten Speichern den Speicher nicht dauerhaft sperrt. Ein Slot mit Commit-Byte, aber ungültigem Inhalt bleibt beschädigt.
 
 Bei Lesefehler während Start kein automatisches späteres Wiedereinschalten; nach Fehlerbehebung neu starten. Laufende Schreibfehler werden bei weiterhin dirty Daten begrenzt erneut versucht. Physische I2C- und Stromausfalltests sind noch ausstehend.
 
@@ -61,11 +71,11 @@ Der Dienst besitzt den I2C-Bus aktuell allein. Kommen andere I2C-Geräte hinzu, 
 
 ## Startpolitik
 
-Der Control-Task wartet auf das Ladeergebnis. Bei gültigen Daten werden Low-Light, letzte Helligkeit, Ein/Aus-Wunsch und LAST/MAX geladen. MAX betrifft nur zuvor eingeschaltete Kanäle; ein ausgeschalteter Kanal bleibt aus. Ein gesondertes `restore_pending` erhält den Einschaltwunsch, solange der Hardwareadapter NOT_READY meldet. Der veröffentlichte Istzustand bleibt dabei aus. Eine andere Konfigurationsspeicherung löscht den Wunsch nicht. Ein ausdrücklicher OFF-Befehl verwirft ihn und wird nach der Ruhefrist gespeichert.
+Der Control-Task wartet auf das Ladeergebnis. Bei gültigen Daten werden Low-Light, letzte Helligkeit und Ein/Aus-Wunsch geladen. Das Startverhalten gilt für alle Kanäle (Key 3): LAST (Werk) schaltet zuvor eingeschaltete Kanäle mit ihrer letzten Helligkeit wieder ein, AUS lässt nach dem Einschalten der Versorgung alle Kanäle aus. Ein ausgeschalteter Kanal bleibt immer aus. Ein gesondertes `restore_pending` erhält den Einschaltwunsch, solange der Hardwareadapter NOT_READY meldet. Der veröffentlichte Istzustand bleibt dabei aus. Eine andere Konfigurationsspeicherung löscht den Wunsch nicht. Ein ausdrücklicher OFF-Befehl verwirft ihn und wird nach der Ruhefrist gespeichert.
 
-`dimmer_restore_try` wird beim Start aufgerufen. Die spätere Hardwarefreigabe muss einen erneuten Versuch bewusst auslösen; es gibt aktuell kein verstecktes Einschalt-Polling. Nach erfolgreicher MAX-Wiederherstellung kann die dadurch geänderte Helligkeit regulär gespeichert werden. Überstromverriegelungen werden nicht persistent geladen; ein Neustart entspricht gemäß Anforderung einem Reset, die spätere Schutzlogik muss sofort erneut überwachen.
+`dimmer_restore_try` wird beim Start aufgerufen. Die spätere Hardwarefreigabe muss einen erneuten Versuch bewusst auslösen; es gibt aktuell kein verstecktes Einschalt-Polling. Überstromverriegelungen werden nicht persistent geladen; ein Neustart entspricht gemäß Anforderung einem Reset, die spätere Schutzlogik muss sofort erneut überwachen.
 
-Konfiguration erfolgt bereits über `DIMMER_CMD_CONFIGURE` mit `low_light` und `boot_max`; Transportnachrichten für BLE/CAN folgen. Der Hardwareadapter sperrt weiterhin ON. Bootloader und Leistungsfreigabe wurden nicht geändert.
+Konfiguration über `DIMMER_CMD_CONFIGURE` (Low-Light), `DIMMER_CMD_OUTPUT`, `DIMMER_CMD_START` und `DIMMER_CMD_NAME`; BLE, CAN und Debug-UART benutzen dieselben Befehle. Der Hardwareadapter sperrt weiterhin ON. Bootloader und Leistungsfreigabe wurden nicht geändert.
 
 ## Tests
 

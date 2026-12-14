@@ -3,7 +3,7 @@
  * @brief Hardware-independent state machine of the four dimmer channels.
  *
  * Holds per-channel state (on/off, LAST brightness, applied level, low-light,
- * start option, faults), evaluates the push buttons (short = toggle with LAST,
+ * faults), evaluates the push buttons (short = toggle with LAST,
  * long from OFF = low-light, double click = 100 %, hold while ON = dim with
  * alternating direction) and tracks when settings must be saved (10 s after the
  * last change). Outputs are switched only through the dimmer_apply callback.
@@ -37,12 +37,11 @@ enum {
 typedef struct {
     bool on;             /**< Output switched on. */
     uint16_t brightness; /**< Last nonzero brightness (LAST), even when off. Persisted. */
-    uint16_t level;      /**< Brightness currently applied while on; may differ from LAST after a MAX start. */
+    uint16_t level;      /**< Brightness currently applied while on; 100 % on an on/off channel. */
     uint16_t low_light;  /**< Level used by a long press from OFF. Persisted. */
     uint32_t faults;     /**< Latched DIMMER_FAULT_* bits; nonzero locks the channel. */
     bool next_down;      /**< Direction of the next hold-to-dim ramp. */
-    bool boot_max,       /**< Start option: true = start with 100 % (MAX), false = LAST. Persisted. */
-         restore_pending,/**< Stored ON state still has to be applied after start. */
+    bool restore_pending,/**< Stored ON state still has to be applied after start. */
          on_off;         /**< Channel only switches: ON = 100 %, buttons toggle (dimmer_set_on_off()). */
 } dimmer_channel;
 
@@ -94,7 +93,6 @@ typedef struct {
         bool on;             /**< ON state to restore at start. */
         uint16_t brightness, /**< LAST brightness. */
                  low_light;  /**< Low-light level. */
-        bool boot_max;       /**< Start option MAX. */
     } channels[DIMMER_CHANNELS];
 } dimmer_snapshot;
 
@@ -207,13 +205,12 @@ void dimmer_restore_try(dimmer *, uint32_t now);
 dimmer_result dimmer_set_on_off(dimmer *, unsigned, bool, uint32_t);
 
 /**
- * @brief Sets low-light level and start option of a channel.
+ * @brief Sets the low-light level of a channel.
  * @param d         Instance.
  * @param channel   Zero-based channel.
  * @param low_light Low-light level in 0.01 % (DIMMER_MIN_LIGHT..DIMMER_FULL_SCALE).
- * @param boot_max  true = start with MAX, false = start with LAST.
  * @param now       Current time in ms.
  * @return DIMMER_OK or DIMMER_INVALID.
  */
-dimmer_result dimmer_configure(dimmer *, unsigned, uint16_t low_light, bool boot_max, uint32_t now);
+dimmer_result dimmer_configure(dimmer *, unsigned, uint16_t low_light, uint32_t now);
 #endif

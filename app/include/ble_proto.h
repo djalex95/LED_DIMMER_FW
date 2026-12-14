@@ -31,7 +31,7 @@
 /** @brief Bytes of the NMEA 2000 record (GET_N2K). */
 #define BLE_N2K_RECORD 19u
 /** @brief Flag bits of the channel configuration record. */
-enum { BLE_CFG_ENABLED=1u<<0, BLE_CFG_BOOT_MAX=1u<<1, BLE_CFG_LINEAR=1u<<2, BLE_CFG_ON_OFF=1u<<3 };
+enum { BLE_CFG_ENABLED=1u<<0, BLE_CFG_LINEAR=1u<<2, BLE_CFG_ON_OFF=1u<<3 }; /* bit 1 (former BOOT_MAX) reserved, 0 */
 /** @brief Bytes of the GET_SECURITY record. */
 #define BLE_SECURITY_RECORD 3u
 /** @brief Flag bits of the GET_SECURITY record. */
@@ -66,8 +66,12 @@ enum {
     BLE_OP_GET_SECURITY=0x28, /**< Security state: secflags, bonds, flags (bit0 = factory PIN). */
     BLE_OP_GET_PWM=0x29,      /**< PWM frequency of all channels (u16 Hz). */
     BLE_OP_SET_PWM=0x2A,      /**< Set PWM frequency (arg: u16 Hz, 200..2000); stored. */
-    BLE_OP_GET_HW_TRIP=0x2B,  /**< Hardware trip current of all channels (u16 mA). */
-    BLE_OP_SET_HW_TRIP=0x2C,  /**< Set hardware trip current (arg: u16 mA, 2500..9500, >= every channel trip); stored. */
+    BLE_OP_GET_HW_TRIP=0x2B,  /**< Hardware trip current of all channels (u16 mA): highest channel trip + 1 A, 2500..9500. */
+    BLE_OP_SET_HW_TRIP=0x2C,  /**< No longer supported (NOT_SUPPORTED): the hardware trip follows the channels. */
+    BLE_OP_GET_START=0x2D,    /**< Start option of all channels (u8: 0 = last state, 1 = stay off). */
+    BLE_OP_SET_START=0x2E,    /**< Set start option (arg: u8 0/1); stored. */
+    BLE_OP_GET_CH_NAME=0x31,  /**< Name of one channel (arg: channel; data: channel, 0..10 bytes UTF-8). */
+    BLE_OP_SET_CH_NAME=0x32,  /**< Set channel name (args: channel, 0..10 bytes UTF-8, no control characters); stored. */
     BLE_OP_UPDATE=0x30,       /**< Firmware update: one CAN update schema 2 request (CAN_UPDATE_PROTOCOL.md) as arguments, reply bytes as data. */
     BLE_EVT_CHANNEL=0x41,     /**< Channel record changed (or periodic, see SUBSCRIBE). */
     BLE_EVT_STATUS=0x42       /**< Device status changed. */
@@ -103,7 +107,7 @@ enum {
 /** @brief Flag bits of a channel record. */
 enum {
     BLE_CH_ON=1u<<0,              /**< Output switched on. */
-    BLE_CH_BOOT_MAX=1u<<1,        /**< Start option MAX (else LAST). */
+    /* bit 1 (former BOOT_MAX) reserved, 0 */
     BLE_CH_RESTORE_PENDING=1u<<2, /**< Stored ON state not applied yet after start. */
     BLE_CH_RELEASED=1u<<3,        /**< Output stage released (bring-up guard lifted). */
     BLE_CH_ENABLED=1u<<4,         /**< Channel enabled by configuration. */
@@ -150,7 +154,7 @@ typedef struct {
     bool (*current)(void *, unsigned, uint16_t *mean_ma, uint16_t *peak_ma); /**< Load current; false = not available. */
     ble_status (*unlock)(void *, unsigned);                     /**< Releases the output stage of a channel. */
     void (*output_config)(void *, output_config *);           /**< Output configuration (trip currents, enabled, curve, PWM). */
-    ble_status (*set_config)(void *, unsigned ch, bool enabled, bool boot_max, bool linear, bool on_off, uint16_t low_light, uint16_t trip_ma); /**< Applies and persists a channel configuration (values validated). */
+    ble_status (*set_config)(void *, unsigned ch, bool enabled, bool linear, bool on_off, uint16_t low_light, uint16_t trip_ma); /**< Applies and persists a channel configuration (values validated). */
     bool (*get_name)(void *, char out[25]);                    /**< Device name; false if not available yet. */
     ble_status (*set_name)(void *, const char *name, unsigned length); /**< Sets the device name (validated). */
     bool (*get_n2k)(void *, ble_n2k_info *);                    /**< NMEA 2000 information; false if not available. */

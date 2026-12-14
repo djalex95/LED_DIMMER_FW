@@ -209,9 +209,11 @@ static void help(void) {
     out("  ble pin <6 digits>  new pairing PIN, stored, deletes all bonds\r\n"
         "  factory reset a|b|c  a: all but trip current/enabled, b: name/NMEA/BLE, c: everything\r\n");
     out("  load <n> <0..100> [mA], load off  load test: BTS ON + PWM, max. 60 s, trips above mA (default 1000)\r\n");
-    out("  freq <200..2000>  PWM frequency in Hz (all channels), stored\r\n"
+    out("  freq <200..2000>  PWM frequency in Hz (all channels), not stored (1000 after a start)\r\n"
         "  curve <n> cie|lin|switch  function of channel n: dimming (CIE 1931 or linear) or on/off, stored\r\n"
-        "  hwtrip [<mA>]      hardware trip current of all channels, 2500..9500 (Rev 0.6 DAC), stored\r\n");
+        "  hwtrip            hardware trip current: highest channel trip + 1 A (2500..9500, Rev 0.6 DAC)\r\n");
+    out("  start last|off    after a start: channels as before (LAST) or all off, stored\r\n"
+        "  name <n> [text]   name of channel n, up to 10 characters (none = delete), stored\r\n");
     out("  dsel <n>|auto     hold DSEL of the BTS on channel n (test; other channel unsupervised)\r\n");
     out("  unlock <n> [mA]  release channel n until reset (bring-up lock), optional new trip current in mA\r\n");
     out("  trace <n> [ms] [us]  record IS of channel n for ms (1..1000, default 10) every us (0 = fastest), print CSV\r\n");
@@ -226,8 +228,8 @@ static void channels(void) {
         output_current c; output_stage_current(i,&c);
         char cur[32];
         if(c.valid) snprintf(cur,sizeof cur,"%u mA (peak %u)",c.mean_ma,c.peak_ma); else snprintf(cur,sizeof cur,"- mA");
-        out("  CH%u %-3s %s %% (LAST %s %%, low light %s %%%s) faults 0x%lX, %s, trip %u mA%s%s\r\n",i+1u,s[i].on ? "ON" : "OFF",
-            lv,last,low,s[i].boot_max ? ", start MAX" : "",(unsigned long)s[i].faults,cur,output_stage_trip(i),
+        out("  CH%u %-3s %s %% (LAST %s %%, low light %s %%) faults 0x%lX, %s, trip %u mA%s%s\r\n",i+1u,s[i].on ? "ON" : "OFF",
+            lv,last,low,(unsigned long)s[i].faults,cur,output_stage_trip(i),
             ((output_stage_released()>>i)&1u) ? " RELEASED" : "",((output_stage_enabled()>>i)&1u) ? "" : " DISABLED");
     }
 }
@@ -241,7 +243,9 @@ static void stat(void) {
         output_config oc; dimmer_runtime_output_config(&oc);
         const char *f[DIMMER_CHANNELS];
         for(unsigned i=0;i<DIMMER_CHANNELS;i++) f[i]=((oc.on_off>>i)&1u) ? "ON/OFF" : ((oc.linear>>i)&1u) ? "LIN" : "CIE";
-        out("PWM: %u Hz, function CH1..CH4: %s %s %s %s, HW trip %u mA\r\n",output_stage_pwm_hz(),f[0],f[1],f[2],f[3],oc.hw_trip_ma);
+        out("PWM: %u Hz, function CH1..CH4: %s %s %s %s, HW trip %u mA, start %s\r\n",output_stage_pwm_hz(),f[0],f[1],f[2],f[3],
+            output_config_hw_trip(&oc),oc.start_off ? "OFF" : "LAST");
+        out("Names CH1..CH4: \"%s\" \"%s\" \"%s\" \"%s\"\r\n",oc.names[0],oc.names[1],oc.names[2],oc.names[3]);
     }
     out("CAN: %s, RX dropped %lu, HW lost %lu, bus-off %lu, reply mismatch %lu\r\n",
         can_runtime_error() ? "ERROR" : "ok",(unsigned long)dimmer_can_rx_dropped,(unsigned long)dimmer_can_hw_lost,
@@ -385,11 +389,12 @@ static void load_poll(void) {
 /* ------------------------------------------------------------------ unlock */
 
 static uint32_t request_id=0x44000000u; /* "D...": debug requests, own reply queue */
+static uint32_t all_channels_request; /* request id of the last command for all channels (freq, start) */
 
-/** @brief "freq": PWM frequency of all channels through the control task (stored like BLE SET_PWM). */
+/** @brief "freq": PWM frequency of all channels through the control task (like BLE SET_PWM, not stored). */
 static void freq_cmd(uint32_t hz) {
-    dimmer_command cmd={0}; cmd.kind=DIMMER_CMD_PWM; cmd.request_id=++request_id; cmd.pwm_hz=(uint16_t)hz;
-    if(dimmer_runtime_debug_submit(&cmd)) out("PWM: %lu Hz requested (stored after 2 s, see 'stat')\r\n",(unsigned long)hz);
+    dimmer_command cmd={0}; cmd.kind=DIMMER_CMD_PWM; cmd.request_id=all_channels_request=++request_id; cmd.pwm_hz=(uint16_t)hz;
+    if(dimmer_runtime_debug_submit(&cmd)) out("PWM: %lu Hz requested (not stored, see 'stat')\r\n",(unsigned long)hz);
     else out("PWM: queue full\r\n");
 }
 /** @brief "curve": channel function (0 CIE, 1 linear, 2 on/off); keeps enabled and trip current (DIMMER_CMD_OUTPUT).
@@ -403,14 +408,24 @@ static void curve_cmd(int ch, uint32_t function) {
     if(dimmer_runtime_debug_submit(&cmd)) out("CH%d: %s requested (stored after 2 s)\r\n",ch+1,text[function>2u ? 2u : function]);
     else out("CH%d: queue full\r\n",ch+1);
 }
-/** @brief "hwtrip": hardware trip current of all channels (DIMMER_CMD_HW_TRIP); 0 shows the current values. */
-static void hwtrip_cmd(uint32_t ma) {
+/** @brief "hwtrip": shows the hardware trip current (highest channel trip + 1 A, 2500..9500 mA). */
+static void hwtrip_cmd(void) {
     output_config oc; dimmer_runtime_output_config(&oc);
-    if(!ma) { out("HW trip %u mA (Rev 0.5: stored only), channel trips %u %u %u %u mA\r\n",oc.hw_trip_ma,oc.trip_ma[0],oc.trip_ma[1],oc.trip_ma[2],oc.trip_ma[3]); return; }
-    for(unsigned i=0;i<DIMMER_CHANNELS;i++) if(oc.trip_ma[i]>ma) { out("HW trip: CH%u trips at %u mA, lower it first\r\n",i+1u,oc.trip_ma[i]); return; }
-    dimmer_command cmd={0}; cmd.kind=DIMMER_CMD_HW_TRIP; cmd.request_id=++request_id; cmd.trip_ma=(uint16_t)ma;
-    if(dimmer_runtime_debug_submit(&cmd)) out("HW trip: %lu mA requested (stored after 2 s)\r\n",(unsigned long)ma);
-    else out("HW trip: queue full\r\n");
+    out("HW trip %u mA (highest channel + 1 A; Rev 0.5: no effect), channel trips %u %u %u %u mA\r\n",output_config_hw_trip(&oc),
+        oc.trip_ma[0],oc.trip_ma[1],oc.trip_ma[2],oc.trip_ma[3]);
+}
+/** @brief "start": start option of all channels (DIMMER_CMD_START). */
+static void start_cmd(uint32_t off) {
+    dimmer_command cmd={0}; cmd.kind=DIMMER_CMD_START; cmd.request_id=all_channels_request=++request_id; cmd.start_off=off!=0u;
+    if(dimmer_runtime_debug_submit(&cmd)) out("Start: %s requested (stored after 2 s)\r\n",off ? "all off" : "last state");
+    else out("Start: queue full\r\n");
+}
+/** @brief "name": name of channel @p ch (DIMMER_CMD_NAME). */
+static void name_cmd(int ch, const char *text) {
+    dimmer_command cmd={0}; cmd.kind=DIMMER_CMD_NAME; cmd.request_id=++request_id; cmd.channel=(unsigned)ch;
+    cmd.name_length=(uint8_t)strlen(text); memcpy(cmd.name,text,cmd.name_length);
+    if(dimmer_runtime_debug_submit(&cmd)) out("CH%d: name \"%s\" requested (stored after 2 s)\r\n",ch+1,text);
+    else out("CH%d: queue full\r\n",ch+1);
 }
 /** @brief "unlock": release channel @p ch until reset; @p limit_ma != 0 sets a new trip current. */
 static void unlock_cmd(int ch, uint32_t limit_ma) {
@@ -609,7 +624,9 @@ static void execute(const char *line) {
     case DEBUG_CMD_TRACE: trace_cmd(c.channel,c.value,c.limit); break;
     case DEBUG_CMD_FREQ: freq_cmd(c.value); break;
     case DEBUG_CMD_CURVE: curve_cmd(c.channel,c.value); break;
-    case DEBUG_CMD_HWTRIP: hwtrip_cmd(c.value); break;
+    case DEBUG_CMD_HWTRIP: hwtrip_cmd(); break;
+    case DEBUG_CMD_START: start_cmd(c.value); break;
+    case DEBUG_CMD_NAME: name_cmd(c.channel,c.text); break;
     case DEBUG_CMD_DSEL:
         output_stage_dsel_hold(c.channel);
         if(c.channel<0) out("DSEL: automatic alternation\r\n");
@@ -684,12 +701,12 @@ static void events(void) {
         if((mask^buttons)&(1u<<i)) out("[%lu.%03lu] Button %u %s\r\n",(unsigned long)(t/1000u),(unsigned long)(t%1000u),
             i+1u,(mask&(1u<<i)) ? "pressed" : "released");
         if(s[i].on!=last[i].on || s[i].level!=last[i].level || s[i].brightness!=last[i].brightness ||
-           s[i].low_light!=last[i].low_light || s[i].boot_max!=last[i].boot_max || s[i].faults!=last[i].faults) {
+           s[i].low_light!=last[i].low_light || s[i].faults!=last[i].faults) {
             char lv[12],lastv[12],low[12];
             pct_text(lv,sizeof lv,s[i].level); pct_text(lastv,sizeof lastv,s[i].brightness); pct_text(low,sizeof low,s[i].low_light);
-            out("[%lu.%03lu] CH%u %s %s %% (LAST %s %%, low light %s %%, start %s) faults 0x%lX\r\n",
+            out("[%lu.%03lu] CH%u %s %s %% (LAST %s %%, low light %s %%) faults 0x%lX\r\n",
                 (unsigned long)(t/1000u),(unsigned long)(t%1000u),i+1u,s[i].on ? "ON" : "OFF",lv,lastv,low,
-                s[i].boot_max ? "MAX" : "LAST",(unsigned long)s[i].faults);
+                (unsigned long)s[i].faults);
         }
     }
     if(sv!=saves) {
@@ -744,7 +761,10 @@ static void console_task(void *arg) {
         }
         input();
         dimmer_reply r;
-        while(dimmer_runtime_debug_reply(&r)) out("CH%u: %s\r\n",r.channel+1u,result_text(r.result));
+        while(dimmer_runtime_debug_reply(&r)) {
+            if(r.request_id==all_channels_request) out("All channels: %s\r\n",result_text(r.result));
+            else out("CH%u: %s\r\n",r.channel+1u,result_text(r.result));
+        }
         load_poll();
         events();
         if(monitor_ms && (uint32_t)(now_ms()-monitor_last)>=monitor_ms) { monitor_last=now_ms(); monitor(); }
