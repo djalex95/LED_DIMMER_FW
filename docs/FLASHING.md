@@ -13,7 +13,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 ```
 
 Ergebnis: `build-bootloader\DimmerBoot.hex`, `build-app-slot\LED_Dimmer.factory.bin`
-(Manifest + App ab 0x08010000) und `build-app-slot\LED_Dimmer.ldimg` (CAN-Update, Version 0.2.0).
+(Manifest + App ab 0x08010000) und `build-app-slot\LED_Dimmer.ldimg` (CAN-Update, Version 0.2.1).
 
 ## 1. Werkzeuge einmalig
 
@@ -53,7 +53,7 @@ Erwartet: App läuft wie bisher (Heartbeat-LED 1×/s, ERR aus), CAN-Claim auf Ad
 
 | # | Aktion | Erwartet |
 |---|---|---|
-| a | `& $py bootloader\tools\can_update.py info` | mode APP, Bootloader 1.2.2, application 0.2.0 |
+| a | `& $py bootloader\tools\can_update.py info` | mode APP, Bootloader 1.2.2, application 0.2.1 |
 | b | BTN4 gedrückt halten, 12 V einschalten | Heartbeat-LED Doppelblitz, ERR aus; `info` → BOOT_STANDBY; nach 30 s ohne Anfrage startet die App |
 | c | `& $py bootloader\tools\can_update.py enter` | BOOT_STANDBY, nach 30 s wieder App |
 | d | Neue Version bauen und flashen (unten) | „Done: application 0.2.1 running“ |
