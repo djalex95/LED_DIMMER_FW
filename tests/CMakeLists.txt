@@ -81,6 +81,7 @@ target_compile_definitions(test_boot PRIVATE _CRT_SECURE_NO_WARNINGS)
 if(NOT WIN32)
  add_executable(sim_device ../bootloader/tests/sim_device.c ../bootloader/src/boot_proto.c
   ../bootloader/src/boot_image.c ../bootloader/src/boot_ble.c ../app/src/can_bridge.c ../app/src/dimmer.c
+  ../app/src/output_config.c ../app/src/pwm_curve.c
   ../../NMEA2000-STM32/src/n2k.c)
  target_include_directories(sim_device PRIVATE ../bootloader/include ../app/include ../../NMEA2000-STM32/include)
  target_compile_options(sim_device PRIVATE -Wall -Wextra -Werror)
