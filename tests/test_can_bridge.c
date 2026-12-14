@@ -56,6 +56,14 @@ static void group(uint8_t on,uint8_t duty) {
     b.data[0]=1;memcpy(b.data+1,bytes+6,6);b.data[7]=255;
     n2k_receive(&node,&a,300);n2k_receive(&node,&b,301);can_bridge_publish(&bridge);
 }
+/** @brief Group Function on 127500 with channel and state only (no duty), as the Cerbo sends it for a switch. */
+static void group_state(uint8_t ch,uint8_t on) {
+    uint8_t bytes[10]={1,0x0c,0xf2,1,0xf8,2,2,ch,3,on};
+    n2k_frame a={0},b={0};a.id=b.id=n2k_can_id(N2K_PGN_GROUP,3,200,node.address);a.dlc=b.dlc=8;
+    a.data[0]=0;a.data[1]=10;memcpy(a.data+2,bytes,6);
+    memset(b.data,255,8);b.data[0]=1;memcpy(b.data+1,bytes+6,4);
+    n2k_receive(&node,&a,300);n2k_receive(&node,&b,301);can_bridge_publish(&bridge);
+}
 /** @brief Builds a proprietary single-frame request (opcode, channel). */
 static n2k_frame private_request(uint8_t op,uint8_t ch) {
     uint16_t vendor=(uint16_t)(2042u|0x1800u|(4u<<13));
@@ -151,6 +159,13 @@ static void config_requests(void) {
     assert(d.channels[1].level==DIMMER_FULL_SCALE && d.channels[1].brightness==4000 && d.channels[1].low_light==1000);
     /* 127500/127501: the channel is announced as not dimmable */
     can_bridge_publish(&bridge);assert(node.identity.dimmable_mask==(15u&~2u) && node.duty[1]==100);
+    /* Bug 14.12.2026: OFF on/off channel with LAST 40 % published duty 40, so a state-only ON
+       (Cerbo switch) was refused (non-dimmable needs 100). It must report 100 and switch on. */
+    assert(dimmer_set(&d,1,false,0,321)==DIMMER_OK);can_bridge_publish(&bridge);
+    assert(!node.on[1] && node.duty[1]==100 && d.channels[1].brightness==4000);
+    group_state(1,2);assert(d.channels[1].on && node.on[1] && d.channels[1].level==DIMMER_FULL_SCALE);
+    group_state(1,0);assert(!d.channels[1].on && !node.on[1]);
+    assert(dimmer_set(&d,1,true,4000,322)==DIMMER_OK && d.channels[1].level==DIMMER_FULL_SCALE);
     /* former start MAX bit, unknown flag, trip out of range, bad channel, bad length: INVALID, nothing changed */
     const uint8_t mx[]={CAN_CFG_ENABLED|2u,0xF4,0x01,0x88,0x13};assert(config_request(mx,5,5,1,r,325)==14 && r[6]==DIMMER_INVALID);
     const uint8_t fl[]={0x10,0xF4,0x01,0x88,0x13};assert(config_request(fl,5,5,1,r,340)==14 && r[6]==DIMMER_INVALID);

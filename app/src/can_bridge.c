@@ -38,7 +38,12 @@ void can_bridge_publish(can_bridge *b) {
     }
     dimmer_channel state[DIMMER_CHANNELS];b->state(b->context,state);
     for(uint8_t i=0;i<DIMMER_CHANNELS;i++) {
-        (void)n2k_observe_output(b->node,i,state[i].on,(uint8_t)(((state[i].on ? state[i].level : state[i].brightness)+50u)/100u));
+        /* A non-dimmable (on/off) channel always reports 100 %, also while OFF: the library
+           keeps this duty for a command with state only (Cerbo switch), and a non-dimmable
+           channel accepts nothing but 100. LAST stays in the dimmer for a return to dimming. */
+        uint8_t duty=(uint8_t)(((state[i].on ? state[i].level : state[i].brightness)+50u)/100u);
+        if(!(b->node->identity.dimmable_mask&(1u<<i))) duty=100;
+        (void)n2k_observe_output(b->node,i,state[i].on,duty);
         (void)n2k_observe_fault(b->node,i,state[i].faults!=0u); /* 127501: Error while latched */
     }
 }
