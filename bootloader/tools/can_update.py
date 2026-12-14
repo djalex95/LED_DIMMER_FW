@@ -323,8 +323,15 @@ class Updater:
 
     def wait_reappear(self, timeout):
         """After a reset the device claims again, possibly at another address."""
-        m = self.node.wait(lambda m: m[0] == PGN_CLAIM and len(m[3]) == 8 and
-                           struct.unpack("<Q", m[3])[0] == self.name, timeout)
+        # The claim after the reset can be missed (seen with bootloader 1.2.x): ask for claims
+        # again every second until the device answers or the timeout ends.
+        end = time.monotonic() + timeout
+        m = None
+        while m is None and time.monotonic() < end:
+            m = self.node.wait(lambda m: m[0] == PGN_CLAIM and len(m[3]) == 8 and
+                               struct.unpack("<Q", m[3])[0] == self.name, min(1.0, end - time.monotonic()))
+            if m is None:
+                self.node.raw_send(PGN_ISO_REQUEST, 255, PGN_CLAIM.to_bytes(3, "little"))
         if m is None:
             raise UpdateError("Device did not come back on the bus after reset")
         self.address = m[1]

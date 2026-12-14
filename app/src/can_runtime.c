@@ -277,7 +277,7 @@ static void run(void *arg) {
             /* Let the ENTER reply leave the controller (max. 200 ms), then reset. */
             if(!enter_at)enter_at=now|1u;
             if((node.tx_count==0 &&
-                HAL_FDCAN_GetTxBufferMessageStatus(can,HAL_FDCAN_TX_BUFFER_ALL)==HAL_FDCAN_TX_BUFFER_NOT_PENDING) ||
+                !n2k_hal2_tx_pending(can)) ||
                (uint32_t)(now-enter_at)>=200u)can_runtime_enter_bootloader();
         }
         uint32_t drops=dimmer_can_rx_dropped+dimmer_can_hw_lost;

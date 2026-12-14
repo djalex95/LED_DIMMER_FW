@@ -434,8 +434,9 @@ static void on_message(void *ctx, const n2k_message *m)
 /** @brief True when no frame is queued in the node or pending in the CAN controller. */
 static bool tx_idle(void)
 {
-    return node.tx_count == 0 &&
-           HAL_FDCAN_GetTxBufferMessageStatus(can, HAL_FDCAN_TX_BUFFER_ALL) == HAL_FDCAN_TX_BUFFER_NOT_PENDING;
+    /* Not HAL_FDCAN_TX_BUFFER_ALL: HAL2 reports that as pending only if all buffers are,
+     * so the BOOT reply was cut off by the reset (seen 14.12.2026). */
+    return node.tx_count == 0 && !n2k_hal2_tx_pending(can);
 }
 
 /** @brief Initialises and starts FDCAN1 and enables the transceiver. */
@@ -461,12 +462,9 @@ static void identity(n2k_identity *i)
     i->unique_number = DIMMER_CAN_UNIQUE_NUMBER;
     uint32_t uid[3] = {*(volatile uint32_t *)(UID_BASE), *(volatile uint32_t *)(UID_BASE + 4u),
                        *(volatile uint32_t *)(UID_BASE + 8u)};
-    if (i->unique_number == 0) {
-        uint32_t hash = 2166136261u;
-        for (unsigned w = 0; w < 3; w++)
-            for (unsigned b = 0; b < 4; b++) hash = (hash ^ ((uid[w] >> (b * 8)) & 255u)) * 16777619u;
-        i->unique_number = hash & 0x1fffffu;
-    }
+    /* Exactly as can_runtime.c: unique number from the serial number (device_id.h). An own
+     * hash here gave a different NAME, so can_update.py lost the device after ENTER. */
+    if (i->unique_number == 0) i->unique_number = device_n2k_unique(device_serial(uid));
     static const char hex[] = "0123456789ABCDEF";
     for (unsigned w = 0; w < 3; w++)
         for (unsigned d = 0; d < 8; d++) i->serial[w * 8 + d] = hex[(uid[w] >> (28 - 4 * d)) & 15u];
