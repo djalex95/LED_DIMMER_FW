@@ -469,6 +469,7 @@ static void identity(n2k_identity *i)
     for (unsigned w = 0; w < 3; w++)
         for (unsigned d = 0; d < 8; d++) i->serial[w * 8 + d] = hex[(uid[w] >> (28 - 4 * d)) & 15u];
     i->product_code = 1;
+    i->load_equivalency = DIMMER_N2K_LEN;
     i->device_class = 30;
     i->device_function = 140;
     i->industry = 4;

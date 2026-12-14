@@ -217,7 +217,7 @@ static void run(void *arg) {
     /* Not guaranteed unique (21 of 32 bits); the address claim still detects a duplicate NAME. */
     if(identity.unique_number==0)identity.unique_number=device_n2k_unique(serial);
     device_serial_text(serial,identity.serial);
-    identity.product_code=1;
+    identity.product_code=1;identity.load_equivalency=DIMMER_N2K_LEN;
     identity.device_class=30;identity.device_function=140;identity.industry=4;
     identity.channels=DIMMER_CHANNELS;identity.dimmable_mask=15;
     identity.heartbeat_ms=60000;identity.report_ms=1000;

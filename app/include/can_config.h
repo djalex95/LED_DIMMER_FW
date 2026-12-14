@@ -20,6 +20,8 @@
 #ifndef DIMMER_CAN_MEASURE_MS
 /** @brief Period of the PGN 65280 current report per channel in ms (0: off). */
 #define DIMMER_CAN_MEASURE_MS 1000u
+/** 126996 Load Equivalency Number (50 mA steps): 1, the board is not powered from the bus (Alex 14.12.2026). */
+#define DIMMER_N2K_LEN 1u
 #endif
 #ifndef DIMMER_CAN_VIN_CH12
 /** @brief Supply input (1: VIN1, 2: VIN2) of CH1/CH2; CH3/CH4 use the other one.
