@@ -100,6 +100,7 @@ der zugehörige Cerbo-Treiber erkennt sie anhand Modell/Softwareversion.
 
 Antwort an Anfrager: gleicher Header/Kanal/Token, Op mit Bit7 gesetzt;
 Byte6 Resultat 0 OK, 1 INVALID, 2 LOCKED, 3 NOT_READY, 4 IO_ERROR;
+(Ein ausgelöster Kanal wird wie ein Sicherungsautomat in zwei Schritten wieder eingeschaltet (Entscheidung Alex 14.12.2026): Der erste Einschaltbefehl (Taster, BLE, CAN 127500/127502, Cerbo, Debug-UART `ch`) löscht nur den Fehler, der Kanal bleibt aus und die Antwort ist `LOCKED`. Erst der nächste Einschaltbefehl schaltet ein. Löst der Kanal wieder aus, beginnt es von vorn. 127501 meldet den ausgelösten Kanal als Error (2).)
 Byte7 aktuelle Fault-Bits (1 Überstrom, 2 Treiber, 4 Ausgang), 255 bei ungültigem Kanal.
 Unpassender Hersteller/Version, falsche Länge/Zieladresse und Antwortframes werden
 ignoriert. Reset bleibt AUS. Konfiguration gilt nach OK im RAM; dauerhafte Speicherung

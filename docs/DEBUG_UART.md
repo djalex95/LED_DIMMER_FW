@@ -171,7 +171,7 @@ CH1: command sent (0 %)
 CH1: OK
 ```
 
-Mögliche Antworten: `OK`, `INVALID`, `LOCKED (fault)` (Fehlerbit gesetzt), `NOT READY (outputs locked)`, `IO ERROR`. EIN ist bis zur Freigabe in Phase 4 absichtlich gesperrt. `CH1: queue full` = mehr als 4 Befehle in Folge.
+Mögliche Antworten: `OK`, `INVALID`, `LOCKED (fault)` (Kanal war ausgelöst; der Fehler ist jetzt gelöscht, `ch` noch einmal schaltet ein), `NOT READY (outputs locked)`, `IO ERROR`. EIN ist bis zur Freigabe in Phase 4 absichtlich gesperrt. `CH1: queue full` = mehr als 4 Befehle in Folge.
 
 ### `pwm <n> <0..100>` und `pwm off`
 

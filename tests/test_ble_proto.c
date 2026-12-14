@@ -202,11 +202,15 @@ static void test_control(void) {
     assert(req(19,allon,5)==4 && resp[2]==BLE_NOT_READY && resp[3]==0x0E);
     const uint8_t alloff[]={0x11,0x21,0x00,0x00,0x00};
     assert(req(19,alloff,5)==4 && resp[2]==BLE_OK && resp[3]==0);
-    /* RESET_FAULT: trip CH1, ON is LOCKED, reset, ON works */
+    /* RESET_FAULT: trip CH1, reset, ON works */
     dimmer_trip(&d,0,DIMMER_FAULT_OVERCURRENT,now);
-    assert(req(19,on,6)==16 && resp[2]==BLE_LOCKED && resp[11]==DIMMER_FAULT_OVERCURRENT);
     const uint8_t rf[]={0x12,0x22,0x00}; assert(req(19,rf,3)==3 && resp[2]==BLE_OK);
     assert(req(19,on,6)==16 && resp[2]==BLE_OK && resp[11]==0);
+    /* Two steps: the first ON after a trip only clears the fault (LOCKED, stays off), the second switches on */
+    const uint8_t off1[]={0x10,0x25,0x00,0x00,0x00,0x00}; assert(req(19,off1,6)==16 && resp[2]==BLE_OK);
+    dimmer_trip(&d,0,DIMMER_FAULT_OVERCURRENT,now);
+    assert(req(19,on,6)==16 && resp[2]==BLE_LOCKED && resp[11]==0 && !(resp[4]&BLE_CH_ON));
+    assert(req(19,on,6)==16 && resp[2]==BLE_OK && (resp[4]&BLE_CH_ON));
     /* UNLOCK releases CH2, then it switches on */
     const uint8_t ul[]={0x13,0x23,0x01}; assert(req(19,ul,3)==3 && resp[2]==BLE_OK && unlocked_ch==1);
     const uint8_t ul5[]={0x13,0x24,0x04}; assert(req(19,ul5,3)==3 && resp[2]==BLE_INVALID);

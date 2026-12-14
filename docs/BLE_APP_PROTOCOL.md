@@ -249,6 +249,8 @@ Argumente: ein (u8), Level (u16), wirkt wie `SET_CHANNEL` auf alle vier Kanäle.
 
 Argument: Kanal. Löscht gespeicherte Fehler. Geht nur, wenn der Kanal aus ist (sonst `INVALID`). Ein Fehler schaltet den Kanal immer aus, daher ist das nach einem Auslösen erfüllt. Quittieren schaltet nie ein.
 
+Ein ausgelöster Kanal wird wie ein Sicherungsautomat in zwei Schritten wieder eingeschaltet (Entscheidung Alex 14.12.2026): Der erste Einschaltbefehl (Taster, BLE, CAN 127500/127502, Cerbo, Debug-UART `ch`) löscht nur den Fehler, der Kanal bleibt aus und die Antwort ist `LOCKED`. Erst der nächste Einschaltbefehl schaltet ein. Löst der Kanal wieder aus, beginnt es von vorn.
+
 ### 4.8 `UNLOCK` (0x13)
 
 Argument: Kanal. Gibt den Ausgang des Kanals bis zum nächsten Neustart frei (Bring-up-Sperre, Fähigkeit `BRINGUP_LOCK`). Die Strommessung und der Überstromschutz sind immer aktiv. Ein gespeicherter Fehler bleibt bestehen, dafür gibt es `RESET_FAULT`. Ohne Bring-up-Sperre sind alle Kanäle schon frei, `UNLOCK` antwortet dann einfach `OK`. Der Debug-UART-Befehl `unlock <n> [mA]` macht dasselbe (und setzt optional einen Auslösestrom bis zum Neustart).

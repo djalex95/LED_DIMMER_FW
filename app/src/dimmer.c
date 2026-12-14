@@ -55,6 +55,13 @@ static void cancel_restore(dimmer *d, unsigned i, uint32_t now) {
 }
 /** @brief Level change requested by a user (button, CAN, BLE); a failure cancels a pending restore. */
 static dimmer_result user_set(dimmer *d, unsigned i, bool on, uint16_t value, uint32_t now) {
+    /* Like a circuit breaker in two steps (Alex 14.12.2026): the first ON on a tripped channel only
+     * clears the fault, the channel stays off and the answer is LOCKED; the next ON switches it on. */
+    if(d && i<DIMMER_CHANNELS && on && d->channels[i].faults && !d->channels[i].on) {
+        cancel_restore(d,i,now);
+        dimmer_result r=dimmer_reset_fault(d,i);
+        return r==DIMMER_OK ? DIMMER_LOCKED : r;
+    }
     dimmer_result result=set_internal(d,i,on,value,now);
     if(result!=DIMMER_OK) cancel_restore(d,i,now);
     return result;

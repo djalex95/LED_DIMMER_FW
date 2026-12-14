@@ -130,5 +130,17 @@ int main(void) {
     dimmer_snapshot snap2;dimmer_get_snapshot(&d,&snap2);init(&d,&h);
     assert(dimmer_set_on_off(&d,1,true,0)==DIMMER_OK && dimmer_restore(&d,&snap2));
     dimmer_restore_try(&d,10);assert(d.channels[1].on && h.duty[1]==DIMMER_FULL_SCALE && d.channels[1].brightness==3000);
+    /* Tripped channel, button: first click only clears the fault (stays off), second click switches on. */
+    init(&d,&h);assert(dimmer_set(&d,1,true,4000,100)==DIMMER_OK);dimmer_trip(&d,1,DIMMER_FAULT_OVERCURRENT,200);
+    assert(!d.channels[1].on && d.channels[1].faults);dimmer_buttons_poll(&d,0,250); /* buttons are polled every 10 ms */
+    click(&d,1,300);dimmer_buttons_poll(&d,0,900);assert(!d.channels[1].on && !d.channels[1].faults && !h.on[1]);
+    click(&d,1,1000);dimmer_buttons_poll(&d,0,1600);assert(d.channels[1].on && h.duty[1]==4000);
+    /* Same over dimmer_set: LOCKED first, then OK. */
+    dimmer_trip(&d,1,DIMMER_FAULT_OVERCURRENT,1700);
+    assert(dimmer_set(&d,1,true,0x0FA0,1800)==DIMMER_LOCKED && !d.channels[1].faults && !d.channels[1].on);
+    assert(dimmer_set(&d,1,true,0x0FA0,1900)==DIMMER_OK && d.channels[1].on);
+    /* A failing OFF keeps the fault: no unlock. */
+    dimmer_trip(&d,1,DIMMER_FAULT_OVERCURRENT,2000);h.result=DIMMER_IO_ERROR;
+    assert(dimmer_set(&d,1,true,4000,2100)==DIMMER_IO_ERROR && d.channels[1].faults);h.result=DIMMER_OK;
     puts("PASS: buttons, ramps, arbitration, fault latch, persistence deadline, wraparound, output failures and on/off channels");return 0;
 }

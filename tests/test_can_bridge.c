@@ -191,13 +191,17 @@ int main(void) {
     group(2,0);assert(!d.channels[0].on && d.channels[0].brightness==5000 && !node.on[0] && node.duty[0]==50);
     unsigned before=calls;assert(dimmer_set(&d,1,true,2500,350)==DIMMER_OK);can_bridge_publish(&bridge);
     assert(node.on[1] && node.duty[1]==25 && calls==before); /* Observations must never reapply hardware. */
-    dimmer_trip(&d,0,DIMMER_FAULT_OVERCURRENT,360);group(2,100);assert(!node.on[0] && (node.fault_mask&1u));
+    dimmer_trip(&d,0,DIMMER_FAULT_OVERCURRENT,360);can_bridge_publish(&bridge);assert(!node.on[0] && (node.fault_mask&1u));
     n2k_frame f=private_request(1,0);n2k_receive(&node,&f,400);assert(d.channels[0].faults==0 && !d.channels[0].on);
     can_bridge_publish(&bridge);assert(!(node.fault_mask&1u)); /* reset: 127501 back to Off */
     n2k_poll(&node,400);bool ack=false;
     for(unsigned j=0;j<sent;j++){n2k_message m={0};n2k_decode_id(frames[j].id,&m);
         if(m.pgn==61184 && m.dst==200){assert(frames[j].data[3]==0x81 && frames[j].data[5]==42 && frames[j].data[6]==DIMMER_OK);ack=true;}}
     assert(ack);
+    /* Two steps over 127502/127500: first ON after a trip clears the fault only, second ON switches on. */
+    dimmer_trip(&d,0,DIMMER_FAULT_OVERCURRENT,402);group(2,100);
+    assert(!d.channels[0].on && d.channels[0].faults==0 && !node.on[0] && !(node.fault_mask&1u));
+    group(2,100);assert(d.channels[0].on && node.on[0]);group(2,0);assert(!d.channels[0].on);
     f=private_request(2,0);f.data[6]=5;f.data[7]=1;n2k_receive(&node,&f,410); /* byte 7 (former start MAX) ignored */
     assert(d.channels[0].low_light==500);
     before=calls;f.data[6]=0;n2k_receive(&node,&f,420);assert(calls==before);
