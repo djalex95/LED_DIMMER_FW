@@ -25,6 +25,8 @@ static dimmer_result apply_level(dimmer *d, unsigned i, bool on, uint16_t value,
     if (!d || i >= DIMMER_CHANNELS || value > DIMMER_FULL_SCALE || ((value && value < DIMMER_MIN_LIGHT) || (on && !value))) return DIMMER_INVALID;
     dimmer_channel *c=&d->channels[i];
     if (on && c->faults) return DIMMER_LOCKED;
+    /* On/off channel: ON is always 100 %; LAST stays for a later return to dimming. */
+    if (on && c->on_off) { value=DIMMER_FULL_SCALE; remember=false; }
     uint16_t next=value ? value : c->brightness;
     bool last_changed=remember && next!=c->brightness;
     if (on==c->on && (!on || next==c->level) && !last_changed && !c->restore_pending) return DIMMER_OK;
@@ -118,6 +120,8 @@ void dimmer_buttons_poll(dimmer *d, uint8_t mask, uint32_t now) {
             if(b->stable) {
                 b->second=b->pending_click && elapsed(b->raw_since,b->released_at)<=DIMMER_DOUBLE_MS;
                 b->pending_click=false; b->pressed_at=now; b->held=false; b->started_on=c->on;
+                /* On/off channel: every press toggles at once; hold and double click do the same. */
+                if(c->on_off) { b->second=false; b->suppress=true; (void)user_set(d,i,!c->on,c->brightness,now); }
             } else {
                 if(!b->suppress && !b->held) {
                     if(b->second) (void)user_set(d,i,true,DIMMER_FULL_SCALE,now);
@@ -190,6 +194,15 @@ void dimmer_restore_try(dimmer *d,uint32_t now) {
         /* MAX only selects the start level; LAST stays stored until the user changes it. */
         if(c->restore_pending && !c->faults)(void)apply_level(d,i,true,c->boot_max ? DIMMER_FULL_SCALE : c->brightness,false,now);
     }
+}
+dimmer_result dimmer_set_on_off(dimmer *d, unsigned i, bool on_off, uint32_t now) {
+    if(!d || i>=DIMMER_CHANNELS) return DIMMER_INVALID;
+    dimmer_channel *c=&d->channels[i];
+    if(c->on_off==on_off) return DIMMER_OK;
+    c->on_off=on_off;
+    dimmer_button *b=&d->buttons[i]; b->pending_click=false; b->second=false; b->suppress=b->stable || b->raw;
+    /* An ON channel follows at once: 100 % or back to LAST. */
+    return c->on ? apply_level(d,i,true,on_off ? DIMMER_FULL_SCALE : c->brightness,false,now) : DIMMER_OK;
 }
 dimmer_result dimmer_configure(dimmer *d,unsigned i,uint16_t low,bool max,uint32_t now) {
     if(!d || i>=DIMMER_CHANNELS || low<DIMMER_MIN_LIGHT || low>DIMMER_FULL_SCALE)return DIMMER_INVALID;

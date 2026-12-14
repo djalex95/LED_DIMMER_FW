@@ -16,8 +16,9 @@ typedef enum {
     DIMMER_CMD_SET,         /**< dimmer_set(): on/off and brightness. */
     DIMMER_CMD_RESET_FAULT, /**< dimmer_reset_fault(). */
     DIMMER_CMD_CONFIGURE,   /**< dimmer_configure(): low-light and start option. */
-    DIMMER_CMD_OUTPUT,      /**< Output configuration: enabled (field on), trip current, curve (field linear); persisted (key 3). */
-    DIMMER_CMD_PWM          /**< PWM frequency of all channels (field pwm_hz); persisted (key 3). */
+    DIMMER_CMD_OUTPUT,      /**< Output configuration: enabled (field on), trip current, curve (field linear), on/off (field on_off); persisted (key 3). */
+    DIMMER_CMD_PWM,         /**< PWM frequency of all channels (field pwm_hz); persisted (key 3). */
+    DIMMER_CMD_HW_TRIP      /**< Hardware trip current of all channels (field trip_ma); persisted (key 3). */
 } dimmer_command_kind;
 
 /** @brief Command sent to the control task. */
@@ -29,8 +30,10 @@ typedef struct {
     uint16_t brightness;      /**< SET: level in 0.01 % (0 only with on=false, keeps LAST). */
     uint16_t low_light;       /**< CONFIGURE: low-light level in 0.01 %. */
     bool boot_max;            /**< CONFIGURE: start option MAX. */
-    uint16_t trip_ma;         /**< OUTPUT: trip current in mA (OUTPUT_TRIP_MIN_MA..MAX, 100-mA steps). */
+    uint16_t trip_ma;         /**< OUTPUT: channel trip current in mA (OUTPUT_TRIP_MIN_MA..MAX, 100-mA steps, <= hardware trip);
+                                   HW_TRIP: hardware trip current (OUTPUT_HW_TRIP_MIN_MA..MAX, >= every channel trip). */
     bool linear;              /**< OUTPUT: linear dimming curve instead of CIE 1931. */
+    bool on_off;              /**< OUTPUT: channel only switches (ON = 100 %, no dimming). */
     uint16_t pwm_hz;          /**< PWM: frequency in Hz (PWM_HZ_MIN..PWM_HZ_MAX). */
 } dimmer_command;
 

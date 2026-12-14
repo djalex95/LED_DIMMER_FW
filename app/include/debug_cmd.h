@@ -34,7 +34,8 @@ typedef enum {
     DEBUG_CMD_TRACE,   /**< trace: fast IS recording of one channel (value = duration ms, limit = sample interval us). */
     DEBUG_CMD_FACTORY, /**< factory reset <a|b|c>: factory reset, value = level 1..3 (factory_reset.h). */
     DEBUG_CMD_FREQ,    /**< freq <200..2000>: PWM frequency in Hz (value), stored. */
-    DEBUG_CMD_CURVE,   /**< curve <n> <cie|lin>: dimming curve of a channel (value 1 = linear), stored. */
+    DEBUG_CMD_CURVE,   /**< curve <n> <cie|lin|switch>: channel function (value 0 CIE, 1 linear, 2 on/off), stored. */
+    DEBUG_CMD_HWTRIP,  /**< hwtrip [<2500..9500>]: hardware trip current of all channels in mA (value, 0 = show), stored. */
     DEBUG_CMD_DSEL,    /**< dsel <n>|auto: hold DSEL of the BTS on channel n (channel = -1: automatic alternation). */
     DEBUG_CMD_UNKNOWN, /**< Unknown command word. */
     DEBUG_CMD_BAD_ARGS /**< Known command, wrong or missing arguments. */

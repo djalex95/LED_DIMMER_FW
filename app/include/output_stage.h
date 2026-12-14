@@ -90,6 +90,15 @@ bool output_stage_set_trip(unsigned channel, uint32_t ma);
 uint16_t output_stage_trip(unsigned channel);
 
 /**
+ * @brief Hardware trip current of all channels in mA (OUTPUT_HW_TRIP_MIN_MA..MAX).
+ * Rev 0.6 sets the INA301 limit through the DAC; Rev 0.5 has no hardware limit and
+ * only keeps the value.
+ */
+void output_stage_set_hw_trip(uint32_t ma);
+/** @brief Hardware trip current set last, mA. */
+uint16_t output_stage_hw_trip(void);
+
+/**
  * @brief Enables/disables channels (configuration "channel enabled"; RAM, persisted by the caller).
  *
  * ON of a disabled channel is answered with DIMMER_NOT_READY. The caller switches a

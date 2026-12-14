@@ -28,6 +28,14 @@ bool can_bridge_output(void *ctx,uint8_t ch,bool on,uint8_t duty) {
     return b->execute(b->context,&c)==DIMMER_OK;
 }
 void can_bridge_publish(can_bridge *b) {
+    if(b->output_config) {
+        output_config oc;b->output_config(b->context,&oc);
+        uint32_t dimmable=((1u<<DIMMER_CHANNELS)-1u)&~(uint32_t)oc.on_off;
+        if(b->node->identity.dimmable_mask!=dimmable) {
+            b->node->identity.dimmable_mask=dimmable;
+            b->node->reports_pending|=(1u<<DIMMER_CHANNELS)-1u;b->node->switch_pending=true;
+        }
+    }
     dimmer_channel state[DIMMER_CHANNELS];b->state(b->context,state);
     for(uint8_t i=0;i<DIMMER_CHANNELS;i++) {
         (void)n2k_observe_output(b->node,i,state[i].on,(uint8_t)(((state[i].on ? state[i].level : state[i].brightness)+50u)/100u));
@@ -85,14 +93,61 @@ static void update_message(can_bridge *b,const n2k_message *m) {
     if(enter)b->enter_update=true;
     (void)n2k_send(b->node,&reply);
 }
+static uint16_t get16(const uint8_t *p){return (uint16_t)(p[0]|(uint16_t)p[1]<<8);}
+static void put16(uint8_t *p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
+/**
+ * @brief Schema 1 ops 4..7 on PGN 126720: channel configuration and hardware trip current.
+ * Same record and limits as BLE GET_CONFIG/SET_CONFIG and GET_HW_TRIP/SET_HW_TRIP.
+ * Reply on 126720: header, op|0x80, channel, token, result, then for ops 4/5 (valid channel)
+ * flags, low-light u16, trip u16, hardware trip u16, for ops 6/7 hardware trip u16.
+ */
+static void config_message(can_bridge *b,const n2k_message *m) {
+    uint8_t op=m->data[3],ch=m->data[4];const uint8_t *a=m->data+6;
+    if(op<CAN_OP_GET_CONFIG || op>CAN_OP_SET_HW_TRIP)return;
+    output_config oc;b->output_config(b->context,&oc);
+    dimmer_result r=DIMMER_INVALID;bool channel_op=op<=CAN_OP_SET_CONFIG;
+    if(channel_op && ch<DIMMER_CHANNELS) {
+        if(op==CAN_OP_GET_CONFIG && m->len==6)r=DIMMER_OK;
+        else if(op==CAN_OP_SET_CONFIG && m->len==11) {
+            uint16_t low=get16(a+1),trip=get16(a+3);
+            if(!(a[0]&~(CAN_CFG_ENABLED|CAN_CFG_BOOT_MAX|CAN_CFG_LINEAR|CAN_CFG_ON_OFF)) && low>=DIMMER_MIN_LIGHT &&
+               low<=DIMMER_FULL_SCALE && output_config_trip_valid(trip) && trip<=oc.hw_trip_ma) {
+                dimmer_command c={0};c.kind=DIMMER_CMD_OUTPUT;c.channel=ch;c.on=(a[0]&CAN_CFG_ENABLED)!=0u;
+                c.linear=(a[0]&CAN_CFG_LINEAR)!=0u;c.on_off=(a[0]&CAN_CFG_ON_OFF)!=0u;c.trip_ma=trip;
+                r=b->execute(b->context,&c);
+                if(r==DIMMER_OK) {
+                    dimmer_command k={0};k.kind=DIMMER_CMD_CONFIGURE;k.channel=ch;k.low_light=low;
+                    k.boot_max=(a[0]&CAN_CFG_BOOT_MAX)!=0u;r=b->execute(b->context,&k);
+                }
+            }
+        }
+    } else if(!channel_op) {
+        if(op==CAN_OP_GET_HW_TRIP && m->len==6)r=DIMMER_OK;
+        else if(op==CAN_OP_SET_HW_TRIP && m->len==8) {
+            dimmer_command c={0};c.kind=DIMMER_CMD_HW_TRIP;c.trip_ma=get16(a);
+            if(output_config_hw_trip_valid(c.trip_ma))r=b->execute(b->context,&c); /* rejects < a channel trip */
+        }
+    }
+    b->output_config(b->context,&oc);
+    n2k_message reply={0};reply.pgn=m->pgn;reply.priority=6;reply.dst=m->src;
+    memcpy(reply.data,m->data,6);reply.data[3]=(uint8_t)(op|0x80u);reply.data[6]=(uint8_t)r;reply.len=7;
+    if(channel_op && ch<DIMMER_CHANNELS) {
+        dimmer_channel state[DIMMER_CHANNELS];b->state(b->context,state);
+        reply.data[7]=(uint8_t)((((oc.enabled>>ch)&1u) ? CAN_CFG_ENABLED : 0u) | (state[ch].boot_max ? CAN_CFG_BOOT_MAX : 0u) |
+                                (((oc.linear>>ch)&1u) ? CAN_CFG_LINEAR : 0u) | (((oc.on_off>>ch)&1u) ? CAN_CFG_ON_OFF : 0u));
+        put16(reply.data+8,state[ch].low_light);put16(reply.data+10,oc.trip_ma[ch]);put16(reply.data+12,oc.hw_trip_ma);reply.len=14;
+    } else if(!channel_op) {put16(reply.data+7,oc.hw_trip_ma);reply.len=9;}
+    (void)n2k_send(b->node,&reply);
+}
 /* Filters: node ready, PGN 61184/126720, addressed to us, valid source, own vendor word, no reply bit. */
 void can_bridge_message(void *ctx,const n2k_message *m) {
     can_bridge *b=ctx;n2k_node *n=b->node;
     if(n->state!=N2K_READY || (m->pgn!=BOOT_PGN_CONTROL && m->pgn!=BOOT_PGN_DATA) ||
-       m->dst!=n->address || m->src>N2K_MAX_ADDRESS || m->len<8)return;
+       m->dst!=n->address || m->src>N2K_MAX_ADDRESS || m->len<6)return;
     uint16_t vendor=(uint16_t)(n->identity.manufacturer|0x1800u|((uint16_t)n->identity.industry<<13));
     if(m->data[0]!=(uint8_t)vendor || m->data[1]!=(uint8_t)(vendor>>8) || (m->data[3]&0x80u))return;
-    if(m->data[2]==BOOT_SCHEMA){update_message(b,m);return;}
+    if(m->data[2]==BOOT_SCHEMA){if(m->len>=8)update_message(b,m);return;}
+    if(m->data[2]==1 && m->pgn==BOOT_PGN_DATA) {if(b->output_config && m->len>=6)config_message(b,m);return;}
     if(m->data[2]!=1 || m->pgn!=BOOT_PGN_CONTROL || m->len!=8)return;
     uint8_t op=m->data[3],ch=m->data[4];
     dimmer_command c={0};c.channel=ch;dimmer_result r=DIMMER_INVALID;

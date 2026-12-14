@@ -210,7 +210,8 @@ static void help(void) {
         "  factory reset a|b|c  a: all but trip current/enabled, b: name/NMEA/BLE, c: everything\r\n");
     out("  load <n> <0..100> [mA], load off  load test: BTS ON + PWM, max. 60 s, trips above mA (default 1000)\r\n");
     out("  freq <200..2000>  PWM frequency in Hz (all channels), stored\r\n"
-        "  curve <n> cie|lin  dimming curve of channel n (CIE 1931 or linear), stored\r\n");
+        "  curve <n> cie|lin|switch  function of channel n: dimming (CIE 1931 or linear) or on/off, stored\r\n"
+        "  hwtrip [<mA>]      hardware trip current of all channels, 2500..9500 (Rev 0.6 DAC), stored\r\n");
     out("  dsel <n>|auto     hold DSEL of the BTS on channel n (test; other channel unsupervised)\r\n");
     out("  unlock <n> [mA]  release channel n until reset (bring-up lock), optional new trip current in mA\r\n");
     out("  trace <n> [ms] [us]  record IS of channel n for ms (1..1000, default 10) every us (0 = fastest), print CSV\r\n");
@@ -238,8 +239,9 @@ static void stat(void) {
     out("Storage: %s\r\n",store_text(dimmer_storage_status));
     {
         output_config oc; dimmer_runtime_output_config(&oc);
-        out("PWM: %u Hz, curve CH1..CH4: %s %s %s %s\r\n",output_stage_pwm_hz(),(oc.linear&1u) ? "LIN" : "CIE",(oc.linear&2u) ? "LIN" : "CIE",
-            (oc.linear&4u) ? "LIN" : "CIE",(oc.linear&8u) ? "LIN" : "CIE");
+        const char *f[DIMMER_CHANNELS];
+        for(unsigned i=0;i<DIMMER_CHANNELS;i++) f[i]=((oc.on_off>>i)&1u) ? "ON/OFF" : ((oc.linear>>i)&1u) ? "LIN" : "CIE";
+        out("PWM: %u Hz, function CH1..CH4: %s %s %s %s, HW trip %u mA\r\n",output_stage_pwm_hz(),f[0],f[1],f[2],f[3],oc.hw_trip_ma);
     }
     out("CAN: %s, RX dropped %lu, HW lost %lu, bus-off %lu, reply mismatch %lu\r\n",
         can_runtime_error() ? "ERROR" : "ok",(unsigned long)dimmer_can_rx_dropped,(unsigned long)dimmer_can_hw_lost,
@@ -390,13 +392,25 @@ static void freq_cmd(uint32_t hz) {
     if(dimmer_runtime_debug_submit(&cmd)) out("PWM: %lu Hz requested (stored after 2 s, see 'stat')\r\n",(unsigned long)hz);
     else out("PWM: queue full\r\n");
 }
-/** @brief "curve": dimming curve of one channel; keeps enabled and trip current (DIMMER_CMD_OUTPUT). */
-static void curve_cmd(int ch, bool linear) {
+/** @brief "curve": channel function (0 CIE, 1 linear, 2 on/off); keeps enabled and trip current (DIMMER_CMD_OUTPUT).
+ *  "switch" keeps the curve for a later return to dimming. */
+static void curve_cmd(int ch, uint32_t function) {
     output_config oc; dimmer_runtime_output_config(&oc);
     dimmer_command cmd={0}; cmd.kind=DIMMER_CMD_OUTPUT; cmd.request_id=++request_id; cmd.channel=(unsigned)ch;
-    cmd.on=((oc.enabled>>ch)&1u)!=0u; cmd.trip_ma=oc.trip_ma[ch]; cmd.linear=linear;
-    if(dimmer_runtime_debug_submit(&cmd)) out("CH%d: curve %s requested (stored after 2 s)\r\n",ch+1,linear ? "linear" : "CIE 1931");
+    cmd.on=((oc.enabled>>ch)&1u)!=0u; cmd.trip_ma=oc.trip_ma[ch];
+    cmd.linear=function==2u ? ((oc.linear>>ch)&1u)!=0u : function==1u; cmd.on_off=function==2u;
+    static const char *const text[]={"dimming, CIE 1931","dimming, linear","on/off (no dimming)"};
+    if(dimmer_runtime_debug_submit(&cmd)) out("CH%d: %s requested (stored after 2 s)\r\n",ch+1,text[function>2u ? 2u : function]);
     else out("CH%d: queue full\r\n",ch+1);
+}
+/** @brief "hwtrip": hardware trip current of all channels (DIMMER_CMD_HW_TRIP); 0 shows the current values. */
+static void hwtrip_cmd(uint32_t ma) {
+    output_config oc; dimmer_runtime_output_config(&oc);
+    if(!ma) { out("HW trip %u mA (Rev 0.5: stored only), channel trips %u %u %u %u mA\r\n",oc.hw_trip_ma,oc.trip_ma[0],oc.trip_ma[1],oc.trip_ma[2],oc.trip_ma[3]); return; }
+    for(unsigned i=0;i<DIMMER_CHANNELS;i++) if(oc.trip_ma[i]>ma) { out("HW trip: CH%u trips at %u mA, lower it first\r\n",i+1u,oc.trip_ma[i]); return; }
+    dimmer_command cmd={0}; cmd.kind=DIMMER_CMD_HW_TRIP; cmd.request_id=++request_id; cmd.trip_ma=(uint16_t)ma;
+    if(dimmer_runtime_debug_submit(&cmd)) out("HW trip: %lu mA requested (stored after 2 s)\r\n",(unsigned long)ma);
+    else out("HW trip: queue full\r\n");
 }
 /** @brief "unlock": release channel @p ch until reset; @p limit_ma != 0 sets a new trip current. */
 static void unlock_cmd(int ch, uint32_t limit_ma) {
@@ -594,7 +608,8 @@ static void execute(const char *line) {
     case DEBUG_CMD_UNLOCK: unlock_cmd(c.channel,c.limit); break;
     case DEBUG_CMD_TRACE: trace_cmd(c.channel,c.value,c.limit); break;
     case DEBUG_CMD_FREQ: freq_cmd(c.value); break;
-    case DEBUG_CMD_CURVE: curve_cmd(c.channel,c.value!=0u); break;
+    case DEBUG_CMD_CURVE: curve_cmd(c.channel,c.value); break;
+    case DEBUG_CMD_HWTRIP: hwtrip_cmd(c.value); break;
     case DEBUG_CMD_DSEL:
         output_stage_dsel_hold(c.channel);
         if(c.channel<0) out("DSEL: automatic alternation\r\n");

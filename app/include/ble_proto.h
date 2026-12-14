@@ -31,7 +31,7 @@
 /** @brief Bytes of the NMEA 2000 record (GET_N2K). */
 #define BLE_N2K_RECORD 19u
 /** @brief Flag bits of the channel configuration record. */
-enum { BLE_CFG_ENABLED=1u<<0, BLE_CFG_BOOT_MAX=1u<<1, BLE_CFG_LINEAR=1u<<2 };
+enum { BLE_CFG_ENABLED=1u<<0, BLE_CFG_BOOT_MAX=1u<<1, BLE_CFG_LINEAR=1u<<2, BLE_CFG_ON_OFF=1u<<3 };
 /** @brief Bytes of the GET_SECURITY record. */
 #define BLE_SECURITY_RECORD 3u
 /** @brief Flag bits of the GET_SECURITY record. */
@@ -66,6 +66,8 @@ enum {
     BLE_OP_GET_SECURITY=0x28, /**< Security state: secflags, bonds, flags (bit0 = factory PIN). */
     BLE_OP_GET_PWM=0x29,      /**< PWM frequency of all channels (u16 Hz). */
     BLE_OP_SET_PWM=0x2A,      /**< Set PWM frequency (arg: u16 Hz, 200..2000); stored. */
+    BLE_OP_GET_HW_TRIP=0x2B,  /**< Hardware trip current of all channels (u16 mA). */
+    BLE_OP_SET_HW_TRIP=0x2C,  /**< Set hardware trip current (arg: u16 mA, 2500..9500, >= every channel trip); stored. */
     BLE_OP_UPDATE=0x30,       /**< Firmware update: one CAN update schema 2 request (CAN_UPDATE_PROTOCOL.md) as arguments, reply bytes as data. */
     BLE_EVT_CHANNEL=0x41,     /**< Channel record changed (or periodic, see SUBSCRIBE). */
     BLE_EVT_STATUS=0x42       /**< Device status changed. */
@@ -148,7 +150,7 @@ typedef struct {
     bool (*current)(void *, unsigned, uint16_t *mean_ma, uint16_t *peak_ma); /**< Load current; false = not available. */
     ble_status (*unlock)(void *, unsigned);                     /**< Releases the output stage of a channel. */
     void (*output_config)(void *, output_config *);           /**< Output configuration (trip currents, enabled, curve, PWM). */
-    ble_status (*set_config)(void *, unsigned ch, bool enabled, bool boot_max, bool linear, uint16_t low_light, uint16_t trip_ma); /**< Applies and persists a channel configuration (values validated). */
+    ble_status (*set_config)(void *, unsigned ch, bool enabled, bool boot_max, bool linear, bool on_off, uint16_t low_light, uint16_t trip_ma); /**< Applies and persists a channel configuration (values validated). */
     bool (*get_name)(void *, char out[25]);                    /**< Device name; false if not available yet. */
     ble_status (*set_name)(void *, const char *name, unsigned length); /**< Sets the device name (validated). */
     bool (*get_n2k)(void *, ble_n2k_info *);                    /**< NMEA 2000 information; false if not available. */

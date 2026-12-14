@@ -30,7 +30,7 @@ else()
 endif()
 add_test(NAME shared_storage_and_restore COMMAND test_settings)
 
-add_executable(test_can_bridge test_can_bridge.c ../app/src/can_bridge.c ../app/src/dimmer.c ../../NMEA2000-STM32/src/n2k.c)
+add_executable(test_can_bridge test_can_bridge.c ../app/src/can_bridge.c ../app/src/dimmer.c ../app/src/output_config.c ../app/src/pwm_curve.c ../../NMEA2000-STM32/src/n2k.c)
 target_include_directories(test_can_bridge PRIVATE ../app/include ../bootloader/include ../../NMEA2000-STM32/include)
 if(MSVC)
  target_compile_options(test_can_bridge PRIVATE /W4 /WX /UNDEBUG)

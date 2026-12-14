@@ -110,5 +110,25 @@ int main(void) {
         assert(dimmer_set(&d,0,true,5000,20000+k*100)==DIMMER_NOT_READY);dimmer_restore_try(&d,20000+k*100);
     }
     assert(d.revision==snapshot.revision && !dimmer_save_due(&d,100000));
-    puts("PASS: buttons, ramps, arbitration, fault latch, persistence deadline, wraparound and output failures");return 0;
+    /* On/off channel: ON is always 100 % (LAST kept), every press toggles at once, hold does the same. */
+    init(&d,&h);assert(dimmer_set(&d,1,true,3000,100)==DIMMER_OK);
+    assert(dimmer_set_on_off(&d,1,true,110)==DIMMER_OK && h.duty[1]==DIMMER_FULL_SCALE && d.channels[1].level==DIMMER_FULL_SCALE);
+    assert(d.channels[1].brightness==3000 && dimmer_set_on_off(&d,4,true,110)==DIMMER_INVALID);
+    assert(dimmer_set(&d,1,true,2000,120)==DIMMER_OK && h.duty[1]==DIMMER_FULL_SCALE && d.channels[1].brightness==3000);
+    edge(&d,2,200);assert(!d.channels[1].on && !h.on[1]);          /* press: off at once, no double-click wait */
+    edge(&d,0,280);dimmer_buttons_poll(&d,0,800);assert(!d.channels[1].on);
+    edge(&d,2,900);assert(d.channels[1].on && h.duty[1]==DIMMER_FULL_SCALE);
+    dimmer_buttons_poll(&d,2,1600);dimmer_buttons_poll(&d,2,2500);   /* hold: no ramp, no low light */
+    assert(d.channels[1].on && h.duty[1]==DIMMER_FULL_SCALE);
+    edge(&d,0,2600);edge(&d,2,2700);edge(&d,0,2780);edge(&d,2,2850); /* fast double press: off, on */
+    assert(d.channels[1].on && h.duty[1]==DIMMER_FULL_SCALE);
+    edge(&d,0,2950);dimmer_buttons_poll(&d,0,3500);assert(d.channels[1].on);
+    /* back to dimming: the ON channel returns to LAST */
+    assert(dimmer_set_on_off(&d,1,false,3600)==DIMMER_OK && h.duty[1]==3000 && d.channels[1].level==3000);
+    assert(dimmer_set_on_off(&d,1,false,3700)==DIMMER_OK);
+    /* restore of an on/off channel starts at 100 % */
+    dimmer_snapshot snap2;dimmer_get_snapshot(&d,&snap2);init(&d,&h);
+    assert(dimmer_set_on_off(&d,1,true,0)==DIMMER_OK && dimmer_restore(&d,&snap2));
+    dimmer_restore_try(&d,10);assert(d.channels[1].on && h.duty[1]==DIMMER_FULL_SCALE && d.channels[1].brightness==3000);
+    puts("PASS: buttons, ramps, arbitration, fault latch, persistence deadline, wraparound, output failures and on/off channels");return 0;
 }

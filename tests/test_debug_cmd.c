@@ -161,6 +161,11 @@ int main(void) {
     expect("dsel",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("curve 5 lin",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("curve 1 log",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("curve 2 switch",DEBUG_CMD_CURVE,1,2);
+    expect("hwtrip",DEBUG_CMD_HWTRIP,-1,0);
+    expect("hwtrip 9500",DEBUG_CMD_HWTRIP,-1,9500);
+    expect("hwtrip 2400",DEBUG_CMD_BAD_ARGS,-1,0);
+    expect("hwtrip 9600",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble on",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble state",DEBUG_CMD_BAD_ARGS,-1,0);
     expect("ble 1",DEBUG_CMD_BAD_ARGS,-1,0);

@@ -345,9 +345,9 @@ Zustände: `STARTING` (Reset frei, warten auf `CMD_STARTUP_IND`), `CONFIG` (Name
 
 Beim ersten Start mit dieser FW schreibt der Treiber den Namen `LED-Dimmer-<SN>` ins Modul (Modul-Flash, das Modul startet dabei einmal neu, `starts 2`). Danach wird nur noch bei einer Namensänderung geschrieben.
 
-### `freq <200..2000>` und `curve <n> cie|lin` – PWM-Frequenz und Dimmkurve
+### `freq <200..2000>`, `curve <n> cie|lin|switch` und `hwtrip [<mA>]` – PWM-Frequenz, Kanalfunktion, Hardware-Auslösestrom
 
-`freq 500` setzt die PWM-Frequenz aller Kanäle (Hz, 200–2000, Werk 1000), `curve 2 lin` stellt CH2 auf die lineare Kurve, `curve 2 cie` zurück auf CIE 1931 (Werk). Beides geht über den Control-Task wie die BLE-Befehle `SET_PWM`/`SET_CONFIG` und wird 2 s später gespeichert; die Antwort erscheint als `CH1: OK` bzw. `CHn: OK`. `stat` zeigt `PWM: 1000 Hz, curve CH1..CH4: CIE CIE LIN CIE`. Mit `bts` sieht man die Vergleichswerte (CCR) gegen ARR+1 (1 kHz: 48000).
+`freq 500` setzt die PWM-Frequenz aller Kanäle (Hz, 200–2000, Werk 1000), `curve 2 lin` stellt CH2 auf die lineare Kurve, `curve 2 cie` zurück auf CIE 1931 (Werk). Beides geht über den Control-Task wie die BLE-Befehle `SET_PWM`/`SET_CONFIG` und wird 2 s später gespeichert; die Antwort erscheint als `CH1: OK` bzw. `CHn: OK`. `curve 1 switch` macht CH1 zum reinen Ein/Aus-Kanal (100 % beim Einschalten, jeder Tastendruck schaltet um, siehe BLE `ON_OFF`), `curve 1 cie` oder `lin` macht ihn wieder zum Dimmer. `hwtrip` zeigt den Hardware-Auslösestrom und die Kanalwerte, `hwtrip 8000` setzt ihn (2500–9500 mA, nicht unter einem Kanalwert; Rev 0.5 speichert ihn nur). `stat` zeigt `PWM: 1000 Hz, function CH1..CH4: CIE ON/OFF LIN CIE, HW trip 6000 mA`. Mit `bts` sieht man die Vergleichswerte (CCR) gegen ARR+1 (1 kHz: 48000).
 
 ### `factory reset a|b|c` – Werksreset
 

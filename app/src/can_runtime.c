@@ -133,6 +133,8 @@ __attribute__((noreturn)) void can_runtime_enter_bootloader(void) {
 /** @brief Current time in ms from the RTOS tick. */
 static uint32_t now_ms(void) { return (uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS); }
 /* n2k_callbacks: send/cancel frames through the HAL2 port, read state, execute commands. */
+/** @brief can_bridge::output_config: current output configuration of the control task. */
+static void output_config_read(void *ctx,output_config *out){(void)ctx;dimmer_runtime_output_config(out);}
 static bool send_frame(void *ctx,const n2k_frame *f) {
     (void)ctx;bool ok=n2k_hal2_send(can,f);
     if(ok){last_activity=now_ms();activity_seen=true;}return ok;
@@ -224,7 +226,7 @@ static void run(void *arg) {
     strcpy(identity.model,"CAN LED Dimmer");strcpy(identity.software,DIMMER_APP_VERSION_TEXT);
     strcpy(identity.model_version,"STM32C552RET6");
     identity.proprietary=true; /* 61184 schema 1/2 and 126720 replies */
-    bridge=(can_bridge){.node=&node,.execute=execute,.state=state,.boot=can_runtime_boot_info(),
+    bridge=(can_bridge){.node=&node,.execute=execute,.state=state,.output_config=output_config_read,.boot=can_runtime_boot_info(),
         .measure=measure,.measure_ms=DIMMER_CAN_MEASURE_MS};
     n2k_callbacks cb={&bridge,send_frame,can_bridge_output,can_bridge_message,cancel};
     if(!n2k_init(&node,&identity,&settings,&cb,now_ms()) || !enable_can())vTaskSuspend(NULL);

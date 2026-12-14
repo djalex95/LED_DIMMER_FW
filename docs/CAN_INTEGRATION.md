@@ -104,12 +104,49 @@ Byte7 aktuelle Fault-Bits (1 Überstrom, 2 Treiber, 4 Ausgang), 255 bei ungülti
 Unpassender Hersteller/Version, falsche Länge/Zieladresse und Antwortframes werden
 ignoriert. Reset bleibt AUS. Konfiguration gilt nach OK im RAM; dauerhafte Speicherung
 folgt nach 10 s und ist damit nicht schon durch diese Antwort bestätigt.
+### Kanalkonfiguration, Schema 1 auf PGN 126720 (Ops 4–7)
+
+Gleicher Kopf (Hersteller, Schema 1, Op, Kanal, Token), aber als adressiertes
+Fast Packet auf 126720, weil die Datensätze nicht in 8 Byte passen. Inhalt und
+Grenzen wie BLE `GET_CONFIG`/`SET_CONFIG` und `GET_HW_TRIP`/`SET_HW_TRIP`
+(BLE_APP_PROTOCOL.md 4.9, 4.9b).
+
+| Op | Anfrage ab Byte 6 | Länge |
+|---|---|---|
+| 4 GET_CONFIG | – | 6 |
+| 5 SET_CONFIG | Flags u8, Low-Light u16 (0,01 %), Auslösestrom u16 (mA) | 11 |
+| 6 GET_HW_TRIP | – (Kanal 0) | 6 |
+| 7 SET_HW_TRIP | Hardware-Auslösestrom u16 (mA, 2500–9500) | 8 |
+
+Flags: Bit 0 aktiviert, Bit 1 Start MAX, Bit 2 linear, Bit 3 Ein/Aus. Antwort auf
+126720 an den Anfrager: Kopf mit Op|0x80 und gleichem Token, Byte 6 Resultat
+(0 OK, 1 INVALID, 2 LOCKED, 3 NOT_READY, 4 IO_ERROR). Bei Op 4/5 mit gültigem Kanal
+folgen Flags, Low-Light, Auslösestrom und Hardware-Auslösestrom (14 Byte), bei
+Op 6/7 der Hardware-Auslösestrom (9 Byte). Die Antwort zeigt immer den Stand nach
+der Ausführung, auch nach einer Ablehnung. Ein Auslösestrom über dem
+Hardware-Auslösestrom und ein Hardware-Auslösestrom unter einem Kanalwert sind
+`INVALID`. Ein Kanal mit Ein/Aus ist in 127500/127501 nicht dimmbar: Einschalten
+nur mit State (Feld 3), ein Duty-Feld lehnt er ab.
+
+126996 meldet LEN = 1 (der Dimmer wird nicht aus dem Bus versorgt).
+
 Firmware-Update: eigenes Schema 2 auf 61184/126720, siehe CAN_UPDATE_PROTOCOL.md
 (die App beantwortet INFO und ENTER, die Übertragung macht nur der Bootloader).
 
 ## Cerbo
 
-Companion-Treiber integrations/cerbo/dbus_n2k_dimmer.py Version 1.5:
+Companion-Treiber integrations/cerbo/dbus_n2k_dimmer.py Version 1.7 (auf dem Test-Cerbo
+seit 14.12.2026). Der Dimmer führt Name und Kanalkonfiguration, der Treiber zeigt
+dessen Werte und schreibt Änderungen in den Dimmer:
+
+- /CustomName = Installation Description 1 (126998), alle 30 s nachgefragt.
+- /SwitchableOutput/<n>/Settings/Type: 1 Ein/Aus, 2 Dimmer, aus Flag Bit 3 (Op 4/5).
+- /SwitchableOutput/<n>/Settings/DimmingCurve: 0 CIE 1931, 1 linear.
+- /SwitchableOutput/<n>/Settings/TripCurrent: Auslösestrom in A.
+- /Settings/HardwareTripCurrent: Hardware-Auslösestrom in A.
+- Die Konfiguration wird alle 30 s gelesen; eine Ablehnung stellt die Anzeige zurück.
+
+Bis Version 1.5:
 Standard-Schalten/Dimmen über bestehende Pfade. Für Modell CAN LED Dimmer und
 Software 0.2.* zusätzlich pro Kanal:
 

@@ -70,7 +70,7 @@ static store_result validate_loaded(void){
         if(!ble_security_decode(&v,&b))return STORE_CORRUPT;
     }
     if(settings_get(&store,SETTINGS_KEY_OUTPUT,&v)==STORE_OK){
-        if(v.schema!=1u && v.schema!=OUTPUT_CONFIG_SCHEMA)return STORE_UNSUPPORTED; /* schema 1 is migrated on load */
+        if(v.schema<1u || v.schema>OUTPUT_CONFIG_SCHEMA)return STORE_UNSUPPORTED; /* schemas 1 and 2 are migrated on load */
         if(!output_config_decode(&v,&o))return STORE_CORRUPT;
     }
     if(settings_get(&store,SETTINGS_KEY_DIMMER,&v)==STORE_OK){

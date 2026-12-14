@@ -127,6 +127,8 @@ Die Codes 0–4 entsprechen `dimmer_result` der Firmware und dem Ergebnisbyte de
 | `0x28` | `GET_SECURITY` | – | SecFlags (u8), Kopplungen (u8), Flags (u8) |
 | `0x29` | `GET_PWM` | – | PWM-Frequenz in Hz (u16) |
 | `0x2A` | `SET_PWM` | PWM-Frequenz in Hz (u16, 200–2000) | – |
+| `0x2B` | `GET_HW_TRIP` | – | Hardware-Auslösestrom in mA (u16) |
+| `0x2C` | `SET_HW_TRIP` | Hardware-Auslösestrom in mA (u16, 2500–9500) | – |
 | `0x30` | `UPDATE` | Schema-2-Anfrage des CAN-Updates (8 Byte Steuerung oder 14+n Byte Daten) | Schema-2-Antwort (8 oder 26 Byte) |
 | `0x31..0x3F` | frei | | |
 
@@ -256,20 +258,25 @@ Konfigurationsdatensatz (6 Byte):
 | Offset | Feld | Typ | Bedeutung |
 |---|---|---|---|
 | 0 | Kanal | u8 | 0–3 |
-| 1 | Flags | u8 | Bit 0 `ENABLED` (Kanal aktiviert), Bit 1 `BOOT_MAX` (Startoption MAX statt LAST), Bit 2 `LINEAR` (lineare Dimmkurve statt CIE 1931), andere Bits 0 |
+| 1 | Flags | u8 | Bit 0 `ENABLED` (Kanal aktiviert), Bit 1 `BOOT_MAX` (Startoption MAX statt LAST), Bit 2 `LINEAR` (lineare Dimmkurve statt CIE 1931), Bit 3 `ON_OFF` (nur Ein/Aus, kein Dimmen), andere Bits 0 |
 | 2 | Low-Light | u16 | Level für langen Tastendruck aus AUS, 100–10000 (1–100 %), Werkswert 500 |
-| 4 | Auslösestrom | u16 | mA, 500–6000 in 100-mA-Schritten, Werkswert 5000 |
+| 4 | Auslösestrom | u16 | mA, 500–9500 in 100-mA-Schritten, höchstens der Hardware-Auslösestrom, Werkswert 5000 |
 
 `GET_CONFIG` liest den Datensatz eines Kanals. `SET_CONFIG` schreibt alle Felder eines Kanals auf einmal. Die App liest also zuerst, ändert ein Feld und schreibt den ganzen Datensatz zurück. Ungültige Werte (Kanal, unbekanntes Flag-Bit, Low-Light oder Auslösestrom außerhalb des Bereichs oder nicht in 100-mA-Schritten) ergeben `INVALID` und ändern nichts. Die Antwort enthält den Datensatz nach der Ausführung.
 
 - **Kanal deaktivieren** schaltet den Kanal sofort aus (LAST bleibt erhalten). Ein deaktivierter Kanal lässt sich weder per App, CAN noch Taster einschalten, `SET_CHANNEL` antwortet `DISABLED`. Gedacht für unbelegte Ausgänge.
 - **Dimmkurve:** Alle Level (Schalten, LAST, Low-Light, Taster) sind gefühlte Helligkeit. Werkseinstellung ist die CIE-1931-Kurve: 1 % ergibt 0,11 % Tastgrad, 5 % 0,55 %, 50 % 18,4 %, 100 % 100 %. Mit `LINEAR` ist der Tastgrad gleich dem Level. Die Kurve gilt sofort, auch für einen eingeschalteten Kanal.
-- **Auslösestrom** gilt sofort. Ein per Debug-UART `unlock <n> <mA>` gesetzter vorübergehender Wert wird damit überschrieben.
+- **Kanalfunktion:** Ohne `ON_OFF` dimmt der Kanal mit der gewählten Kurve. Mit `ON_OFF` kennt er nur Aus und 100 %: Jeder Einschaltbefehl gibt 100 % aus, egal welcher Level gesendet wird (der Kanaldatensatz zeigt dann Level 100 %). Jeder Tastendruck schaltet sofort um; Doppelklick und langes Drücken machen dasselbe, kein Low-Light, kein Dimmen. LAST bleibt gespeichert und gilt wieder, sobald `ON_OFF` gelöscht wird, ein eingeschalteter Kanal folgt sofort. Am NMEA 2000 meldet sich der Kanal dann als nicht dimmbar (der Cerbo zeigt einen Schalter). `LINEAR` bleibt im Ein/Aus-Betrieb gespeichert, wirkt aber nicht.
+- **Auslösestrom** gilt sofort. Er darf nicht über dem Hardware-Auslösestrom (`GET_HW_TRIP`) liegen, sonst `INVALID`. Ein per Debug-UART `unlock <n> <mA>` gesetzter vorübergehender Wert wird damit überschrieben.
 - **Speichern:** Aktiviert, Dimmkurve und Auslösestrom werden 2 s nach der letzten Änderung im EEPROM gespeichert (eigener Datensatz, Schlüssel 3), Low-Light und Startoption mit den übrigen Dimmerwerten nach 10 s. Ein Speicherfehler setzt `STORAGE_ERROR` im Statusdatensatz.
 
 ### 4.9a `GET_PWM` (0x29) und `SET_PWM` (0x2A)
 
 PWM-Frequenz aller vier Kanäle (ein Timer) in Hz, 200–2000, Werkswert 1000. Andere Werte: `INVALID`. Die neue Frequenz gilt ab der nächsten PWM-Periode ohne Sprung, eingeschaltete Kanäle behalten ihre Helligkeit. Gespeichert wird 2 s nach der Änderung (Schlüssel 3). Unter 200 Hz würde die Strommessung die Einschaltphase verpassen können (Entscheidung Alex 13.12.2026). Auflösung: 144 MHz / Frequenz Stufen, höchstens 65.536 (1 kHz: 48.000, 2 kHz: 36.000). Höhere Frequenz bedeutet mehr Schaltverluste, niedrigere kann bei Kameras flimmern.
+
+### 4.9b `GET_HW_TRIP` (0x2B) und `SET_HW_TRIP` (0x2C)
+
+Hardware-Auslösestrom aller Kanäle in mA, 2500–9500 in 100-mA-Schritten, Werkswert 6000. Ab Rev 0.6 setzt die Firmware damit über den DAC die gemeinsame Abschaltschwelle der INA301 (ein Wert für alle Kanäle), Rev 0.5 speichert ihn nur. Er ist die Obergrenze für die Auslöseströme der Kanäle: Liegt ein Kanal darüber, antwortet `SET_HW_TRIP` mit `INVALID` (erst den Kanal senken). Gespeichert wird 2 s nach der Änderung (Schlüssel 3, Schema 3).
 
 ### 4.10 `GET_NAME` (0x22) und `SET_NAME` (0x23)
 

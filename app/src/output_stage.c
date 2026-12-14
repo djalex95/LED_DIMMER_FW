@@ -172,6 +172,10 @@ bool output_stage_set_trip(unsigned ch, uint32_t ma) {
     return true;
 }
 uint16_t output_stage_trip(unsigned ch) { return ch<DIMMER_CHANNELS ? trip_ma[ch] : 0u; }
+static volatile uint16_t hw_trip_ma=OUTPUT_HW_TRIP_DEFAULT_MA;
+/* Rev 0.5 (BTS7020): no hardware limit, value only kept. Rev 0.6: OC_DAC (PA4) -> INA_LIMIT. */
+void output_stage_set_hw_trip(uint32_t ma) { if(output_config_hw_trip_valid(ma)) hw_trip_ma=(uint16_t)ma; }
+uint16_t output_stage_hw_trip(void) { return hw_trip_ma; }
 void output_stage_set_enabled(uint32_t mask) { enabled=mask&((1u<<DIMMER_CHANNELS)-1u); }
 uint32_t output_stage_enabled(void) { return enabled; }
 void output_stage_set_linear(uint32_t mask) {

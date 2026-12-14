@@ -21,6 +21,7 @@ static unsigned unlocked_ch=99;
 static uint32_t enabled_mask=15u;
 static uint32_t linear_mask;
 static uint16_t pwm_hz=1000;
+static uint32_t on_off_mask; static uint16_t hw_trip=6000;
 
 static dimmer_result apply(void *ctx, unsigned ch, bool on, uint16_t level) {
     (void)ctx; (void)level;
@@ -33,6 +34,7 @@ static dimmer_result execute(void *ctx, const dimmer_command *c, bool *busy) {
     case DIMMER_CMD_SET: return dimmer_set(&d,c->channel,c->on,c->brightness,now);
     case DIMMER_CMD_RESET_FAULT: return dimmer_reset_fault(&d,c->channel);
     case DIMMER_CMD_PWM: pwm_hz=c->pwm_hz; return DIMMER_OK;
+    case DIMMER_CMD_HW_TRIP: hw_trip=c->trip_ma; return DIMMER_OK;
     default: return dimmer_configure(&d,c->channel,c->low_light,c->boot_max,now);
     }
 }
@@ -49,9 +51,10 @@ static ble_n2k_info n2k={40,40,0,0,2,0x8123456789ABCDEFull,2042,0x12345u};
 static uint8_t set_n2k_args[3];
 static void output_cfg(void *ctx, output_config *o) {
     (void)ctx; memcpy(o->trip_ma,trip,sizeof trip); o->enabled=(uint8_t)enabled_mask; o->linear=(uint8_t)linear_mask; o->pwm_hz=pwm_hz;
+    o->on_off=(uint8_t)on_off_mask; o->hw_trip_ma=hw_trip;
 }
-static ble_status set_config(void *ctx, unsigned ch, bool en, bool boot_max, bool lin, uint16_t low, uint16_t t) {
-    (void)ctx;
+static ble_status set_config(void *ctx, unsigned ch, bool en, bool boot_max, bool lin, bool onoff, uint16_t low, uint16_t t) {
+    (void)ctx; on_off_mask=onoff ? on_off_mask|(1u<<ch) : on_off_mask&~(1u<<ch);
     dimmer_result r=dimmer_configure(&d,ch,low,boot_max,now);
     if(r!=DIMMER_OK) return (ble_status)r;
     trip[ch]=t; enabled_mask=en ? enabled_mask|(1u<<ch) : enabled_mask&~(1u<<ch);
@@ -252,7 +255,21 @@ static void test_config(void) {
     /* linear curve flag */
     const uint8_t sl[]={0x21,0x44,0x01,BLE_CFG_ENABLED|BLE_CFG_LINEAR,0xF4,0x01,0x88,0x13};
     assert(req(19,sl,8)==9 && resp[2]==BLE_OK && resp[4]==(BLE_CFG_ENABLED|BLE_CFG_LINEAR) && linear_mask==2u);
-    const uint8_t bf[]={0x21,0x45,0x01,0x08,0xF4,0x01,0x88,0x13}; assert(req(19,bf,8)==3 && resp[2]==BLE_INVALID); /* unknown flag */
+    const uint8_t bf[]={0x21,0x45,0x01,0x10,0xF4,0x01,0x88,0x13}; assert(req(19,bf,8)==3 && resp[2]==BLE_INVALID); /* unknown flag */
+    /* on/off function */
+    const uint8_t so[]={0x21,0x4B,0x01,BLE_CFG_ENABLED|BLE_CFG_ON_OFF,0xF4,0x01,0x88,0x13};
+    assert(req(19,so,8)==9 && resp[2]==BLE_OK && resp[4]==(BLE_CFG_ENABLED|BLE_CFG_ON_OFF) && on_off_mask==2u);
+    on_off_mask=0;
+    /* channel trip above the hardware trip (6.0 A) */
+    const uint8_t th[]={0x21,0x4C,0x01,BLE_CFG_ENABLED,0xF4,0x01,0xD4,0x17}; assert(req(19,th,8)==3 && resp[2]==BLE_INVALID); /* 6100 */
+    /* hardware trip current */
+    const uint8_t gh[]={0x2B,0x4D}; assert(req(19,gh,2)==5 && resp[0]==0xAB && resp[2]==BLE_OK && get16(resp+3)==6000);
+    const uint8_t sh[]={0x2C,0x4E,0x1C,0x25}; assert(req(19,sh,4)==3 && resp[2]==BLE_OK && hw_trip==9500);
+    assert(req(19,th,8)==9 && resp[2]==BLE_OK && trip[1]==6100);                         /* now allowed */
+    const uint8_t sh_lo[]={0x2C,0x4F,0x70,0x17}; assert(req(19,sh_lo,4)==3 && resp[2]==BLE_INVALID && hw_trip==9500); /* 6000 < CH2 6100 */
+    const uint8_t sh_rng[]={0x2C,0x50,0xC4,0x08}; assert(req(19,sh_rng,4)==3 && resp[2]==BLE_INVALID);              /* 2244 */
+    const uint8_t sh_len[]={0x2C,0x51,0x1C}; assert(req(19,sh_len,3)==3 && resp[2]==BLE_BAD_LENGTH);
+    trip[1]=5000; hw_trip=6000;
     /* PWM frequency */
     const uint8_t gp[]={0x29,0x46}; assert(req(19,gp,2)==5 && resp[0]==0xA9 && resp[2]==BLE_OK && get16(resp+3)==1000);
     const uint8_t sp[]={0x2A,0x47,0xC8,0x00}; assert(req(19,sp,4)==3 && resp[2]==BLE_OK && pwm_hz==200);
@@ -267,7 +284,7 @@ static void test_config(void) {
     const uint8_t b1[]={0x21,0x43,0x00,0x01,0xF4,0x01,0xC5,0x09}; assert(req(19,b1,8)==3 && resp[2]==BLE_INVALID);
     const uint8_t b2[]={0x21,0x43,0x00,0x01,0xF4,0x01,0xF3,0x01}; assert(req(19,b2,8)==3 && resp[2]==BLE_INVALID); /* 499 mA */
     const uint8_t b3[]={0x21,0x43,0x00,0x01,0xF4,0x01,0x71,0x17}; assert(req(19,b3,8)==3 && resp[2]==BLE_INVALID); /* 6001 */
-    const uint8_t b4[]={0x21,0x43,0x00,0x09,0xF4,0x01,0x88,0x13}; assert(req(19,b4,8)==3 && resp[2]==BLE_INVALID);
+    const uint8_t b4[]={0x21,0x43,0x00,0x11,0xF4,0x01,0x88,0x13}; assert(req(19,b4,8)==3 && resp[2]==BLE_INVALID);
     const uint8_t b5[]={0x21,0x43,0x00,0x01,0x63,0x00,0x88,0x13}; assert(req(19,b5,8)==3 && resp[2]==BLE_INVALID);
     const uint8_t b6[]={0x21,0x43,0x04,0x01,0xF4,0x01,0x88,0x13}; assert(req(19,b6,8)==3 && resp[2]==BLE_INVALID);
     assert(req(19,b6,7)==3 && resp[2]==BLE_BAD_LENGTH);
@@ -325,11 +342,17 @@ static void test_output_config(void) {
     c.trip_ma[1]=2500; c.enabled=0x0D;
     assert(c.linear==0u && c.pwm_hz==1000u);
     c.linear=0x05; c.pwm_hz=250;
-    settings_value v; assert(output_config_encode(&c,&v) && v.key==SETTINGS_KEY_OUTPUT && v.schema==OUTPUT_CONFIG_SCHEMA && v.length==12);
+    assert(c.on_off==0u && c.hw_trip_ma==6000u);
+    c.on_off=0x02; c.hw_trip_ma=7000;
+    settings_value v; assert(output_config_encode(&c,&v) && v.key==SETTINGS_KEY_OUTPUT && v.schema==OUTPUT_CONFIG_SCHEMA && v.length==15);
     assert(output_config_decode(&v,&back) && back.trip_ma[1]==2500 && back.trip_ma[0]==5000 && back.enabled==0x0D && back.linear==0x05 && back.pwm_hz==250);
+    assert(back.on_off==0x02 && back.hw_trip_ma==7000);
+    /* schema 2 (12 bytes) is still read: dimming, 6.0 A hardware trip */
+    settings_value old2=v; old2.schema=2; old2.length=12;
+    assert(output_config_decode(&old2,&back) && back.linear==0x05 && back.pwm_hz==250 && back.on_off==0u && back.hw_trip_ma==6000u);
     /* schema 1 (9 bytes) is still read: CIE, 1 kHz */
-    settings_value old=v; old.schema=1; old.length=9; memset(old.data+9,0,3);
-    assert(output_config_decode(&old,&back) && back.enabled==0x0D && back.linear==0u && back.pwm_hz==1000u);
+    settings_value old=v; old.schema=1; old.length=9; memset(old.data+9,0,6);
+    assert(output_config_decode(&old,&back) && back.enabled==0x0D && back.linear==0u && back.pwm_hz==1000u && back.hw_trip_ma==6000u);
     old.length=12; assert(!output_config_decode(&old,&back));
     settings_value badl=v; badl.data[9]=0x10; assert(!output_config_decode(&badl,&back));              /* linear bit 4 */
     badl=v; badl.data[10]=0xC7; badl.data[11]=0; assert(!output_config_decode(&badl,&back));          /* 199 Hz */
@@ -337,9 +360,16 @@ static void test_output_config(void) {
     settings_value bad=v; bad.data[8]=0x10; assert(!output_config_decode(&bad,&back));       /* unknown channel bit */
     bad=v; bad.data[2]=0xC5; bad.data[3]=0x09; assert(!output_config_decode(&bad,&back));    /* 2501 mA */
     bad=v; bad.length=11; assert(!output_config_decode(&bad,&back));
-    bad=v; bad.schema=3; assert(!output_config_decode(&bad,&back));
-    c.trip_ma[2]=400; assert(!output_config_encode(&c,&v));
-    assert(output_config_trip_valid(500) && output_config_trip_valid(6000) && !output_config_trip_valid(6100) && !output_config_trip_valid(550));
+    bad=v; bad.schema=4; assert(!output_config_decode(&bad,&back));
+    bad=v; bad.data[12]=0x10; assert(!output_config_decode(&bad,&back));                    /* on/off bit 4 */
+    bad=v; bad.data[13]=0xC4; bad.data[14]=0x09; assert(!output_config_decode(&bad,&back)); /* hardware 2500 < CH1 5000 */
+    bad=v; bad.data[13]=0x1C; bad.data[14]=0x25; assert(output_config_decode(&bad,&back) && back.hw_trip_ma==9500u);
+    bad=v; bad.data[13]=0x30; bad.data[14]=0x25; assert(!output_config_decode(&bad,&back)); /* 9520 mA */
+    c.trip_ma[2]=400; assert(!output_config_encode(&c,&v)); c.trip_ma[2]=5000;
+    c.trip_ma[3]=7100; assert(!output_config_encode(&c,&v)); c.hw_trip_ma=7100; assert(output_config_encode(&c,&v)); /* trip <= hardware */
+    c.hw_trip_ma=9600; assert(!output_config_encode(&c,&v));
+    assert(output_config_trip_valid(500) && output_config_trip_valid(9500) && !output_config_trip_valid(9600) && !output_config_trip_valid(550));
+    assert(output_config_hw_trip_valid(2500) && output_config_hw_trip_valid(9500) && !output_config_hw_trip_valid(2400) && !output_config_hw_trip_valid(6050));
 }
 static void test_curve(void) {
     /* CIE 1931: 0 -> 0, 1 % -> 0.11 %, 5 % -> 0.55 %, 50 % -> 18.4 %, 100 % -> 100 %; never 0 above 0 */

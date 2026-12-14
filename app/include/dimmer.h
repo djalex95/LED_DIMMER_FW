@@ -42,7 +42,8 @@ typedef struct {
     uint32_t faults;     /**< Latched DIMMER_FAULT_* bits; nonzero locks the channel. */
     bool next_down;      /**< Direction of the next hold-to-dim ramp. */
     bool boot_max,       /**< Start option: true = start with 100 % (MAX), false = LAST. Persisted. */
-         restore_pending;/**< Stored ON state still has to be applied after start. */
+         restore_pending,/**< Stored ON state still has to be applied after start. */
+         on_off;         /**< Channel only switches: ON = 100 %, buttons toggle (dimmer_set_on_off()). */
 } dimmer_channel;
 
 /** @brief Debounce and gesture state of one push button. */
@@ -190,6 +191,20 @@ bool dimmer_restore(dimmer *, const dimmer_snapshot *);
  * @param now Current time in ms.
  */
 void dimmer_restore_try(dimmer *, uint32_t now);
+
+/**
+ * @brief Selects on/off operation of a channel (configuration, not part of the snapshot).
+ *
+ * On/off: ON always applies 100 % (LAST is kept for a return to dimming), every
+ * button press toggles at once (no hold-to-dim, no low-light). An ON channel
+ * follows immediately: 100 % when switched to on/off, LAST when switched back.
+ * @param d       Instance.
+ * @param channel Zero-based channel.
+ * @param on_off  true = on/off, false = dimming.
+ * @param now     Current time in ms.
+ * @return DIMMER_OK, DIMMER_INVALID or the error of re-applying an ON channel.
+ */
+dimmer_result dimmer_set_on_off(dimmer *, unsigned, bool, uint32_t);
 
 /**
  * @brief Sets low-light level and start option of a channel.

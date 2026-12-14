@@ -6,7 +6,7 @@
 #include "can_bridge.h"
 #include <assert.h>
 #include <string.h>
-static dimmer d;static n2k_node node;static can_bridge bridge;
+static dimmer d;static n2k_node node;static can_bridge bridge;static output_config cfg;
 static bool ready;static unsigned calls,sent;static n2k_frame frames[256];
 /** @brief Fake output driver: always succeeds. */
 static dimmer_result apply(void *ctx,unsigned ch,bool on,uint16_t value) {
@@ -18,15 +18,29 @@ static dimmer_result execute(void *ctx,const dimmer_command *c) {
     if(c->kind==DIMMER_CMD_SET)return dimmer_set(&d,c->channel,c->on,c->brightness,400);
     if(c->kind==DIMMER_CMD_CONFIGURE)return dimmer_configure(&d,c->channel,c->low_light,c->boot_max,400);
     if(c->kind==DIMMER_CMD_RESET_FAULT)return dimmer_reset_fault(&d,c->channel);
+    if(c->kind==DIMMER_CMD_OUTPUT) { /* as dimmer_runtime.c output_command() */
+        if(!output_config_trip_valid(c->trip_ma) || c->trip_ma>cfg.hw_trip_ma)return DIMMER_INVALID;
+        uint8_t bit=(uint8_t)(1u<<c->channel);
+        cfg.enabled=c->on ? (uint8_t)(cfg.enabled|bit) : (uint8_t)(cfg.enabled&~bit);
+        cfg.linear=c->linear ? (uint8_t)(cfg.linear|bit) : (uint8_t)(cfg.linear&~bit);
+        cfg.on_off=c->on_off ? (uint8_t)(cfg.on_off|bit) : (uint8_t)(cfg.on_off&~bit);
+        cfg.trip_ma[c->channel]=c->trip_ma;return dimmer_set_on_off(&d,c->channel,c->on_off,400);
+    }
+    if(c->kind==DIMMER_CMD_HW_TRIP) {
+        for(unsigned i=0;i<DIMMER_CHANNELS;i++) if(cfg.trip_ma[i]>c->trip_ma)return DIMMER_INVALID;
+        cfg.hw_trip_ma=c->trip_ma;return DIMMER_OK;
+    }
     return DIMMER_INVALID;
 }
+/** @brief can_bridge::output_config: the local configuration. */
+static void read_config(void *ctx,output_config *out) {(void)ctx;*out=cfg;}
 /** @brief State callback: copies the local dimmer channels. */
 static void state(void *ctx,dimmer_channel out[DIMMER_CHANNELS]) {(void)ctx;memcpy(out,d.channels,sizeof d.channels);}
 /** @brief Records sent frames for inspection. */
 static bool send_frame(void *ctx,const n2k_frame *f) {(void)ctx;assert(sent<256);frames[sent++]=*f;return true;}
 /** @brief Fresh dimmer, node and bridge with a claimed address. */
 static void init(void) {
-    calls=sent=0;ready=false;dimmer_init(&d,apply,NULL);
+    calls=sent=0;ready=false;dimmer_init(&d,apply,NULL);output_config_default(&cfg);
     n2k_identity i={0};i.channels=4;i.dimmable_mask=15;i.manufacturer=2042;i.industry=4;i.unique_number=1;
     n2k_settings s={0};s.address=40;bridge=(can_bridge){.node=&node,.execute=execute,.state=state};
     n2k_callbacks cb={&bridge,send_frame,can_bridge_output,can_bridge_message,NULL};
@@ -107,6 +121,53 @@ static void update_requests(void) {
     assert(last_reply(BOOT_PGN_CONTROL,&r)>=0 && r.data[5]==BOOT_RES_NOT_SUPPORTED && !bridge.enter_update);
     assert(calls==0);
 }
+/** @brief Sends a schema 1 request on PGN 126720 (fast packet) from address 200 and returns the reassembled reply. */
+static size_t config_request(const uint8_t *args,size_t n,uint8_t op,uint8_t ch,uint8_t reply[32],uint32_t at) {
+    uint16_t vendor=(uint16_t)(2042u|0x1800u|(4u<<13));
+    uint8_t p[16]={(uint8_t)vendor,(uint8_t)(vendor>>8),1,op,ch,77};memcpy(p+6,args,n);n+=6;
+    n2k_frame f={0};f.id=n2k_can_id(BOOT_PGN_DATA,6,200,40);f.dlc=8;memset(f.data,255,8);
+    f.data[0]=0x20;f.data[1]=(uint8_t)n;memcpy(f.data+2,p,n<6 ? n : 6);n2k_receive(&node,&f,at);
+    if(n>6){memset(f.data,255,8);f.data[0]=0x21;memcpy(f.data+1,p+6,n-6);n2k_receive(&node,&f,at);}
+    unsigned first=sent;n2k_poll(&node,at);n2k_poll(&node,at+1);
+    size_t len=0,got=0;
+    for(unsigned j=first;j<sent;j++){n2k_message m={0};n2k_decode_id(frames[j].id,&m);
+        if(m.pgn!=BOOT_PGN_DATA || m.dst!=200)continue;
+        if((frames[j].data[0]&31)==0){len=frames[j].data[1];memcpy(reply,frames[j].data+2,6);got=6;}
+        else{memcpy(reply+got,frames[j].data+1,7);got+=7;}}
+    return got>=len ? len : 0;
+}
+/** @brief Schema 1 ops 4..7 on 126720: channel function, trip currents, hardware trip, dimmable mask. */
+static void config_requests(void) {
+    init();ready=true;bridge.output_config=read_config;uint8_t r[32];
+    /* GET_CONFIG CH2: enabled, low-light 5 %, 5.0 A, hardware 6.0 A */
+    assert(config_request(NULL,0,4,1,r,300)==14 && r[3]==0x84 && r[4]==1 && r[5]==77 && r[6]==DIMMER_OK);
+    assert(r[7]==CAN_CFG_ENABLED && (r[8]|r[9]<<8)==500 && (r[10]|r[11]<<8)==5000 && (r[12]|r[13]<<8)==6000);
+    /* CH2 on at 40 %, then SET_CONFIG on/off + start MAX, low-light 10 %, 3.0 A: output goes to 100 % at once */
+    assert(dimmer_set(&d,1,true,4000,310)==DIMMER_OK);
+    const uint8_t set[]={CAN_CFG_ENABLED|CAN_CFG_ON_OFF|CAN_CFG_BOOT_MAX,0xE8,0x03,0xB8,0x0B};
+    assert(config_request(set,5,5,1,r,320)==14 && r[6]==DIMMER_OK && r[7]==(CAN_CFG_ENABLED|CAN_CFG_ON_OFF|CAN_CFG_BOOT_MAX));
+    assert((r[8]|r[9]<<8)==1000 && (r[10]|r[11]<<8)==3000 && cfg.on_off==2u && d.channels[1].on_off);
+    assert(d.channels[1].level==DIMMER_FULL_SCALE && d.channels[1].brightness==4000 && d.channels[1].boot_max);
+    /* 127500/127501: the channel is announced as not dimmable */
+    can_bridge_publish(&bridge);assert(node.identity.dimmable_mask==(15u&~2u) && node.duty[1]==100);
+    /* trip above the hardware trip, unknown flag, bad channel, bad length: INVALID, nothing changed */
+    const uint8_t hi[]={CAN_CFG_ENABLED,0xF4,0x01,0xD4,0x17};
+    assert(config_request(hi,5,5,1,r,330)==14 && r[6]==DIMMER_INVALID && cfg.trip_ma[1]==3000);
+    const uint8_t fl[]={0x10,0xF4,0x01,0x88,0x13};assert(config_request(fl,5,5,1,r,340)==14 && r[6]==DIMMER_INVALID);
+    assert(config_request(set,5,5,4,r,350)==7 && r[6]==DIMMER_INVALID);
+    assert(config_request(set,4,5,1,r,360)==14 && r[6]==DIMMER_INVALID);
+    /* hardware trip: get, raise to 9.5 A, then a 6.1 A channel is allowed, lowering below it is refused */
+    assert(config_request(NULL,0,6,0,r,370)==9 && r[3]==0x86 && r[6]==DIMMER_OK && (r[7]|r[8]<<8)==6000);
+    const uint8_t hw[]={0x1C,0x25};assert(config_request(hw,2,7,0,r,380)==9 && r[6]==DIMMER_OK && cfg.hw_trip_ma==9500);
+    assert(config_request(hi,5,5,1,r,390)==14 && r[6]==DIMMER_OK && cfg.trip_ma[1]==6100 && !cfg.on_off);
+    const uint8_t lo[]={0x70,0x17};assert(config_request(lo,2,7,0,r,400)==9 && r[6]==DIMMER_INVALID && (r[7]|r[8]<<8)==9500);
+    const uint8_t rng[]={0x30,0x25};assert(config_request(rng,2,7,0,r,410)==9 && r[6]==DIMMER_INVALID); /* 9520 */
+    /* back to dimming: the ON channel returns to LAST (40 %), dimmable again */
+    assert(d.channels[1].level==4000 && !d.channels[1].on_off);
+    can_bridge_publish(&bridge);assert(node.identity.dimmable_mask==15u && node.duty[1]==40);
+    /* without the callback the ops are ignored */
+    bridge.output_config=NULL;assert(config_request(NULL,0,4,1,r,420)==0);
+}
 /** @brief Runs all checks; aborts via assert() on the first failure. */
 int main(void) {
     init();group(2,50);assert(calls==1 && !d.channels[0].on && !node.on[0] && node.stats.output_errors==1);
@@ -143,6 +204,7 @@ int main(void) {
     s.channels[3].on=true;s.channels[3].boot_max=true;assert(dimmer_restore(&d,&s));dimmer_restore_try(&d,500);
     can_bridge_publish(&bridge);assert(node.on[3] && node.duty[3]==100 && d.channels[3].brightness==3000);
     update_requests();
+    config_requests();
     measurements();
     return 0;
 }

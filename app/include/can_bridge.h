@@ -5,6 +5,7 @@
  * The bridge translates received N2K messages into dimmer commands:
  * - switch bank control (PGN 127502) through can_bridge_output(),
  * - private directed PGN 61184, schema 1 (reset fault, configure, query),
+ * - private PGN 126720, schema 1 ops 4..7 (channel configuration, hardware trip current),
  * - update schema 2 (INFO and ENTER only; the transfer itself is bootloader-only).
  *
  * It also publishes the channel state through n2k_observe_output() and the measured
@@ -44,6 +45,18 @@ typedef void (*can_state_fn)(void *,dimmer_channel [DIMMER_CHANNELS]);
  */
 typedef void (*can_measure_fn)(void *,unsigned,uint16_t *,uint16_t *);
 
+/**
+ * @brief Reads the output configuration (trip currents, enabled, curve, on/off, hardware trip).
+ * @param context Owner context (can_bridge::context).
+ * @param out     Receives the configuration.
+ */
+typedef void (*can_output_config_fn)(void *,output_config *);
+
+/** @brief Flag bits of the channel configuration (schema 1 ops 4/5), identical to BLE GET_CONFIG. */
+enum { CAN_CFG_ENABLED=1u<<0, CAN_CFG_BOOT_MAX=1u<<1, CAN_CFG_LINEAR=1u<<2, CAN_CFG_ON_OFF=1u<<3 };
+/** @brief Schema 1 operations on PGN 126720 (CAN_INTEGRATION.md). */
+enum { CAN_OP_GET_CONFIG=4u, CAN_OP_SET_CONFIG=5u, CAN_OP_GET_HW_TRIP=6u, CAN_OP_SET_HW_TRIP=7u };
+
 /** @brief Firmware identity for the update protocol (schema 2), filled by the owner at start. */
 typedef struct {
     bool boot_present;     /**< Running from the boot slot behind a bootloader with info block. */
@@ -65,6 +78,7 @@ typedef struct {
     uint32_t measure_at;    /**< Time of the last measurement message (internal). */
     uint8_t measure_next;   /**< Next channel to report (internal). */
     bool measure_started;   /**< measure_at is valid (internal). */
+    can_output_config_fn output_config; /**< Reads the output configuration; NULL: ops 4..7 ignored, all channels dimmable. */
 } can_bridge;
 
 /**
@@ -82,6 +96,8 @@ bool can_bridge_output(void *,uint8_t,bool,uint8_t);
 
 /**
  * @brief Reports the current state of all channels to the N2K node.
+ * On/off channels (output configuration) are announced as not dimmable
+ * (n2k_identity::dimmable_mask); a change is reported at once.
  *
  * The node sends binary/load status when a value changed (n2k_observe_output()).
  * A channel with latched faults is reported as Error in 127501 (n2k_observe_fault()).
