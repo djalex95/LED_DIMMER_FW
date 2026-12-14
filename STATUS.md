@@ -13,7 +13,7 @@ Prototyp Rev 0.5 (BTS7020, 8-MHz-Quarz) mit Bootloader 1.2.2 und App 0.2.0 vom S
 - EEPROM: 225 von 232 Byte je Slot belegt, 7 Byte frei (Tabelle in `docs/STORAGE_AND_STARTUP.md`). Ältere Datensätze werden übernommen, am Prototyp geprüft.
 - Ausgelöster Kanal: der erste Einschaltbefehl löscht nur den Fehler, der zweite schaltet ein (Taster, BLE, CAN, Cerbo, Debug-UART).
 - Host-Tests 9/9. Unter Windows öffnen fehlgeschlagene Tests keine Dialoge mehr (`tests/no_crt_dialogs.c`).
-- Offen: Werksreset A/B löscht die Kanalnamen (nur Host-getestet), Firmware für Rev 0.6 (INA301, DAC-Schwelle, 16 MHz), Anhebung der CI-Referenz auf den neuen Lib-Stand nach Alex' Push.
+- Offen: Werksreset A/B löscht die Kanalnamen (nur Host-getestet), Firmware für Rev 0.6 (INA301, DAC-Schwelle, 16 MHz), Release v0.2.0 (CI-Referenz ist angehoben).
 
 ## Git
 
@@ -22,8 +22,8 @@ Prototyp Rev 0.5 (BTS7020, 8-MHz-Quarz) mit Bootloader 1.2.2 und App 0.2.0 vom S
 
 ## Abhängigkeiten
 
-- NMEA2000-STM32 wird als Nachbarordner `../NMEA2000-STM32` eingebunden (`firmware.cmake`), CI-Referenz `tools/ci/nmea2000.ref` = `24b249d` (Tag v0.2.0).
-- Lokal steht der NMEA-Nachbarordner auf `e8441de` (EEPROM-Ready-Polling). Die CI referenziert weiterhin `24b249d`. Beide Stände getrennt prüfen.
+- NMEA2000-STM32 wird als Nachbarordner `../NMEA2000-STM32` eingebunden (`firmware.cmake`), CI-Referenz `tools/ci/nmea2000.ref` = `df43632` (Branch `nmea-dev`, seit 14.12.; vorher `24b249d`, Tag v0.2.0).
+- Lokaler NMEA-Nachbarordner und CI-Referenz stehen beide auf `df43632`.
 - Hardware: `../CAN_LEDDIMMER` (STM32C552RET6, Rev 0.6).
 
 ## Hardware Rev. 0.6 – neue Ausgangsstufe, Stand 14.12.2026
