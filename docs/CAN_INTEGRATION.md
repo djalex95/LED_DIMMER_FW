@@ -63,6 +63,23 @@ Versorgung: Rev 0.5 speist CH1/CH2 aus V_IN_B (VIN2_ADC) und CH3/CH4 aus V_IN_A
 (VIN1_ADC), umschaltbar über `DIMMER_CAN_VIN_CH12`. Die Kalibrierung der Messung steht
 noch aus; die Werte sind so gut wie die ADC-Messung selbst.
 
+## Instanzen und Prüfskript
+
+Geräte- und Systeminstanz lassen sich per PGN 126208 Command auf 60928 setzen (Felder 3/4/8),
+so wie es MFDs und die Geräteliste des GX tun. Die Bibliothek sendet erst das ACK, beansprucht
+dann mit dem neuen NAME die Adresse neu; die Einstellung wird wie andere NMEA-Einstellungen
+nach 10 s Ruhe gespeichert. Die Bank-Instanz von 127501/127502 bleibt über BLE/Firmware gesetzt.
+
+Bus-Prüfung am Gerät mit PCAN-USB (`pip install python-can`, Treiber von PEAK):
+
+```powershell
+python ..\NMEA2000-STM32\tools\n2k_check.py --interface pcan --channel PCAN_USBBUS1
+python ..\NMEA2000-STM32\tools\n2k_check.py --interface pcan --channel PCAN_USBBUS1 --switch-on --conflict --instance --long
+```
+
+Ohne Optionen sendet das Skript nur AUS-Befehle. `--conflict` und `--instance` ändern Adresse
+bzw. Instanz und stellen sie wieder her (beides wird im EEPROM gespeichert).
+
 ## Private Konfiguration/Fehler-Reset, Schema 1
 
 Dies ist eine projektspezifische Erweiterung, kein standardisierter NMEA-Reset.
