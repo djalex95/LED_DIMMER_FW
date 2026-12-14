@@ -290,6 +290,12 @@ static void run(void *arg) {
 }
 /* Public API: see can_runtime.h. Activity = frame within the last 80 ms. */
 bool can_runtime_error(void) {return failed;}
+uint8_t can_runtime_bus_state(uint8_t *tec,uint8_t *rec) {
+    uint32_t ecr=FDCAN1->ECR,psr=FDCAN1->PSR;
+    *tec=(uint8_t)(ecr&FDCAN_ECR_TEC);
+    *rec=(uint8_t)(((ecr&FDCAN_ECR_REC)>>FDCAN_ECR_REC_Pos)|((ecr&FDCAN_ECR_RP) ? 128u : 0u));
+    return (psr&FDCAN_PSR_BO) ? 2u : (psr&FDCAN_PSR_EP) ? 1u : 0u;
+}
 bool can_runtime_activity(uint32_t now) {return activity_seen && (uint32_t)(now-last_activity)<80u;}
 uint8_t can_runtime_address(void) {return published_address;}
 bool can_runtime_name(char out[25]) {

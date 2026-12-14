@@ -19,6 +19,13 @@ bool can_runtime_start(void);
  * @return true while the CAN side is in error; used for the ERR LED.
  */
 bool can_runtime_error(void);
+/**
+ * @brief Controller error state from FDCAN ECR/PSR.
+ * @param tec Transmit error counter (0..255; stays at 128 when no other node acknowledges).
+ * @param rec Receive error counter (0..127; 128 when receive error passive).
+ * @return 0 error active, 1 error passive, 2 bus-off.
+ */
+uint8_t can_runtime_bus_state(uint8_t *tec,uint8_t *rec);
 
 /**
  * @brief Reports recent bus activity for the activity LED.

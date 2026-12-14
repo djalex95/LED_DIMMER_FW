@@ -106,6 +106,7 @@ Gesamtstatus.
 App 0.2.0-dev, uptime 12.345 s, control cycles 2469
 Storage: OK
 CAN: ok, RX dropped 0, HW lost 0, bus-off 0, reply mismatch 0
+CAN controller: error active, TEC 0, REC 0
 Debug UART: TX dropped 0, RX lost 0
   CH1 ON 40.00 % (LAST 40.00 %, low light 5.00 %) faults 0x0, 412 mA (peak 1030), trip 5000 mA RELEASED
   CH2 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0, 0 mA (peak 0), trip 5000 mA
@@ -120,6 +121,7 @@ Kanalzeile: `start MAX` = Startoption MAX, `RELEASED` = freigegeben (Bring-up-Sp
 | control cycles | Durchläufe des Control-Tasks (5 ms); muss steigen |
 | Storage | letztes Ergebnis Laden/Speichern EEPROM: OK, EMPTY, CORRUPT, IO ERROR, NOT FOUND, NOT READY … |
 | CAN | `ok` oder `ERROR` (Bus-off, Init), Zähler verworfener/verlorener Frames, Bus-off-Ereignisse, falsch zugeordnete Antworten |
+| CAN controller | Fehlerzustand des FDCAN (error active, error passive, BUS-OFF) mit Sende- (TEC) und Empfangsfehlerzähler (REC). Ist der Dimmer allein am Bus (PCAN geschlossen, kein Cerbo), quittiert niemand: TEC bleibt bei 128 und `error passive (no ACK from other nodes?)` erscheint. Das ist normal und führt nicht zu Bus-off. Sobald ein anderes Gerät quittiert, sinkt TEC mit jedem gesendeten Frame wieder auf 0. |
 | Debug UART | wegen vollem Sendepuffer verworfene Zeilen, verlorene Empfangszeichen |
 | CHn | ON/OFF, angesteuerte (bei AUS: zuletzt angesteuerte) Helligkeit, LAST, Low-Light, Fehlerbits (1 Überstrom, 2 Treiber, 4 Ausgang), Strom Mittel-/Spitzenwert (`-` = gerade kein Messwert), Auslösestrom, `RELEASED` = freigegeben |
 

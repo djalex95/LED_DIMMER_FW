@@ -244,6 +244,12 @@ static void stat(void) {
     out("CAN: %s, RX dropped %lu, HW lost %lu, bus-off %lu, reply mismatch %lu\r\n",
         can_runtime_error() ? "ERROR" : "ok",(unsigned long)dimmer_can_rx_dropped,(unsigned long)dimmer_can_hw_lost,
         (unsigned long)dimmer_can_bus_offs,(unsigned long)dimmer_can_reply_mismatch);
+    {
+        static const char *const bus_text[]={"error active","error passive","BUS-OFF"};
+        uint8_t tec,rec,bs=can_runtime_bus_state(&tec,&rec);
+        out("CAN controller: %s, TEC %u, REC %u%s\r\n",bus_text[bs],tec,rec,
+            bs==1u && rec<128u ? " (no ACK from other nodes?)" : "");
+    }
     out("Debug UART: TX dropped %lu, RX lost %lu, ADC overruns repeated %lu\r\n",(unsigned long)dimmer_debug_tx_dropped,
         (unsigned long)dimmer_debug_rx_lost,(unsigned long)output_stage_adc_overruns());
     channels();
