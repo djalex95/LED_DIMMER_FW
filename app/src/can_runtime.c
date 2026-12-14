@@ -233,7 +233,7 @@ static void run(void *arg) {
     store_result persisted=STORE_OK;
     /* Frame loss is reported as ERR for 10 s after the last observed loss, not forever. */
     uint32_t seen_drops=0,last_drop=0;bool drop_seen=false;
-    uint32_t enter_at=0;
+    uint32_t enter_at=0;bool entering=false;
     for(;;) {
         uint32_t now=now_ms();hal_fdcan_protocol_status_t status;
         if(HAL_FDCAN_GetProtocolStatus(can,&status)!=HAL_OK){failed=true;vTaskDelay(pdMS_TO_TICKS(10));continue;}
@@ -275,10 +275,11 @@ static void run(void *arg) {
         }
         if(bridge.enter_update) {
             /* Let the ENTER reply leave the controller (max. 200 ms), then reset. */
-            if(!enter_at)enter_at=now|1u;
-            if((node.tx_count==0 &&
-                !n2k_hal2_tx_pending(can)) ||
-               (uint32_t)(now-enter_at)>=200u)can_runtime_enter_bootloader();
+            /* Own flag instead of enter_at=now|1: with an even 'now', now-enter_at was -1 = 0xFFFFFFFF,
+               so the 200 ms limit fired at once and the reset cut off the ENTER reply (seen 14.12.2026). */
+            if(!entering){entering=true;enter_at=now;}
+            uint32_t waited=now_ms()-enter_at;
+            if((node.tx_count==0 && !n2k_hal2_tx_pending(can)) || waited>=200u)can_runtime_enter_bootloader();
         }
         uint32_t drops=dimmer_can_rx_dropped+dimmer_can_hw_lost;
         if(drops!=seen_drops){seen_drops=drops;last_drop=now;drop_seen=true;}
