@@ -1,6 +1,6 @@
 # Versionen und Releases
 
-Stand 2026-12-05.
+Stand 2026-12-14.
 
 ## Versionen
 
@@ -11,15 +11,18 @@ App und Bootloader haben **getrennte Versionen** nach Semantic Versioning
 ```c
 #define DIMMER_APP_VERSION_MAJOR 0
 #define DIMMER_APP_VERSION_MINOR 2
-#define DIMMER_APP_VERSION_PATCH 0
+#define DIMMER_APP_VERSION_PATCH 2
 
 #define DIMMER_BOOT_VERSION_MAJOR 1
-#define DIMMER_BOOT_VERSION_MINOR 1
-#define DIMMER_BOOT_VERSION_PATCH 0
+#define DIMMER_BOOT_VERSION_MINOR 2
+#define DIMMER_BOOT_VERSION_PATCH 2
 ```
 
-- **App-Version**: bei jedem Release erhöhen. Der Git-Tag des Releases ist
-  `v` + App-Version (z. B. `v0.2.0`).
+- **App-Version**: Im Header steht immer die **nächste** Version, die gerade
+  entwickelt wird. Direkt nach jedem Release wird sie erhöht (siehe „Nach dem
+  Release“), damit jeder Entwicklungsbuild als `<nächste Version>-dev` erscheint
+  (nach v0.2.1 also `0.2.2-dev`) und nie wie das schon veröffentlichte Release
+  aussieht. Der Git-Tag des Releases ist `v` + App-Version (z. B. `v0.2.1`).
 - **Bootloader-Version**: nur erhöhen, wenn sich der Bootloader ändert. Ein
   Release enthält immer auch den Bootloader, mit seiner eigenen Version im Namen.
 
@@ -73,19 +76,27 @@ Flashen mit STM32CubeProgrammer (ST-Link): siehe [FLASHING.md](FLASHING.md). Die
 
 ## Release erstellen
 
-1. Versionen in `app/include/dimmer_version.h` erhöhen (App immer, Bootloader nur bei
-   Änderungen), committen.
+1. Versionen in `app/include/dimmer_version.h` prüfen: Die App-Version wurde nach dem
+   letzten Release schon erhöht. Nur anpassen, wenn statt PATCH die MINOR- oder
+   MAJOR-Stelle steigen soll. Bootloader nur bei Änderungen am Bootloader erhöhen.
 2. Falls die NMEA2000-Bibliothek geändert wurde: dort committen und pushen, dann den
    Commit-Hash in [`tools/ci/nmea2000.ref`](../tools/ci/nmea2000.ref) eintragen und
    committen. So baut jedes Release mit einem festen Bibliotheksstand.
 3. Tag setzen und pushen:
    ```powershell
-   git tag v0.2.0
-   git push origin main v0.2.0
+   git tag -a v0.2.1 -m "LED Dimmer FW v0.2.1"
+   git push origin main v0.2.1
    ```
 4. Der Workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml)
-   baut und legt das GitHub-Release „LED Dimmer v0.2.0“ mit allen Dateien an.
+   baut und legt das GitHub-Release „LED Dimmer v0.2.1“ mit allen Dateien an.
    Passt der Tag nicht zur App-Version im Header, bricht er vor dem Bauen ab.
+
+### Nach dem Release
+
+5. Sofort danach die App-Version im Header um eins erhöhen (PATCH, z. B. 0.2.1 → 0.2.2)
+   und committen und pushen („Start 0.2.2-dev“). Ab dann melden alle Builds
+   `0.2.2-dev`. So ist auf dem Gerät immer klar, ob ein Release oder ein
+   Entwicklungsstand läuft. Der Bootloader bleibt, bis er sich ändert.
 
 Ein **Testlauf ohne Release** geht über GitHub → Actions → Release → „Run workflow“:
 die Dateien (mit `-dev`) liegen danach als Artefakt am Workflow-Lauf.
@@ -110,7 +121,3 @@ Toolchain 14.3.rel1 (wie `GCC.14.3.1.cmake` im Cube-Projekt) und die ST-Packs la
 Die Packs kommen vom öffentlichen ST-Pack-Server, dessen Adresse in den `.pdsc`-Dateien
 der Packs steht (`tools/ci/fetch_packs.sh`). Neue Pack-Versionen nach einem
 Cube-Update in `tools/ci/packs.txt` nachtragen.
-
-**Noch nicht auf GitHub gelaufen** (Stand 2026-12-05): Pack-Download und
-Toolchain-Download konnten nur bis zur Adresse geprüft werden. Alle übrigen Schritte
-liefen in einer gleich aufgebauten Linux-Umgebung (GCC 13.2) durch.

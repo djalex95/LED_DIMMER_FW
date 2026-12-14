@@ -18,7 +18,7 @@ Prototyp Rev 0.5 (BTS7020, 8-MHz-Quarz) mit Bootloader 1.2.2 und App 0.2.1 (HB-L
 ## Git
 
 - Lokal erfasster Git-Stand am 13.12.2026 vor dieser Dokumentation: `main` auf `5dbb897`, neun Commits vor dem lokalen Tracking-Stand `origin/main` (`d903122`). Weitere uncommittete Änderungen u. a. an BLE-Sicherheit, Werksreset und Speicherung. Push durch Alex.
-- Versionen (einzige Quelle `app/include/dimmer_version.h`): App 0.2.1, Bootloader 1.2.2 (Releases v0.2.0, v0.2.1). Release-Workflow: `.github/workflows/release.yml`, Ablauf in `docs/RELEASE.md`.
+- Versionen (einzige Quelle `app/include/dimmer_version.h`): App 0.2.2-dev in Entwicklung (letztes Release v0.2.1), Bootloader 1.2.2. Nach jedem Release wird die App-Version sofort erhöht. Release-Workflow: `.github/workflows/release.yml`, Ablauf in `docs/RELEASE.md`.
 
 ## Abhängigkeiten
 
