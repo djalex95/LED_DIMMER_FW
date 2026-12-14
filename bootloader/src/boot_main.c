@@ -530,6 +530,7 @@ static __attribute__((noreturn)) void update_mode(bool ecc_fault)
         }
         n2k_frame f;
         for (unsigned i = 0; i < 32 && n2k_hal2_receive(can, &f); i++) n2k_receive(&node, &f, HAL_GetTick());
+        now = HAL_GetTick(); /* requests above may carry a newer tick (flash writes take ms) */
         ble_poll(now);
         if (ble.state == BLE_OFF && (uint32_t)(now - ble.since) >= BLE_RETRY_MS) ble_start(now);
         boot_proto_poll(&proto, now);

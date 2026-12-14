@@ -26,7 +26,7 @@
 
 #define DIMMER_BOOT_VERSION_MAJOR 1
 #define DIMMER_BOOT_VERSION_MINOR 2
-#define DIMMER_BOOT_VERSION_PATCH 0
+#define DIMMER_BOOT_VERSION_PATCH 1
 /* -------------------------------------------------------------------------- */
 
 /** @brief Packs MAJOR.MINOR.PATCH into the numeric form 0x00MMmmpp used on CAN and in the manifest. */

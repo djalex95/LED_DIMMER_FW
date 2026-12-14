@@ -79,7 +79,9 @@ boot_mode boot_proto_mode(const boot_proto *p)
 /** @brief Ends a session whose owner was silent for BOOT_SESSION_TIMEOUT_MS. */
 void boot_proto_poll(boot_proto *p, uint32_t now)
 {
-    if (p->active && (uint32_t)(now - p->session_since) >= BOOT_SESSION_TIMEOUT_MS) {
+    /* Signed difference: a request handled with a newer tick than @p now (the caller's
+     * loop time) must not look like a session that is 49 days old. */
+    if (p->active && (int32_t)(now - p->session_since) >= (int32_t)BOOT_SESSION_TIMEOUT_MS) {
         /* The old image was already invalidated by BEGIN: stay in the bootloader. */
         end_session(p);
     }
@@ -89,7 +91,7 @@ void boot_proto_poll(boot_proto *p, uint32_t now)
 bool boot_proto_should_boot(const boot_proto *p, uint32_t now)
 {
     if (!p->image_valid || p->active) return false;
-    return p->boot_pending || (uint32_t)(now - p->idle_since) >= BOOT_IDLE_TIMEOUT_MS;
+    return p->boot_pending || (int32_t)(now - p->idle_since) >= (int32_t)BOOT_IDLE_TIMEOUT_MS;
 }
 
 /* 8-byte control reply on PGN 61184. Bytes 6..7: next offset in 16-byte units,

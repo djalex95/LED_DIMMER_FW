@@ -291,6 +291,18 @@ static void test_timeout_and_takeover(void)
     assert(transfer(&p, SENDER, 1) == BOOT_RES_OK);
     boot_proto_init(&p, &io, VENDOR, false, now);
     assert(p.image_valid);
+    {
+        /* Regression 14.12.2026: poll with the loop time, older than the tick of the last request. */
+        boot_proto q;
+        make_image(0x44, 4);
+        boot_proto_init(&q, &io, VENDOR, false, now);
+        assert(begin(&q, SENDER, 7) == BOOT_RES_OK);
+        boot_proto_poll(&q, now - 1);
+        assert(boot_proto_mode(&q) == BOOT_MODE_UPDATE);
+        assert(!boot_proto_should_boot(&q, now - 1));
+        boot_proto_poll(&q, now + BOOT_SESSION_TIMEOUT_MS);
+        assert(boot_proto_mode(&q) == BOOT_MODE_WAIT);
+    }
     /* A started but abandoned session invalidates the old image and expires. */
     make_image(0x22, 2);
     assert(begin(&p, SENDER, 2) == BOOT_RES_OK && !p.image_valid);
