@@ -32,6 +32,16 @@ void can_bridge_publish(can_bridge *b) {
     for(uint8_t i=0;i<DIMMER_CHANNELS;i++)
         (void)n2k_observe_output(b->node,i,state[i].on,(uint8_t)(((state[i].on ? state[i].level : state[i].brightness)+50u)/100u));
 }
+/* Public API: see can_bridge.h. */
+void can_bridge_measure(can_bridge *b,uint32_t now) {
+    if(!b->measure || !b->measure_ms || b->node->state!=N2K_READY) {b->measure_started=false;return;}
+    uint32_t step=b->measure_ms/DIMMER_CHANNELS;
+    if(b->measure_started && (uint32_t)(now-b->measure_at)<step)return;
+    uint8_t ch=(uint8_t)(b->measure_next%DIMMER_CHANNELS);
+    uint16_t ma=0xFFFFu,cv=0xFFFFu;b->measure(b->context,ch,&ma,&cv);
+    if(!n2k_send_measurement(b->node,ch,ma,cv))return; /* queue full: retry next call */
+    b->measure_at=now;b->measure_started=true;b->measure_next=(uint8_t)((ch+1u)%DIMMER_CHANNELS);
+}
 /** @brief Stores a 32-bit value little endian. */
 static void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8*i));}
 /* Public API: see can_bridge.h. INFO (op 1) gets the 26-byte reply (mode APP, bootloader

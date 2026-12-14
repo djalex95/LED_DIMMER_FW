@@ -55,6 +55,26 @@ static int last_reply(uint32_t pgn,n2k_frame *first) {
         if(m.pgn==pgn && m.dst==200 && (pgn!=BOOT_PGN_DATA || (frames[j].data[0]&31)==0)){found=(int)j;*first=frames[j];}}
     return found;
 }
+/** @brief Fake measurement: CH2 invalid, the others 100 mA * (channel+1) at 12.34 V. */
+static void measure(void *ctx,unsigned ch,uint16_t *ma,uint16_t *cv) {
+    (void)ctx;*ma=ch==1u ? 0xFFFFu : (uint16_t)(100u*(ch+1u));*cv=1234;
+}
+/** @brief PGN 65280: one channel per quarter period, all channels once per period, nothing before the claim. */
+static void measurements(void) {
+    init();bridge.measure=measure;bridge.measure_ms=1000;
+    unsigned got[4]={0},count=0;uint16_t ma[4]={0};
+    for(uint32_t t=300;t<2300;t+=10) {
+        unsigned from=sent;can_bridge_measure(&bridge,t);n2k_poll(&node,t);
+        for(unsigned j=from;j<sent;j++){n2k_message m={0};n2k_decode_id(frames[j].id,&m);
+            if(m.pgn!=65280)continue;
+            uint8_t ch=frames[j].data[2];assert(ch<4 && frames[j].data[5]==(1234&255) && frames[j].data[6]==(1234>>8));
+            got[ch]++;count++;ma[ch]=(uint16_t)(frames[j].data[3]|frames[j].data[4]<<8);}
+    }
+    assert(count==8);for(unsigned i=0;i<4;i++)assert(got[i]==2);
+    assert(ma[0]==100 && ma[1]==0xFFFFu && ma[2]==300 && ma[3]==400); /* invalid stays unavailable, never 0 */
+    n2k_restart_claim(&node);unsigned from=sent;can_bridge_measure(&bridge,2400);n2k_poll(&node,2400);
+    for(unsigned j=from;j<sent;j++){n2k_message m={0};n2k_decode_id(frames[j].id,&m);assert(m.pgn!=65280);}
+}
 /** @brief INFO/ENTER of the update protocol in application mode. */
 static void update_requests(void) {
     /* Schema 2 in the application: INFO and ENTER only. */
@@ -122,5 +142,6 @@ int main(void) {
     s.channels[3].on=true;s.channels[3].boot_max=true;assert(dimmer_restore(&d,&s));dimmer_restore_try(&d,500);
     can_bridge_publish(&bridge);assert(node.on[3] && node.duty[3]==100 && d.channels[3].brightness==3000);
     update_requests();
+    measurements();
     return 0;
 }

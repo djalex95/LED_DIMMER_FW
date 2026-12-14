@@ -49,9 +49,17 @@ getrennte Antwortkanäle zu ergänzen. n2k_observe_output aktualisiert nur den
 Protokollzustand und löst keine erneute Hardwareausführung aus. Damit kommen auch
 Tasteränderungen, Restore und Fault-OFF auf den Bus.
 
-Leistungsausgänge weiterhin gesperrt: ON liefert NOT_READY, echte Zustände bleiben
-OFF. Keine synthetischen Strom-/Spannungswerte: PGN 65280 wird noch nicht gespeist,
-solange ADC/DMA, Kalibrierung und Schutzpfad fehlen. Die Cerbo-Anzeige bleibt leer.
+Leistungsausgänge sind nach jedem Reset gesperrt, bis sie entsperrt werden: ON liefert
+dann NOT_READY.
+
+PGN 65280 (proprietär, Layout in der NMEA-Bibliothek `docs/PROTOCOL.md`) meldet seit
+14.12.2026 je Kanal den gemessenen Mittelwert des Laststroms (mA) und die Spannung der
+zugehörigen Versorgung (10 mV). Jeder Kanal kommt einmal je `DIMMER_CAN_MEASURE_MS`
+(1 s), die vier Kanäle zeitlich verteilt (alle 250 ms einer). Ein ungültiger Messwert
+geht als 0xFFFF (nicht verfügbar) hinaus, nie als 0 mA; ein AUS-Kanal meldet gültig 0 mA.
+Versorgung: Rev 0.5 speist CH1/CH2 aus V_IN_B (VIN2_ADC) und CH3/CH4 aus V_IN_A
+(VIN1_ADC), umschaltbar über `DIMMER_CAN_VIN_CH12`. Die Kalibrierung der Messung steht
+noch aus; die Werte sind so gut wie die ADC-Messung selbst.
 
 ## Private Konfiguration/Fehler-Reset, Schema 1
 

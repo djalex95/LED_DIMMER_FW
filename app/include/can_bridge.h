@@ -7,7 +7,8 @@
  * - private directed PGN 61184, schema 1 (reset fault, configure, query),
  * - update schema 2 (INFO and ENTER only; the transfer itself is bootloader-only).
  *
- * It also publishes the channel state through n2k_observe_output().
+ * It also publishes the channel state through n2k_observe_output() and the measured
+ * load current per channel on PGN 65280 (can_bridge_measure()).
  * The bridge owns no hardware: the owner (can_runtime.c) supplies callbacks.
  * See docs/CAN_INTEGRATION.md and docs/CAN_UPDATE_PROTOCOL.md.
  */
@@ -34,6 +35,15 @@ typedef dimmer_result (*can_execute_fn)(void *,const dimmer_command *);
  */
 typedef void (*can_state_fn)(void *,dimmer_channel [DIMMER_CHANNELS]);
 
+/**
+ * @brief Reads the measurement of one channel for PGN 65280.
+ * @param context    Owner context (can_bridge::context).
+ * @param channel    Zero-based channel.
+ * @param milliamps  Receives the mean load current in mA, 0xFFFF if not available.
+ * @param centivolts Receives the supply voltage of the channel in 10 mV, 0xFFFF if not available.
+ */
+typedef void (*can_measure_fn)(void *,unsigned,uint16_t *,uint16_t *);
+
 /** @brief Firmware identity for the update protocol (schema 2), filled by the owner at start. */
 typedef struct {
     bool boot_present;     /**< Running from the boot slot behind a bootloader with info block. */
@@ -50,6 +60,11 @@ typedef struct {
     can_state_fn state;     /**< Reads the dimmer state. */
     can_boot_info boot;     /**< Firmware identity reported by update INFO. */
     bool enter_update;      /**< Set by ENTER: owner resets into the bootloader after the reply. */
+    can_measure_fn measure; /**< Reads a channel measurement; NULL: no PGN 65280. */
+    uint32_t measure_ms;    /**< Period per channel for PGN 65280 in ms (0: off). */
+    uint32_t measure_at;    /**< Time of the last measurement message (internal). */
+    uint8_t measure_next;   /**< Next channel to report (internal). */
+    bool measure_started;   /**< measure_at is valid (internal). */
 } can_bridge;
 
 /**
@@ -72,6 +87,17 @@ bool can_bridge_output(void *,uint8_t,bool,uint8_t);
  * @param bridge Bridge instance.
  */
 void can_bridge_publish(can_bridge *);
+
+/**
+ * @brief Sends the measurement of the next channel on PGN 65280 when it is due.
+ *
+ * The channels are reported one after another, evenly spread over can_bridge::measure_ms,
+ * so every channel is reported once per period. Nothing is sent before the address is
+ * claimed; an unavailable value is sent as 0xFFFF, never as 0.
+ * @param bridge Bridge instance.
+ * @param now    Current time in ms.
+ */
+void can_bridge_measure(can_bridge *,uint32_t);
 
 /**
  * @brief Handles a received private message (PGN 61184 / 126720).

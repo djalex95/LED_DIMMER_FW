@@ -17,6 +17,15 @@
 #endif
 /** @brief Source address tried first during address claim. */
 #define DIMMER_CAN_PREFERRED_ADDRESS 40u
+#ifndef DIMMER_CAN_MEASURE_MS
+/** @brief Period of the PGN 65280 current report per channel in ms (0: off). */
+#define DIMMER_CAN_MEASURE_MS 1000u
+#endif
+#ifndef DIMMER_CAN_VIN_CH12
+/** @brief Supply input (1: VIN1, 2: VIN2) of CH1/CH2; CH3/CH4 use the other one.
+ *  Rev 0.5: Q1 (CH1/CH2) is supplied from V_IN_B = VIN2_ADC. */
+#define DIMMER_CAN_VIN_CH12 2u
+#endif
 /** @brief Depth of the CAN receive queue between ISR and CAN task (frames). */
 #define DIMMER_CAN_RX_DEPTH 128u
 #endif

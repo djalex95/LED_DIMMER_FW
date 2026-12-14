@@ -10,6 +10,8 @@
  * - Update request (ENTER): the reply is sent, then the MCU resets into the bootloader.
  * - Configuration requests of the BLE task (name, address, instances) are applied with
  *   n2k_configure() in the task loop; node information is published every loop.
+ * - PGN 65280: measured mean current per channel and its supply voltage, each channel once
+ *   per DIMMER_CAN_MEASURE_MS (can_bridge_measure()); invalid readings are sent as unavailable.
  * - can_runtime_error() drives the ERR LED (claim failed, storage error, frame loss in the last 10 s).
  */
 #include "can_runtime.h"
@@ -21,6 +23,7 @@
 #include "boot_shared.h"
 #include "dimmer_version.h"
 #include "device_id.h"
+#include "output_stage.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -136,6 +139,14 @@ static bool send_frame(void *ctx,const n2k_frame *f) {
 }
 static bool cancel(void *ctx) { (void)ctx;return n2k_hal2_cancel(can); }
 static void state(void *ctx,dimmer_channel out[DIMMER_CHANNELS]) { (void)ctx;dimmer_runtime_get_state(out); }
+/** @brief PGN 65280 reading: mean current (invalid -> 0xFFFF) and supply of the channel in 10 mV. */
+static void measure(void *ctx,unsigned ch,uint16_t *ma,uint16_t *cv) {
+    (void)ctx;output_current c;output_stage_current(ch,&c);
+    *ma=c.valid ? (c.mean_ma<0xFFFFu ? c.mean_ma : 0xFFFEu) : 0xFFFFu;
+    uint16_t v1=OUTPUT_UNKNOWN,v2=OUTPUT_UNKNOWN;output_stage_supply(&v1,&v2);
+    uint16_t mv=((ch<2u)==(DIMMER_CAN_VIN_CH12==2u)) ? v2 : v1;
+    *cv=mv==OUTPUT_UNKNOWN ? 0xFFFFu : (uint16_t)((mv+5u)/10u);
+}
 /**
  * @brief Submits a command to the control task and waits for its reply.
  * @param ctx     Unused.
@@ -213,7 +224,8 @@ static void run(void *arg) {
     strcpy(identity.model,"CAN LED Dimmer");strcpy(identity.software,DIMMER_APP_VERSION_TEXT);
     strcpy(identity.model_version,"STM32C552RET6");
     identity.proprietary=true; /* 61184 schema 1/2 and 126720 replies */
-    bridge=(can_bridge){.node=&node,.execute=execute,.state=state,.boot=can_runtime_boot_info()};
+    bridge=(can_bridge){.node=&node,.execute=execute,.state=state,.boot=can_runtime_boot_info(),
+        .measure=measure,.measure_ms=DIMMER_CAN_MEASURE_MS};
     n2k_callbacks cb={&bridge,send_frame,can_bridge_output,can_bridge_message,cancel};
     if(!n2k_init(&node,&identity,&settings,&cb,now_ms()) || !enable_can())vTaskSuspend(NULL);
     uint32_t seen_revision=0,changed=now_ms(),attempt=0;
@@ -250,7 +262,7 @@ static void run(void *arg) {
             can_bridge_publish(&bridge);
         }
         serve_config();
-        can_bridge_publish(&bridge);n2k_poll(&node,now_ms());
+        can_bridge_publish(&bridge);can_bridge_measure(&bridge,now_ms());n2k_poll(&node,now_ms());
         (void)storage_n2k_poll(&node,&persisted);
         if(node.revision!=seen_revision) {
             seen_revision=node.revision;changed=now;
