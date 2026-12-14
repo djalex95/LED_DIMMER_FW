@@ -4,7 +4,7 @@ Stand 13.12.2026. Abgleich mit dem lokalen Quellstand. Die README beschreibt tei
 
 ## Stand 14.12.2026 – Branch `nmea-dev` (lokal, nicht gepusht)
 
-Prototyp Rev 0.5 (BTS7020, 8-MHz-Quarz) mit Bootloader 1.2.1 und App von `1766c68` (per CAN-Update). Gegenstelle: Cerbo-Testplatz (Raspberry Pi, Venus OS v3.85) mit Treiber 1.13 aus `NMEA2000-STM32/integrations/cerbo` und PCAN-USB.
+Prototyp Rev 0.5 (BTS7020, 8-MHz-Quarz) mit Bootloader 1.2.1 und App von `1766c68` (per CAN-Update). Gegenstelle: Cerbo-Testplatz (Raspberry Pi, Venus OS v3.85) mit Treiber 1.13 (Repo `djalex95/dbus-n2k-dimmer`, Installation mit venuspkg) und PCAN-USB.
 
 - NMEA 2000 am echten Bus geprüft (`tools/n2k_check.py` 17/17): Address Claim, Instanzen per 126208, Heartbeat, 126996 (LEN 1), 127500/127501/127502, 65280 mit gemessenen Strömen, ausgelöste Kanäle als Error in 127501.
 - CAN-Update funktioniert Ende zu Ende (Bootloader 1.2.1, ENTER-Antwort wird nicht mehr abgeschnitten). Der Bootloader-Stand mit LEN-Änderung ist gebaut, aber nicht geflasht.

@@ -140,7 +140,7 @@ Firmware-Update: eigenes Schema 2 auf 61184/126720, siehe CAN_UPDATE_PROTOCOL.md
 
 ## Cerbo
 
-Companion-Treiber integrations/cerbo/dbus_n2k_dimmer.py Version 1.7 (auf dem Test-Cerbo
+Companion-Treiber dbus_n2k_dimmer.py (seit 14.12.2026 eigenes Repo djalex95/dbus-n2k-dimmer, vorher NMEA2000-STM32/integrations/cerbo) Version 1.7 (auf dem Test-Cerbo
 seit 14.12.2026). Der Dimmer führt Name und Kanalkonfiguration, der Treiber zeigt
 dessen Werte und schreibt Änderungen in den Dimmer:
 
