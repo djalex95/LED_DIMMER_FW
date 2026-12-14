@@ -25,8 +25,12 @@ Stand: 2026-12-05. Implementiert und auf dem Host/mit ARM-Compiler geprüft, noc
   Die tatsächliche Recovery und hohe Buslast müssen auf Hardware geprüft werden.
 - Queueüberlauf/HW-FIFO-Verlust werden gezählt und halten ERR bis zum Neustart aktiv.
   Debugger: dimmer_can_rx_dropped, dimmer_can_hw_lost, dimmer_can_bus_offs.
-- PB15 zeigt weiter Heartbeat und zusätzlich CAN-Aktivität. TX-Aktivität bedeutet
-  Annahme durch den Hardwarepuffer, nicht bestätigte Zustellung beim Empfänger.
+- PB15 (Heartbeat, D17) zeigt den CAN-Zustand (app/include/status_led.h):
+  nicht verbunden = kurzer Blitz, lange Pause (100 ms an, 1900 ms aus);
+  verbunden = lange an, kurze Pause (800 ms an, 200 ms aus). Verbunden heißt:
+  Adresse belegt, kein CAN-Fehler (ERR) und Controller error-active. Ohne
+  zweiten Knoten bestätigt niemand unsere Frames, TEC steigt auf 128, der
+  Controller wird error-passive und die LED zeigt "nicht verbunden".
 
 ## Kanalbefehle und tatsächlicher Zustand
 

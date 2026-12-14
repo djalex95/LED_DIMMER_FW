@@ -103,7 +103,7 @@ Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/rev
 
 ### LEDs
 
-- ERR-LED (D22, PB10) für Fehler. DIAG-LED (D17, PB15) mit langsamem Heartbeat, CAN-Aktivität zusätzlich sichtbar. [umgesetzt, Hardwaretest offen]
+- ERR-LED (D22, PB10) für Fehler. DIAG-LED (D17, PB15) zeigt den CAN-Zustand: nicht verbunden 100 ms an/1900 ms aus, verbunden 800 ms an/200 ms aus (kein Flackern mehr bei Busverkehr). [umgesetzt, Hardwaretest offen]
 
 ### Software-Aufbau
 

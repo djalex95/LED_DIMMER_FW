@@ -1,10 +1,12 @@
 /**
  * @file test_factory.c
- * @brief Host test of ble_security.c (PIN record) and factory_reset.c (levels, power-on button).
+ * @brief Host test of ble_security.c (PIN record), factory_reset.c (levels, power-on button)
+ *        and status_led.h (heartbeat pattern).
  */
 #include "ble_security.h"
 #include "factory_reset.h"
 #include "output_config.h"
+#include "status_led.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -58,9 +60,22 @@ static void test_button(void) {
     for(uint32_t t=5020;t<20000;t+=10) assert(!factory_button_poll(&b,true,t,&hide,&led));
     assert(!factory_button_poll(NULL,true,0,&hide,&led) && !hide && !led);
 }
+/** @brief Heartbeat: not connected 100/1900 ms, connected 800/200 ms, also across the 32-bit wrap. */
+static void test_heartbeat(void) {
+    unsigned on=0;
+    for(uint32_t t=0;t<2000;t++) on+=status_led_heartbeat(false,t);
+    assert(on==100 && status_led_heartbeat(false,0) && status_led_heartbeat(false,99) && !status_led_heartbeat(false,100) && !status_led_heartbeat(false,1999));
+    on=0;
+    for(uint32_t t=0;t<1000;t++) on+=status_led_heartbeat(true,t);
+    assert(on==800 && status_led_heartbeat(true,799) && !status_led_heartbeat(true,800) && !status_led_heartbeat(true,999) && status_led_heartbeat(true,1000));
+    /* Wrap: 2^32 is not a multiple of the periods; one shortened cycle is acceptable, no stuck LED. */
+    unsigned edges=0; bool last=status_led_heartbeat(true,UINT32_MAX-5000u);
+    for(uint32_t t=UINT32_MAX-5000u;t!=5000u;t++){bool s=status_led_heartbeat(true,t); edges+=s!=last; last=s;}
+    assert(edges>=18);
+}
 /** @brief Runs all checks. */
 int main(void) {
-    test_security(); test_levels(); test_button();
-    puts("PASS: BLE security record, factory reset levels, power-on reset button");
+    test_security(); test_levels(); test_button(); test_heartbeat();
+    puts("PASS: BLE security record, factory reset levels, power-on reset button, heartbeat LED");
     return 0;
 }

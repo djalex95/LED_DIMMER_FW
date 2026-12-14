@@ -40,8 +40,6 @@ static uint8_t rx_memory[DIMMER_CAN_RX_DEPTH*sizeof(n2k_frame)];
 static QueueHandle_t rx;
 /* Status for the LEDs, written by the CAN task (and send path), read by the control task. */
 static volatile bool failed=true;
-static volatile uint32_t last_activity;
-static volatile bool activity_seen;
 /* Published for the BLE task: claimed address (254 = none) and the device name. */
 static volatile uint8_t published_address=N2K_NULL;
 static char published_name[DEVICE_NAME_MAX+1u];
@@ -137,7 +135,7 @@ static uint32_t now_ms(void) { return (uint32_t)(xTaskGetTickCount()*portTICK_PE
 static void output_config_read(void *ctx,output_config *out){(void)ctx;dimmer_runtime_output_config(out);}
 static bool send_frame(void *ctx,const n2k_frame *f) {
     (void)ctx;bool ok=n2k_hal2_send(can,f);
-    if(ok){last_activity=now_ms();activity_seen=true;}return ok;
+    return ok;
 }
 static bool cancel(void *ctx) { (void)ctx;return n2k_hal2_cancel(can); }
 static void state(void *ctx,dimmer_channel out[DIMMER_CHANNELS]) { (void)ctx;dimmer_runtime_get_state(out); }
@@ -258,7 +256,6 @@ static void run(void *arg) {
         }
         for(unsigned i=0;i<16;i++) {
             n2k_frame f;if(xQueueReceive(rx,&f,0)!=pdPASS)break;
-            last_activity=now_ms();activity_seen=true;
             can_bridge_publish(&bridge);
             n2k_receive(&node,&f,now_ms());
             can_bridge_publish(&bridge);
@@ -290,7 +287,7 @@ static void run(void *arg) {
         vTaskDelay(pdMS_TO_TICKS(1));
     }
 }
-/* Public API: see can_runtime.h. Activity = frame within the last 80 ms. */
+/* Public API: see can_runtime.h. */
 bool can_runtime_error(void) {return failed;}
 uint8_t can_runtime_bus_state(uint8_t *tec,uint8_t *rec) {
     uint32_t ecr=FDCAN1->ECR,psr=FDCAN1->PSR;
@@ -298,7 +295,10 @@ uint8_t can_runtime_bus_state(uint8_t *tec,uint8_t *rec) {
     *rec=(uint8_t)(((ecr&FDCAN_ECR_REC)>>FDCAN_ECR_REC_Pos)|((ecr&FDCAN_ECR_RP) ? 128u : 0u));
     return (psr&FDCAN_PSR_BO) ? 2u : (psr&FDCAN_PSR_EP) ? 1u : 0u;
 }
-bool can_runtime_activity(uint32_t now) {return activity_seen && (uint32_t)(now-last_activity)<80u;}
+bool can_runtime_connected(void) {
+    uint8_t tec,rec;
+    return !failed && published_address!=N2K_NULL && can_runtime_bus_state(&tec,&rec)==0u;
+}
 uint8_t can_runtime_address(void) {return published_address;}
 bool can_runtime_name(char out[25]) {
     if(!out || !name_ready)return false;

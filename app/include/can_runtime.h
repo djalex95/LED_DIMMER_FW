@@ -28,11 +28,15 @@ bool can_runtime_error(void);
 uint8_t can_runtime_bus_state(uint8_t *tec,uint8_t *rec);
 
 /**
- * @brief Reports recent bus activity for the activity LED.
- * @param now Current time in ms.
- * @return true if a frame was received or sent shortly before @p now.
+ * @brief Reports whether the node is connected to a working NMEA 2000 bus (heartbeat LED).
+ *
+ * Connected = own address claimed, no CAN error (can_runtime_error()) and the
+ * controller is error-active. Without another node nobody acknowledges our frames,
+ * TEC rises to 128 and the controller turns error-passive, so a lone node or an
+ * unplugged cable reads as not connected.
+ * @return true while connected.
  */
-bool can_runtime_activity(uint32_t now);
+bool can_runtime_connected(void);
 
 /**
  * @brief NMEA 2000 source address of the node.

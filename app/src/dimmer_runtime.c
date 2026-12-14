@@ -13,7 +13,7 @@
  * - factory reset button: BTN1 held from power-on for 10 s (ERR LED blinks after 2 s)
  *   resets name, NMEA 2000 and BLE settings (level B, factory_reset.h); BTN1 is hidden
  *   from the dimmer until it is released,
- * - drives the ERR LED (PB10) and the heartbeat/activity LED (PB15),
+ * - drives the ERR LED (PB10) and the heartbeat LED (PB15, pattern by CAN state),
  * - publishes a copy of the channel state for other tasks.
  *
  * Output stage: output_stage.c switches the outputs (dimmer_apply callback), measures
@@ -28,6 +28,7 @@
 #include "dimmer_storage.h"
 #include "storage_service.h"
 #include "factory_reset.h"
+#include "status_led.h"
 #include "debug_console.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -235,7 +236,7 @@ static void control_task(void *arg) {
         for(unsigned i=0;i<DIMMER_CHANNELS;i++) fault|=controller.channels[i].faults!=0;
         if(hide_btn1) fault=reset_led || reset_queued; /* reset button: blinks 2..10 s, on once queued */
         GPIOB->BSRR=fault ? 1u<<10 : 1u<<(10+16);
-        GPIOB->BSRR=(((now%1000u)<100u) != (can_runtime_activity(now) && (now%100u)<50u)) ? 1u<<15 : 1u<<(15+16);
+        GPIOB->BSRR=status_led_heartbeat(can_runtime_connected(),now) ? 1u<<15 : 1u<<(15+16);
         taskENTER_CRITICAL(); memcpy(published,controller.channels,sizeof published); taskEXIT_CRITICAL();
         dimmer_control_cycles++;
         (void)xTaskDelayUntil(&wake,pdMS_TO_TICKS(DIMMER_CONTROL_TICK_MS));
