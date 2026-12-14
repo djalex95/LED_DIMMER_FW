@@ -4,10 +4,11 @@ Stand 13.12.2026. Abgleich mit dem lokalen Quellstand. Die README beschreibt tei
 
 ## Stand 14.12.2026 – Branch `nmea-dev` (lokal, nicht gepusht)
 
-Prototyp Rev 0.5 (BTS7020, 8-MHz-Quarz) mit Bootloader 1.2.1 und App von `1766c68` (per CAN-Update). Gegenstelle: Cerbo-Testplatz (Raspberry Pi, Venus OS v3.85) mit Treiber 1.13 (Repo `djalex95/dbus-n2k-dimmer`, Installation mit venuspkg) und PCAN-USB.
+Prototyp Rev 0.5 (BTS7020, 8-MHz-Quarz) mit Bootloader 1.2.2 und App 0.2.0 vom Stand `d22311d` (beide am 14.12. per SWD). Gegenstelle: Cerbo-Testplatz (Raspberry Pi, Venus OS v3.85) mit Treiber 1.13 (Repo `djalex95/dbus-n2k-dimmer`, Installation mit venuspkg) und PCAN-USB.
 
 - NMEA 2000 am echten Bus geprüft (`tools/n2k_check.py` 17/17): Address Claim, Instanzen per 126208, Heartbeat, 126996 (LEN 1), 127500/127501/127502, 65280 mit gemessenen Strömen, ausgelöste Kanäle als Error in 127501.
-- CAN-Update funktioniert Ende zu Ende (Bootloader 1.2.1, ENTER-Antwort wird nicht mehr abgeschnitten). Der Bootloader-Stand mit LEN-Änderung ist gebaut, aber nicht geflasht.
+- CAN-Update funktioniert Ende zu Ende (Bootloader 1.2.1, ENTER-Antwort wird nicht mehr abgeschnitten). Bootloader 1.2.2 (mit LEN-Änderung) ist seit 14.12. geflasht.
+- Bootloader-Prüfungen a–h aus `docs/FLASHING.md` §4 am 14.12. alle bestanden. Befund: die ERR-LED D22 (PB10) blieb im Updatemodus aus, weil der Pin dort nicht als Ausgang konfiguriert war. Behoben in Bootloader 1.2.2; ERR-LED mit 1.2.2 auf HW bestätigt (Manifest-Sektor 8 gelöscht: ERR an, Doppelblitz).
 - Kanalkonfiguration: Funktion je Kanal CIE, linear oder Ein/Aus; Auslösestrom je Kanal 0,5–9,5 A. Hardware-Auslösestrom = höchster Kanalwert + 1 A (2,5–9,5 A), nur Anzeige. PWM-Frequenz änderbar, nicht gespeichert (1 kHz nach dem Start). Startverhalten für alle Kanäle: LAST oder alle aus. Kanalnamen bis 10 Byte. Zugriff über BLE, CAN (Schema 1 Ops 4–11 auf 126720), Debug-UART und Cerbo.
 - EEPROM: 225 von 232 Byte je Slot belegt, 7 Byte frei (Tabelle in `docs/STORAGE_AND_STARTUP.md`). Ältere Datensätze werden übernommen, am Prototyp geprüft.
 - Ausgelöster Kanal: der erste Einschaltbefehl löscht nur den Fehler, der zweite schaltet ein (Taster, BLE, CAN, Cerbo, Debug-UART).
@@ -17,7 +18,7 @@ Prototyp Rev 0.5 (BTS7020, 8-MHz-Quarz) mit Bootloader 1.2.1 und App von `1766c6
 ## Git
 
 - Lokal erfasster Git-Stand am 13.12.2026 vor dieser Dokumentation: `main` auf `5dbb897`, neun Commits vor dem lokalen Tracking-Stand `origin/main` (`d903122`). Weitere uncommittete Änderungen u. a. an BLE-Sicherheit, Werksreset und Speicherung. Push durch Alex.
-- Versionen (einzige Quelle `app/include/dimmer_version.h`): App 0.2.0, Bootloader 1.2.0. Release-Workflow: `.github/workflows/release.yml`, Ablauf in `docs/RELEASE.md`.
+- Versionen (einzige Quelle `app/include/dimmer_version.h`): App 0.2.0, Bootloader 1.2.2. Release-Workflow: `.github/workflows/release.yml`, Ablauf in `docs/RELEASE.md`.
 
 ## Abhängigkeiten
 

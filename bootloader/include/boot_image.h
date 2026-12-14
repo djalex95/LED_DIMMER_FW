@@ -23,7 +23,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "dimmer_version.h"
-/** @brief Bootloader version 0x00MMmmpp, defined in dimmer_version.h (1.1.0: CAN update, schema 2; 1.2.0: update also over BLE). */
+/** @brief Bootloader version 0x00MMmmpp, defined in dimmer_version.h (1.1.0: CAN update, schema 2; 1.2.0: update also over BLE; 1.2.2: ERR LED in update mode). */
 #define BOOT_VERSION DIMMER_BOOT_VERSION
 /* Flash layout, see file header. */
 #define BOOT_FLASH_BASE 0x08000000u

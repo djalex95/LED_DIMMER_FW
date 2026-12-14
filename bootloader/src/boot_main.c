@@ -493,6 +493,9 @@ static __attribute__((noreturn)) void update_mode(bool ecc_fault)
 {
     dimmer_boot_state = 2;
     output(GPIOB, 15, false);
+    /* ERR LED D22 (PB10) must be configured as output here; the LED loop below only
+     * writes BSRR, so without this the LED stays dark in update mode (fixed in 1.2.2). */
+    output(GPIOB, 10, false);
     if (HAL_Init() != HAL_OK || mx_rcc_init() != SYSTEM_OK) halt_error();
     boot_io io;
     if (!boot_flash_init(&io) || !start_can()) halt_error();

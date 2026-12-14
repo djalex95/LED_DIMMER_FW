@@ -1,4 +1,4 @@
-# Bootloader 1.2.0 – Update über CAN und BLE
+# Bootloader 1.2.2 – Update über CAN und BLE
 
 Stand 2026-12-05. Getrennt baubarer Bootloader mit realem Flashadapter (ST HAL2 FLASH)
 und Firmware-Update über NMEA 2000 und ab 1.2.0 auch über BLE (Proteus IV, `src/boot_ble.c`,
@@ -98,11 +98,11 @@ Die App wird nie direkt aus dem laufenden Updatemodus angesprungen, sondern imme
 LEDs im Updatemodus: ERR an, solange kein gültiges Image existiert; Heartbeat-LED
 Doppelblitz = Bootloader wartet, schnelles Blinken = Übertragung läuft.
 
-Version: `dimmer_bootloader_version` = 0x00010200 (1.2.0) und fester Infoblock bei
+Version: `dimmer_bootloader_version` = 0x00010202 (1.2.2) und fester Infoblock bei
 0x0800FFE0 (`LDBT`, Version, ~Version), den App und Werkzeug lesen. Gepflegt wird die
 Version nur in `app/include/dimmer_version.h`, siehe [docs/RELEASE.md](../docs/RELEASE.md).
 Debuggerzustand `dimmer_boot_state`: 1 Prüfung, 2 Updatemodus, 3 Sprung, 4 CPU-Fault,
-5 Init-Fehler, 6 ECC-Reset. Größe: ca. 17,8 KiB Code von 64 KiB (1.2.0).
+5 Init-Fehler, 6 ECC-Reset. Größe: ca. 17,8 KiB Code von 64 KiB (1.2.2).
 
 Die HAL-Konfiguration des Bootloaders ist `hal_conf/stm32c5xx_hal_conf.h`: sie bindet die
 Cube-generierte Datei ein und schaltet nur Flash-Löschen/-Programmieren zusätzlich frei.

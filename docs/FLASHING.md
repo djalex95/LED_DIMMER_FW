@@ -53,7 +53,7 @@ Erwartet: App läuft wie bisher (Heartbeat-LED 1×/s, ERR aus), CAN-Claim auf Ad
 
 | # | Aktion | Erwartet |
 |---|---|---|
-| a | `& $py bootloader\tools\can_update.py info` | mode APP, Bootloader 1.1.0, application 0.2.0 |
+| a | `& $py bootloader\tools\can_update.py info` | mode APP, Bootloader 1.2.2, application 0.2.0 |
 | b | BTN4 gedrückt halten, 12 V einschalten | Heartbeat-LED Doppelblitz, ERR aus; `info` → BOOT_STANDBY; nach 30 s ohne Anfrage startet die App |
 | c | `& $py bootloader\tools\can_update.py enter` | BOOT_STANDBY, nach 30 s wieder App |
 | d | Neue Version bauen und flashen (unten) | „Done: application 0.2.1 running“ |
@@ -83,7 +83,7 @@ Select-String -Path build-bootloader\DimmerBoot.map -Pattern 'dimmer_boot_state'
 ## 5. Bootloader 1.2.0 und Update über BLE
 
 Bootloader 1.2.0 hört im Update-Modus zusätzlich auf BLE (Proteus IV). Ein vorhandener
-Bootloader ersetzt sich nicht selbst; der Wechsel auf 1.2.0 geht einmalig per ST-Link,
+Bootloader ersetzt sich nicht selbst; der Wechsel auf 1.2.0 oder neuer (aktuell 1.2.2) geht einmalig per ST-Link,
 **ohne `-e all`, ohne Option Bytes** (der Programmer löscht nur die beschriebenen Seiten).
 `LED_Dimmer.factory.elf` enthält nur Manifest + App ab 0x08010000, der Bootloader liegt
 getrennt in `bootloader\DimmerBoot.elf` (0x08000000..0x0800FFFF):
@@ -91,7 +91,7 @@ getrennt in `bootloader\DimmerBoot.elf` (0x08000000..0x0800FFFF):
 ```powershell
 & $cli -c port=SWD mode=UR -w build\boot_app\bootloader\DimmerBoot.elf -v
 & $cli -c port=SWD mode=UR -w build\boot_app\LED_Dimmer.factory.elf -v -rst
-& $cli -c port=SWD mode=HOTPLUG -r32 0x0800FFE0 2   # 54424C44 00010200 = Bootloader 1.2.0
+& $cli -c port=SWD mode=HOTPLUG -r32 0x0800FFE0 2   # 54424C44 00010202 = Bootloader 1.2.2
 ```
 
 Debug-UART danach im Update-Modus: `... -> update mode (CAN, BLE)`.
@@ -126,7 +126,7 @@ falsche PIN abgewiesen, geänderte PIN (`--pin`), veraltete Kopplung nach `ble u
 
 | # | Aktion | Erwartet |
 |---|---|---|
-| i | `ble_update.py info` | mode APP, Bootloader 1.2.0, Fähigkeit UPDATE |
+| i | `ble_update.py info` | mode APP, Bootloader 1.2.2, Fähigkeit UPDATE |
 | j | `ble_update.py flash …ldimg` | ENTER, Neuverbinden, Übertragung, „Done: application … running“ |
 | k | Während der Übertragung Strg+C, dann `info` und `flash` erneut | BOOT_WAIT, zweiter Versuch erfolgreich |
 | l | BLE-Update läuft, gleichzeitig `can_update.py flash` | CAN bekommt BUSY, BLE-Update läuft weiter |
