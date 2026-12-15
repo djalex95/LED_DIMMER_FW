@@ -1,6 +1,16 @@
 # Arbeitsstand LED_DIMMER_FW
 
-Stand 13.12.2026. Abgleich mit dem lokalen Quellstand. Die README beschreibt teilweise noch den früheren Stand ohne Leistungstreiber und BLE. Hardwaretests sind nur dort bestätigt, wo ausdrücklich vermerkt.
+Stand 15.12.2026. Abgleich mit dem lokalen Quellstand. Die README beschreibt teilweise noch den früheren Stand ohne Leistungstreiber und BLE. Hardwaretests sind nur dort bestätigt, wo ausdrücklich vermerkt.
+
+## Stand 15.12.2026 – INA301 für Rev. 0.6 vorbereitet
+
+`app/include/ina301_guard.h` und `app/src/ina301_guard.c` sind nur in den Hosttests eingebunden. **Der aktive Prototyp Rev. 0.5 auf `nmea-dev` bleibt unverändert.** App und Bootloader wurden weder umgestellt noch geflasht.
+
+- Beim Start wartet `ina301_start()` auf die Bestätigung, dass alle vier PWM-Ausgänge abgeschaltet sind. Dann setzt der Adapter die gemeinsame DAC-Schwelle aus `output_config_hw_trip()` und wartet auf ein stabiles INA_LIMIT. Anschließend pulst das Modul alle vier RESET-Eingänge einmal und liest alle ALERTs. Kanäle mit aktivem ALERT bleiben gesperrt. Auch nach erfolgreichem Start ist `ina301_blocked()` zu prüfen.
+- `ina301_poll()` erfasst gleichzeitige Auslösungen und stoppt die betroffenen PWM-Ausgänge. Vor einem Einzelreset verlangt `ina301_ack()` erneut die Bestätigung, dass der Ausgang aus ist, ausstehende Timerwerte verworfen wurden und die Schwelle stabil ist. Das Modul pulst nur die Leitung des ausgewählten, bereits gemeldeten Kanals und prüft erneut alle ALERTs. Parallele Fehler bleiben gespeichert. Keine automatische Wiedereinschaltung. Bei einem I/O-Fehler fordert das Modul die Abschaltung aller PWM-Ausgänge an und sperrt alle Kanäle bis zum Neustart.
+- MSVC-Hosttests am 15.12. in Debug und Release jeweils 10/10 bestanden. `tests/test_ina301_guard.c` simuliert alle 16 Fehlermasken für jeden der vier Einzelresets, weitere Auslösungen während des Resets, Dauerfehler sowie Ausfälle der Hardwarezugriffe.
+- Offen bleiben der STM32-Adapter, die Einbindung in Start, EXTI und Dimmer sowie die Messung der PWM-Abschaltung, der Einschwingzeiten und der Resetimpulse auf Rev. 0.6. Im aktuellen TIM8-PWM-Modus 2 wird `CCR = ARR + 1` erst mit dem Update-Ereignis als 0 % wirksam. `CCR = 0` entspricht 100 %. Ein gemeinsamer Ausführungskontext muss PWM-Schreibzugriffe und Quittierung koordinieren, gespeicherte Einschaltwünsche bei `dimmer_trip()` verwerfen und `dimmer_reset_fault()` erst nach erfolgreicher Quittierung zulassen. Einschalten erfordert einen neuen Befehl.
+- Pinbelegung der Resetleitungen in Kanalreihenfolge gemäß Schaltplan vom 15.12.2026 ist PB0, PC5, PA1, PA0. Bei Nutzung des [STM32-Systembootloaders](https://www.st.com/content/st_com/en/technical-documents/an6274-getting-started-with-stm32c5-mcu-hardware-development-stmicroelectronics_asset/chunk-003-topic-an6274-boot-configuration.html) kann UART4 die Pins PA0 und PA1 belegen. PWM während Boot und Update gesperrt halten und die Pegel am Muster kontrollieren.
 
 ## Stand 14.12.2026 – Branch `nmea-dev` (lokal, nicht gepusht)
 
@@ -26,7 +36,7 @@ Prototyp Rev 0.5 (BTS7020, 8-MHz-Quarz) mit Bootloader 1.2.2 und App 0.2.1 (HB-L
 - Lokaler NMEA-Nachbarordner und CI-Referenz stehen beide auf `df43632`.
 - Hardware: `../CAN_LEDDIMMER` (STM32C552RET6, Rev 0.6).
 
-## Hardware Rev. 0.6 – neue Ausgangsstufe, Stand 14.12.2026
+## Hardware Rev. 0.6 – neue Ausgangsstufe, Stand 15.12.2026
 
 Gilt erst für die neue Platine. Prototyp 1 (Rev 0.5, BTS7020, 8 MHz) behält die jetzige Firmware; die alte Firmware darf **nicht** auf Rev 0.6 laufen (PB7/PB8/PB9/PC13 wären Ausgänge gegen OC_ALERT bzw. Taster). Bauteilnummern der Hardware seit 14.12. neu (Tabelle `../CAN_LEDDIMMER/docs/Umnummerierung_Rev06.csv`); diese Datei und `docs/` nennen weiter die alten Nummern.
 
@@ -35,8 +45,8 @@ Gilt erst für die neue Platine. Prototyp 1 (Rev 0.5, BTS7020, 8 MHz) behält di
 - Strom: I_SENSE_1/2 an PC2/PC3 (ADC1_IN10/11), I_SENSE_3/4 an PB1/PB2 (nur ADC2_IN7/8, ADC2 neu einrichten). 0,2 V/A. VIN1/VIN2 bleiben PC0/PC1.
 - Abschaltschwelle: DAC1_OUT1 an PA4, INA_LIMIT = 0,488 × U_DAC + 0,40 V (ca. 2,5–9,5 A).
 - Überstrom: OC_ALERT_1..4 an PB8, PB9, PC13, PD2 als Eingänge (aktiv Low, externer Pull-up, EXTI 8/9/13/2 frei). Die Hardware schaltet den Kanal selbst ab.
-- Quittieren: PWM des Kanals 0, INA_LATCH (PB0) ≥ 1 µs Low, dann wieder High (Latch). Wiederholte Auslösungen zählen und begrenzen.
-- BTN1 von PA4 auf PB7 (EXTI 7 teilt sich mit BTN4/PA7, nur relevant bei Interrupt-Tastern). PC5 frei.
+- Jeder Kanal erhält einen eigenen RESET-Eingang am INA301 mit externem Pull-up. Der geplante Adapter ordnet K1 bis K4 in dieser Reihenfolge PB0, PC5, PA1 und PA0 zu. Low schaltet auf transparent, High auf Latch. Projektvorgabe für den Low-Impuls ≥ 1 µs. Nach der Freigabe auf gültige ALERT-Pegel warten (siehe [INA301-Datenblatt, Abschnitt 7.3.2.2](https://www.ti.com/lit/ds/symlink/ina301.pdf#page=15)). Zählung und Begrenzung wiederholter Auslösungen sind offen.
+- BTN1 von PA4 auf PB7 (EXTI 7 teilt sich mit BTN4/PA7, nur relevant bei Interrupt-Tastern).
 
 ## Hardware Rev. 0.6 – Nachtrag vom 13.12.2026
 
