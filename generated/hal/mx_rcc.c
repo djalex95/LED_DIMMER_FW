@@ -50,11 +50,7 @@ system_status_t mx_rcc_init(void)
 
     hal_rcc_psi_config_t config_psi;
   config_psi.psi_source = HAL_RCC_PSI_SRC_HSE;
-#ifdef DIMMER_REV061_PROBE
   config_psi.psi_ref = HAL_RCC_PSI_REF_16MHZ;
-#else
-  config_psi.psi_ref = HAL_RCC_PSI_REF_8MHZ;
-#endif
   config_psi.psi_out = HAL_RCC_PSI_OUT_144MHZ;
   if (HAL_RCC_PSI_SetConfig(&config_psi) != HAL_OK)
   {
@@ -119,11 +115,15 @@ system_status_t mx_rcc_peripherals_clock_config(void)
 
   /* Peripherals using PSIS (144 MHz):
     ADC1
+    ADC2
+    DAC1
   */
   /* PSIS already enabled inside mx_rcc_init() */
 
   /* Peripherals using ADC_DAC_DIV (36 MHz):
     ADC1
+    ADC2
+    DAC1
   */
   if (HAL_RCC_ADCDAC_SetKernelClkPrescaler(HAL_RCC_ADCDAC_PRESCALER4) != HAL_OK)
   {

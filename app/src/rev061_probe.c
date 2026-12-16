@@ -8,36 +8,35 @@
 #error Invalid board or oscillator
 #endif
 
-typedef struct { GPIO_TypeDef *port; unsigned pin; } pad;
-static const pad latch[] = {{GPIOB,0},{GPIOC,5},{GPIOA,1},{GPIOA,0}};
-static const pad alert[] = {{GPIOB,8},{GPIOB,9},{GPIOC,13},{GPIOD,2}};
-static const pad button[] = {{GPIOB,7},{GPIOA,5},{GPIOA,6},{GPIOA,7},{GPIOC,4}};
-static hal_adc_handle_t adc2;
+typedef struct { hal_gpio_t port; uint32_t mask; } pad;
+#define PAD(name) {name##_PORT, name##_PIN}
+static const pad latch[] = {PAD(INA_LATCH_1), PAD(INA_LATCH_2), PAD(INA_LATCH_3), PAD(INA_LATCH_4)};
+static const pad alert[] = {PAD(OC_ALERT_1), PAD(OC_ALERT_2), PAD(OC_ALERT_3), PAD(OC_ALERT_4)};
+static const pad button[] = {PAD(BTN1), PAD(BTN2), PAD(BTN3), PAD(BTN4), PAD(BTN_LOCAL)};
 static ina301_guard guard;
 
 /* SWD watch window. Only ack_channel (1..4) is a debugger input. */
 volatile struct {
     uint32_t stage, cycles, buttons, alerts, blocked, ack_channel, dac_code;
+    uint32_t falling_edges[4];
     uint16_t raw[6], current_ma[4];
 } rev061;
 
-static void mode(pad p, unsigned value)
+/* EXTI reports edges only. The guard owns all reset and fault decisions. */
+void HAL_EXTI_TriggerCallback(hal_exti_handle_t *line, hal_exti_trigger_t trigger)
 {
-    unsigned shift = 2u*p.pin;
-    p.port->PUPDR &= ~(3u << shift);
-    p.port->MODER = (p.port->MODER & ~(3u << shift)) | (value << shift);
-}
-
-static void drive(pad p, bool high)
-{
-    p.port->BSRR = 1u << (p.pin + (high ? 0u : 16u));
+    if (trigger != HAL_EXTI_TRIGGER_FALLING) return;
+    if (line == mx_gpio_default_exti8_gethandle()) ++rev061.falling_edges[0];
+    else if (line == mx_gpio_default_exti9_gethandle()) ++rev061.falling_edges[1];
+    else if (line == mx_gpio_default_exti13_gethandle()) ++rev061.falling_edges[2];
+    else if (line == mx_gpio_default_exti2_gethandle()) ++rev061.falling_edges[3];
 }
 
 static uint32_t levels(const pad *pins, unsigned count)
 {
     uint32_t bits = 0;
     for (unsigned i=0; i<count; ++i)
-        bits |= ((pins[i].port->IDR >> pins[i].pin) & 1u) << i;
+        if (HAL_GPIO_ReadPin(pins[i].port,pins[i].mask)==HAL_GPIO_PIN_SET) bits |= 1u<<i;
     return bits;
 }
 
@@ -52,41 +51,20 @@ static bool off(void *ctx, uint32_t mask)
 
 static void pins_init(void)
 {
-    HAL_RCC_GPIOA_EnableClock();
+    /* The only intentional override of CubeMX: keep TIM8 disconnected. */
     HAL_RCC_GPIOB_EnableClock();
-    HAL_RCC_GPIOC_EnableClock();
-    HAL_RCC_GPIOD_EnableClock();
     GPIOB->BSRR = 0x78u << 16;
-    for (unsigned n=3; n<=6; ++n) mode((pad){GPIOB,n},1);
-    /* CAN standby, EEPROM write protect and BLE held in reset. */
-    drive((pad){GPIOB,14},true);
-    mode((pad){GPIOB,14},1);
-    drive((pad){GPIOC,8},true);
-    mode((pad){GPIOC,8},1);
-    GPIOA->OTYPER |= 1u<<15;
-    drive((pad){GPIOA,15},false);
-    mode((pad){GPIOA,15},1);
-    mode((pad){GPIOA,4},3);
-    mode((pad){GPIOB,1},3);
-    mode((pad){GPIOB,2},3);
-    for (unsigned i=0; i<5; ++i) mode(button[i],0);
-    for (unsigned i=0; i<4; ++i) {
-        mode(alert[i],0);
-        drive(latch[i],true);
-        latch[i].port->OTYPER |= 1u << latch[i].pin;
-        mode(latch[i],1);
-    }
+    GPIOB->PUPDR &= ~(0xffu << 6);
+    GPIOB->MODER = (GPIOB->MODER & ~(0xffu << 6)) | (0x55u << 6);
 }
 
 static bool set_limit(void *ctx, uint16_t ma)
 {
     (void)ctx;
-    HAL_RCC_DAC1_EnableClock();
-    DAC1->MCR = DAC_MCR_HFSEL_0; /* 144 MHz */
+    hal_dac_handle_t *dac=mx_dac1_init();
     rev061.dac_code = rev061_dac_code(ma);
-    DAC1->CR = DAC_CR_EN1;
-    DAC1->DHR12R1 = rev061.dac_code;
-    return true;
+    return dac && HAL_DAC_SetChannelData(dac,HAL_DAC_CHANNEL_1,rev061.dac_code)==HAL_OK &&
+           HAL_DAC_StartChannel(dac,HAL_DAC_CHANNEL_1)==HAL_OK;
 }
 
 static bool ready(void *ctx)
@@ -101,7 +79,8 @@ static bool reset_low(void *ctx, uint32_t mask, bool low)
 {
     (void)ctx;
     for (unsigned i=0; i<4; ++i)
-        if (mask & (1u<<i)) drive(latch[i],!low);
+        if (mask & (1u<<i)) HAL_GPIO_WritePin(latch[i].port,latch[i].mask,
+                                           low ? HAL_GPIO_PIN_RESET : HAL_GPIO_PIN_SET);
     HAL_Delay_NoISR(1);
     return (levels(latch,4) & mask) == (low ? 0u : mask);
 }
@@ -120,22 +99,6 @@ static bool read_alerts(void *ctx, uint32_t *mask)
     *mask = levels(alert,4);
     rev061.alerts = INA301_ALL ^ *mask;
     return true;
-}
-
-static bool init_adc2(void)
-{
-    hal_adc_config_t cfg = {.resolution=HAL_ADC_RESOLUTION_12_BIT,
-                            .sampling_mode=HAL_ADC_SAMPLING_MODE_NORMAL};
-    hal_adc_reg_config_t seq = {.trigger_src=HAL_ADC_REG_TRIG_SOFTWARE,
-        .sequencer_length=2, .sequencer_discont=HAL_ADC_REG_SEQ_DISCONT_DISABLE,
-        .continuous=HAL_ADC_REG_CONV_SINGLE, .overrun=HAL_ADC_REG_OVR_DATA_OVERWRITTEN};
-    hal_adc_channel_config_t ch = {.group=HAL_ADC_GROUP_REGULAR, .sequencer_rank=1,
-        .sampling_time=HAL_ADC_SAMPLING_TIME_289CYCLES, .input_mode=HAL_ADC_IN_SINGLE_ENDED};
-    if (HAL_ADC_Init(&adc2,HAL_ADC2)!=HAL_OK || HAL_ADC_SetConfig(&adc2,&cfg)!=HAL_OK ||
-        HAL_ADC_REG_SetConfig(&adc2,&seq)!=HAL_OK ||
-        HAL_ADC_SetConfigChannel(&adc2,HAL_ADC_CHANNEL_7,&ch)!=HAL_OK) return false;
-    ch.sequencer_rank=2;
-    return HAL_ADC_SetConfigChannel(&adc2,HAL_ADC_CHANNEL_8,&ch)==HAL_OK;
 }
 
 static bool scan(hal_adc_handle_t *adc, ADC_TypeDef *reg, unsigned first, unsigned count)
@@ -159,11 +122,13 @@ static void run(void)
     if (!off(NULL,INA301_ALL) || mx_cortex_nvic_init()!=SYSTEM_OK ||
         mx_rcc_init()!=SYSTEM_OK || mx_rcc_peripherals_clock_config()!=SYSTEM_OK ||
         mx_pwr_init()!=SYSTEM_OK || SystemCoreClock!=144000000u) return;
+    if (mx_gpio_default_init()!=SYSTEM_OK || !off(NULL,INA301_ALL)) return;
     rev061.stage=3;
     hal_adc_handle_t *adc1=mx_adc1_init();
-    if (!adc1 || !init_adc2() || HAL_ADC_Calibrate(adc1)!=HAL_OK ||
-        HAL_ADC_Calibrate(&adc2)!=HAL_OK || HAL_ADC_Start(adc1)!=HAL_OK ||
-        HAL_ADC_Start(&adc2)!=HAL_OK) return;
+    hal_adc_handle_t *adc2=mx_adc2_init();
+    if (!adc1 || !adc2 || HAL_ADC_Calibrate(adc1)!=HAL_OK ||
+        HAL_ADC_Calibrate(adc2)!=HAL_OK || HAL_ADC_Start(adc1)!=HAL_OK ||
+        HAL_ADC_Start(adc2)!=HAL_OK) return;
     rev061.stage=4;
     ina301_io io={NULL,off,set_limit,ready,reset_low,hold,read_alerts};
     if (!ina301_start(&guard,io,OUTPUT_HW_TRIP_MIN_MA)) return;
@@ -178,7 +143,7 @@ static void run(void)
         }
         rev061.blocked=ina301_blocked(&guard);
         rev061.buttons=levels(button,5)^31u;
-        if (!scan(adc1,ADC1,0,4) || !scan(&adc2,ADC2,4,2)) return;
+        if (!scan(adc1,ADC1,0,4) || !scan(adc2,ADC2,4,2)) return;
         for (unsigned i=0;i<4;++i)
             rev061.current_ma[i]=rev061_current_ma(rev061.raw[i+2]);
         ++rev061.cycles;

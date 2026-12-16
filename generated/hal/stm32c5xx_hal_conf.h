@@ -210,7 +210,7 @@ extern "C" {
   * @{
   */
 /* ########################## HAL_DAC Config #################################### */
-#define USE_HAL_DAC_MODULE                      0U
+#define USE_HAL_DAC_MODULE                      1U
 #define USE_HAL_DAC_CLK_ENABLE_MODEL            HAL_CLK_ENABLE_NO
 #define USE_HAL_DAC_REGISTER_CALLBACKS          0U
 #define USE_HAL_DAC_USER_DATA                   0U
@@ -263,9 +263,9 @@ extern "C" {
   * @{
   */
 /* ########################## HAL_EXTI Config ################################### */
-#define USE_HAL_EXTI_MODULE                     0U
-#define USE_HAL_EXTI_REGISTER_CALLBACKS         0U
-#define USE_HAL_EXTI_USER_DATA                  0U
+#define USE_HAL_EXTI_MODULE                     1U
+#define USE_HAL_EXTI_REGISTER_CALLBACKS         1U
+#define USE_HAL_EXTI_USER_DATA                  1U
 /**
   * @}
   */

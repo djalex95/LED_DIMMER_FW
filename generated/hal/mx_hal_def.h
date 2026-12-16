@@ -28,8 +28,10 @@ extern "C" {
 #include "mx_def.h"
 #include "stm32_hal.h"
 #include "mx_adc1.h"
+#include "mx_adc2.h"
 #include "mx_cortex_mpu.h"
 #include "mx_cortex_nvic.h"
+#include "mx_dac1.h"
 #include "mx_fdcan1.h"
 #include "mx_gpio_default.h"
 #include "mx_i2c1.h"
@@ -55,6 +57,12 @@ extern "C" {
     ************************************************************* */
 
   /* *************************************************************
+    ADC2: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_adc2_init
+    ************************************************************* */
+
+  /* *************************************************************
     Cortex_MPU: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_cortex_mpu_init
@@ -64,6 +72,12 @@ extern "C" {
     Cortex_NVIC: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_cortex_nvic_init
+    ************************************************************* */
+
+  /* *************************************************************
+    DAC1: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_dac1_init
     ************************************************************* */
 
   /* *************************************************************
@@ -137,6 +151,12 @@ extern "C" {
     ************************************************************* */
 
   /* *************************************************************
+    ADC2: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_adc2_deinit
+    ************************************************************* */
+
+  /* *************************************************************
     Cortex_MPU: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_cortex_mpu_deinit
@@ -146,6 +166,12 @@ extern "C" {
     Cortex_NVIC: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_cortex_nvic_deinit
+    ************************************************************* */
+
+  /* *************************************************************
+    DAC1: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_dac1_deinit
     ************************************************************* */
 
   /* *************************************************************
@@ -213,9 +239,45 @@ extern "C" {
     ************************************************************* */
 
   /* *************************************************************
+    ADC2: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_adc2_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
+    DAC1: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_dac1_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
     FDCAN1: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_fdcan1_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
+    gpio_default / EXTI8: No EXTI software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_gpio_default_exti8_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
+    gpio_default / EXTI9: No EXTI software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_gpio_default_exti9_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
+    gpio_default / EXTI13: No EXTI software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_gpio_default_exti13_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
+    gpio_default / EXTI2: No EXTI software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_gpio_default_exti2_gethandle
     ************************************************************* */
 
   /* *************************************************************

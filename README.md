@@ -1,6 +1,8 @@
-# LED-Dimmer · Firmware für Rev. 0.5
+# LED-Dimmer · Rev. 0.6.1
 
-**Rev. 0.6.1** Auf diesem Branch gibt es zusätzlich den [eigenständigen SWD-Diagnosebuild](docs/REV061_PROBE.md) mit gesperrten Ausgängen. Alle bisherigen Presets bleiben für Rev. 0.5.
+Auf diesem Branch gehört die [CubeMX2-Konfiguration](LED_Dimmer.ioc2) zu Rev. 0.6.1. Aktuell ist nur der [SWD-Diagnosebuild](docs/REV061_PROBE.md) mit gesperrten Ausgängen vorgesehen. Das Preset heißt `rev061_probe`. Für Rev. 0.5 den Branch `nmea-dev` verwenden.
+
+## Referenzstand Rev. 0.5
 
 Stand 16.12.2026. Firmware 0.2.1 und Bootloader 1.2.2 auf `nmea-dev`. TIM8, BTS, ADC, CAN und BLE sind integriert. Die reale Ausgangsstufe muss noch geprüft werden. Der Prototyp startet mit gesperrten Ausgängen. Eine Freigabe kann einen gespeicherten Einschaltwunsch ausführen.
 

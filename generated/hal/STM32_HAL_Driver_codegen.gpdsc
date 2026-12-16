@@ -488,7 +488,7 @@
       <description>STMicroelectronics HAL DAC Init dependencies</description>
       <require condition="HAL CORE GPIO DMA Init"/>
       <require condition="HAL System Init"/>
-      <require Cclass="Device" Cgroup="STM32 LL" Csub="DAC"/>
+      <require Cclass="Device" Cgroup="STM32 HAL" Csub="DAC"/>
     </condition>
     <condition id="HAL CORE GPIO Init and OPAMP">
       <description>STMicroelectronics HAL OPAMP Init dependencies</description>
@@ -533,7 +533,7 @@
     <condition id="System files">
       <description>System files for codegen</description>
       <require Cclass="Device" Cgroup="STM32 HAL" Csub="CORTEX"/>
-      <require Cclass="Device" Cgroup="STM32 LL" Csub="EXTI"/>
+      <require Cclass="Device" Cgroup="STM32 HAL" Csub="EXTI"/>
       <require Cclass="Device" Cgroup="STM32 HAL" Csub="PWR"/>
       <require Cclass="Device" Cgroup="STM32 HAL" Csub="RCC"/>
     </condition>
@@ -559,6 +559,8 @@
       <files>
         <file category="source" name="mx_adc1.c" />
         <file category="header" name="mx_adc1.h" />
+        <file category="source" name="mx_adc2.c" />
+        <file category="header" name="mx_adc2.h" />
       </files>
     </component>
     <component generator="stm32c5xx_hal_mx2codegen" Cclass="Device" Cgroup="STM32CubeMX2 Config" Csub="CORE"   Cversion="2.1.0" condition="HAL Generated code">
@@ -581,6 +583,13 @@
       <files>
         <file category="source" name="mx_cortex_nvic.c" />
         <file category="header" name="mx_cortex_nvic.h" />
+      </files>
+    </component>
+    <component generator="stm32c5xx_hal_mx2codegen" Cclass="Device" Cgroup="STM32CubeMX2 Config" Csub="DAC"   Cversion="2.1.0" condition="HAL CORE GPIO DMA Init and DAC">
+      <description>TO BE DEFINED</description>
+      <files>
+        <file category="source" name="mx_dac1.c" />
+        <file category="header" name="mx_dac1.h" />
       </files>
     </component>
     <component generator="stm32c5xx_hal_mx2codegen" Cclass="Device" Cgroup="STM32CubeMX2 Config" Csub="FDCAN"   Cversion="2.1.0" condition="HAL CORE GPIO Init and FDCAN">

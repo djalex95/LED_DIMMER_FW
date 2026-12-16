@@ -1,5 +1,9 @@
 # Arbeitsstand LED_DIMMER_FW
 
+## Rev. 0.6.1 · feature/rev-0.6.1
+
+[CubeMX2](LED_Dimmer.ioc2) und generierte HAL-Dateien sind für die neue Platine eingerichtet. Zwei Exporte mit CubeMX2 1.2.0 ergaben identische GPIO-, ADC-, DAC- und Taktdateien. Der [SWD-Diagnosebuild](docs/REV061_PROBE.md) verwendet die generierten Initialisierungen und zählt EXTI-Flanken. Lastbetrieb, Bootloader und Updateweg für diese Revision bleiben offen. Die älteren Abschnitte dokumentieren Rev. 0.5 und die Planung der Umstellung.
+
 Stand 15.12.2026. Abgleich mit dem lokalen Quellstand. Die README beschreibt teilweise noch den früheren Stand ohne Leistungstreiber und BLE. Hardwaretests sind nur dort bestätigt, wo ausdrücklich vermerkt.
 
 ## Stand 16.12.2026 – Debug-UART und Firmware-Auswahl

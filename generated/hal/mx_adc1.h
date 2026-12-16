@@ -30,21 +30,21 @@ extern "C" {
 /* Exported types ------------------------------------------------------------*/
 /* Exported constants --------------------------------------------------------*/
 
-/** Primary aliases for ADC1_IN11 pin */
-#define IS_B_PORT                             HAL_GPIOC
-#define IS_B_PIN                              HAL_GPIO_PIN_3
-
-/** Primary aliases for ADC1_IN10 pin */
-#define IS_A_PORT                             HAL_GPIOC
-#define IS_A_PIN                              HAL_GPIO_PIN_2
+/** Primary aliases for ADC1_IN8 pin */
+#define VIN1_ADC_PORT                         HAL_GPIOC
+#define VIN1_ADC_PIN                          HAL_GPIO_PIN_0
 
 /** Primary aliases for ADC1_IN9 pin */
 #define VIN2_ADC_PORT                         HAL_GPIOC
 #define VIN2_ADC_PIN                          HAL_GPIO_PIN_1
 
-/** Primary aliases for ADC1_IN8 pin */
-#define VIN1_ADC_PORT                         HAL_GPIOC
-#define VIN1_ADC_PIN                          HAL_GPIO_PIN_0
+/** Primary aliases for ADC1_IN10 pin */
+#define I_SENSE_1_PORT                        HAL_GPIOC
+#define I_SENSE_1_PIN                         HAL_GPIO_PIN_2
+
+/** Primary aliases for ADC1_IN11 pin */
+#define I_SENSE_2_PORT                        HAL_GPIOC
+#define I_SENSE_2_PIN                         HAL_GPIO_PIN_3
 
 /* Exported macros -----------------------------------------------------------*/
 /* Exported variables --------------------------------------------------------*/

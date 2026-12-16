@@ -99,14 +99,14 @@ hal_adc_handle_t *mx_adc1_init(void)
   /**
     [GPIO Pin] ------> [Signal Name] ------> [Labels]
 
-       PC3     ------>   ADC1_IN11   ------>  IS_B
-       PC2     ------>   ADC1_IN10   ------>  IS_A
-       PC1     ------>   ADC1_IN9   ------>  VIN2_ADC
        PC0     ------>   ADC1_IN8   ------>  VIN1_ADC
+       PC1     ------>   ADC1_IN9   ------>  VIN2_ADC
+       PC2     ------>   ADC1_IN10   ------>  I_SENSE_1
+       PC3     ------>   ADC1_IN11   ------>  I_SENSE_2
     **/
   gpio_config.mode        = HAL_GPIO_MODE_ANALOG;
   gpio_config.pull        = HAL_GPIO_PULL_NO;
-  HAL_GPIO_Init(HAL_GPIOC, IS_B_PIN | IS_A_PIN | VIN2_ADC_PIN | VIN1_ADC_PIN, &gpio_config);
+  HAL_GPIO_Init(HAL_GPIOC, VIN1_ADC_PIN | VIN2_ADC_PIN | I_SENSE_1_PIN | I_SENSE_2_PIN, &gpio_config);
 
   return &hADC1;
 }
@@ -116,7 +116,7 @@ void mx_adc1_deinit(void)
   (void)HAL_ADC_DeInit(&hADC1);
 
   /* De-initialize all GPIOC pins associated with ADC1 */
-  HAL_GPIO_DeInit(HAL_GPIOC, VIN1_ADC_PIN | VIN2_ADC_PIN | IS_A_PIN | IS_B_PIN);
+  HAL_GPIO_DeInit(HAL_GPIOC, VIN1_ADC_PIN | VIN2_ADC_PIN | I_SENSE_1_PIN | I_SENSE_2_PIN);
 }
 
 hal_adc_handle_t *mx_adc1_gethandle(void)
