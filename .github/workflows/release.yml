@@ -4,7 +4,7 @@
 # Trigger: push of a tag v<application version>, e.g. v0.2.0. The tag must match
 # app/include/dimmer_version.h, otherwise the run fails before building.
 # Manual run (Actions tab, "Run workflow"): builds a test release and keeps the files
-# as workflow artifact only (no GitHub release, version strings with "-dev").
+# as workflow artifact only. Both manual and tagged builds include Release and Debug.
 #
 # The CubeMX2 export refers to the ST packs by relative path
 # (../../../../AppData/Local/stm32cube/packs, see cmake/components.cmake), so the
@@ -96,23 +96,34 @@ jobs:
           cmake --build build/host
           ctest --test-dir build/host --output-on-failure
 
-      - name: Build application and bootloader
+      - name: Build and verify Release and Debug
         working-directory: ${{ env.FW_DIR }}
         env:
           LOCALAPPDATA: ${{ github.workspace }}/a/AppData/Local
         run: |
-          release=OFF
-          [ "$GITHUB_REF_TYPE" = tag ] && release=ON
-          arm-none-eabi-gcc --version | head -1
-          cmake --preset boot_app -DPython3_EXECUTABLE="$(which python3)" -DDIMMER_RELEASE=$release
-          cmake --build build/boot_app --target dimmer_release
-          arm-none-eabi-size build/boot_app/LED_Dimmer.elf build/boot_app/bootloader/DimmerBoot.elf
+          set -euo pipefail
+          arm-none-eabi-gcc --version
+          for variant in release debug; do
+            dir="build/ci-$variant"
+            if [ "$variant" = release ]; then
+              release=ON
+              uart=OFF
+            else
+              release=OFF
+              uart=ON
+            fi
+            cmake --preset boot_app -B "$dir" -DPython3_EXECUTABLE="$(which python3)" \
+              -DDIMMER_RELEASE="$release" -DDIMMER_DEBUG_UART="$uart"
+            cmake --build "$dir" --target dimmer_release
+            arm-none-eabi-size "$dir/LED_Dimmer.elf" "$dir/bootloader/DimmerBoot.elf"
+          done
+          python3 tools/ci/collect_variants.py build
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: LED_Dimmer_v${{ steps.version.outputs.app }}_boot-v${{ steps.version.outputs.boot }}
-          path: ${{ env.FW_DIR }}/build/boot_app/release/*
+          path: ${{ env.FW_DIR }}/build/publish/*
 
       - name: Publish GitHub release
         if: github.ref_type == 'tag'
@@ -120,6 +131,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         working-directory: ${{ env.FW_DIR }}
         run: |
-          notes="Application ${{ steps.version.outputs.app }}, bootloader ${{ steps.version.outputs.boot }}. Files and flashing: docs/RELEASE.md."
-          gh release create "$GITHUB_REF_NAME" build/boot_app/release/* \
+          notes="Application ${{ steps.version.outputs.app }}, bootloader ${{ steps.version.outputs.boot }}. Standard files are Release (UART off). Files with -dev are Debug (UART on). See docs/RELEASE.md."
+          gh release create "$GITHUB_REF_NAME" build/publish/* \
             --repo "$GITHUB_REPOSITORY" --title "LED Dimmer $GITHUB_REF_NAME" --notes "$notes" --verify-tag

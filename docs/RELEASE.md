@@ -1,6 +1,6 @@
 # Versionen und Releases
 
-Stand 2026-12-05.
+Stand 16.12.2026.
 
 ## Versionen
 
@@ -37,11 +37,20 @@ CMake liest die Zahlen über [`version.cmake`](../version.cmake), `review/verify
 liest sie direkt aus dem Header. Die sechs `#define`-Zeilen deshalb in dieser Form
 lassen.
 
-**Release- und Testbuilds:** Nur der Release-Workflow baut mit `DIMMER_RELEASE=ON`.
-Alle anderen Builds (VS Code, verify.ps1, manueller Workflow-Lauf) hängen `-dev` an
-die Versionstexte (`0.2.0-dev`, `boot 1.1.0-dev`) und an die Dateinamen, damit ein
-Testbuild nie mit einem Release verwechselt wird. Die Zahlen (Manifest, INFO) sind
-in beiden Fällen gleich.
+## Release und Debug
+
+GitHub Actions baut bei einem Tag und beim manuellen Start beide Varianten in getrennten Verzeichnissen. Beide tragen im Manifest und in INFO dieselbe Versionsnummer.
+
+| Variante | Update-Datei | J11 | Verzeichnis |
+|---|---|---|---|
+| Release | `LED_Dimmer_app_v<A>.ldimg` | aus | `build/ci-release` |
+| Debug | `LED_Dimmer_app_v<A>-dev.ldimg` | aktiv | `build/ci-debug` |
+
+`DIMMER_RELEASE=ON` hat Vorrang vor der UART-Option. Der Debug-Build verwendet `DIMMER_RELEASE=OFF` und `DIMMER_DEBUG_UART=ON`. Der Bootloader ist in beiden Varianten separat enthalten. Beim App-Update bleibt der installierte Bootloader unverändert.
+
+`python tools/ci/collect_variants.py build` überprüft die beiden Update-Dateien auf Versionskennung und UART-Banner, kontrolliert die Prüfsummen und erzeugt `build/publish` mit einer gemeinsamen `SHA256SUMS.txt`. Das Wort `debug` im Namen der Symbol-ZIP bezeichnet die enthaltenen ELF- und Map-Dateien. Die Build-Variante ist am Versionszusatz `-dev` erkennbar.
+
+Die aktualisierte Fuellstandsensor-App bietet Debug-Images nur im Entwicklermodus an. Release bleibt vorausgewählt und bestimmt den automatischen Versionshinweis. Ältere App-Versionen können beide Dateien anzeigen. Die Kennung dient der Auswahl und ist keine kryptografische Signatur.
 
 ## Release-Dateien
 
@@ -88,7 +97,7 @@ Flashen mit STM32CubeProgrammer (ST-Link): siehe [FLASHING.md](FLASHING.md). Die
    Passt der Tag nicht zur App-Version im Header, bricht er vor dem Bauen ab.
 
 Ein **Testlauf ohne Release** geht über GitHub → Actions → Release → „Run workflow“:
-die Dateien (mit `-dev`) liegen danach als Artefakt am Workflow-Lauf.
+beide Varianten liegen danach als gemeinsames Artefakt am Workflow-Lauf.
 
 ## Was der Workflow macht
 
@@ -111,6 +120,4 @@ Die Packs kommen vom öffentlichen ST-Pack-Server, dessen Adresse in den `.pdsc`
 der Packs steht (`tools/ci/fetch_packs.sh`). Neue Pack-Versionen nach einem
 Cube-Update in `tools/ci/packs.txt` nachtragen.
 
-**Noch nicht auf GitHub gelaufen** (Stand 2026-12-05): Pack-Download und
-Toolchain-Download konnten nur bis zur Adresse geprüft werden. Alle übrigen Schritte
-liefen in einer gleich aufgebauten Linux-Umgebung (GCC 13.2) durch.
+Beide Varianten und die Zusammenstellung der Dateien wurden lokal unter Windows geprüft. Ein Lauf der geänderten GitHub Action steht noch aus.

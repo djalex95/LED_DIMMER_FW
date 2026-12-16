@@ -2,6 +2,23 @@
 
 Stand 15.12.2026. Abgleich mit dem lokalen Quellstand. Die README beschreibt teilweise noch den früheren Stand ohne Leistungstreiber und BLE. Hardwaretests sind nur dort bestätigt, wo ausdrücklich vermerkt.
 
+## Stand 16.12.2026 – Debug-UART und Firmware-Auswahl
+
+- Die [Debug-Konsole](docs/DEBUG_UART.md) benötigt einen Debug-Build. 256 Byte Empfangspuffer, automatischer Neustart bei RX-Fehlern und nach 350 ms ohne TX-Fortschritt. `trace` hat Zeitlimits. `stat` zeigt Fehler und Neustarts. Nach `RX error` einmal Enter drücken.
+- Der [Release-Workflow](docs/RELEASE.md) baut Release und Debug für App und Bootloader. Die Debug-Dateien tragen `-dev`. Die Fuellstandsensor-App zeigt diese im Entwicklermodus zusätzlich an. Lokale Dateien werden ebenfalls geprüft. Automatische Updatehinweise beziehen sich auf Release.
+- Firmware-Hosttests je 12/12 in Debug und Release. Beide STM32-Varianten lokal gebaut. Flutter 99/99 einschließlich Umschalten des Entwicklermodus bei ausgewähltem Debug-Image und Einlesen beider realer Update-Dateien. Keine neue Versionsnummer, kein Flashen. GitHub-Lauf, UART-Störung am Gerät und BLE-Update am Dimmer sind noch offen.
+
+## Stand 15.12.2026 – Änderungen nach [Firmware-Review](docs/reviews/REVIEW_FW_2026-12-15.md)
+
+Lokaler Stand für Rev. 0.5 nach Commit `eb46f0d`. App-Version unverändert 0.2.1, Bootloader unverändert. Kein Flashen. Die folgenden Änderungen haben Vorrang vor den älteren Einträgen.
+
+- Die Firmware verwirft wartende EIN- und Reset-Befehle nach Auslösung oder Quittierung. Die Zwei-Schritt-Bedienung bleibt erhalten. Deaktivierte Kanäle verlieren ausstehende LAST-Einschaltwünsche auch beim Start.
+- BLE bleibt bei unklarem EEPROM-Status im Reset. Nach ausgeschöpften I²C-Startversuchen ist ein Neustart erforderlich. SET_PIN bestätigt erst die erfolgreiche Speicherung. Byte 7 von Schlüssel 4 markiert ausstehende Kopplungslöschungen. Solange es gesetzt ist, akzeptiert die frühere Firmware den Datensatz nicht.
+- Rev. 0.5 akzeptiert 0,5–5,0 A je Kanal in 0,1-A-Schritten. Ältere gültige Werte darüber werden beim Laden auf 5 A begrenzt. Die Debugbefehle load und unlock erlauben 100–5000 mA. Low-Light ist eine Helligkeitsangabe. Der Standardwert 5 % entspricht bei CIE rund 0,55 % PWM-Tastgrad und bei linearer Kennlinie 5 % Tastgrad. LAST speichert in beiden Fällen 5 % Helligkeit.
+- **Einschränkung auf Rev. 0.5** Bei 1 kHz dauert der Puls für 5 % CIE-Helligkeit nur rund 5,54 µs. Die Stromüberwachung akzeptiert Proben erst ab 15 µs nach Pulsbeginn. Auf Rev. 0.5 bleibt der Kanal bei fehlender Pulsprobe eingeschaltet. CAN und BLE melden den Strom als unbekannt. Die einstellbare Software-Stromgrenze ist ohne Messwert nicht gewährleistet. Die Änderung gilt nur für den BTS-Treiber. Der INA301 für Rev. 0.6 bleibt unverändert.
+- TIM8 und ADC1 messen den Mittelwert anhand der Zeitstempel über eine vollständige PWM-Periode. Nach AUS/EIN bleibt der Wert bis zur nächsten gültigen Messung unbekannt. Die Spitzenprüfung arbeitet auch ohne gültigen Mittelwert. Sobald der Puls wieder messbar ist, setzt die Überwachung ohne Quittierung wieder ein. Bei ausgefallenem ADC-Burst, zwei gemessenen Stromspitzen über der Grenze oder IS-Sättigung bleibt die Abschaltung nach der Einschalt-Ausblendung aktiv.
+- MSVC-Hosttests Debug und Release je 11/11 bestanden, einschließlich des Ausgangstreibers mit simuliertem TIM8 und ADC. STM32-Build `boot_app` erfolgreich. Die Hardwareprüfung steht aus. Insbesondere DEN während der Ausphase kann die Lastspannung beeinflussen. Bei 200, 1000 und 2000 Hz kurze Pulse, Low-Light, Ausgangsspannung, ADC-Abdeckung, Strommittelwert und Abschaltzeit mit beiden Kanälen je BTS messen. BLE mit EEPROM-Fehler, PIN-Wechsel und unterbrochener Kopplungslöschung am Gerät prüfen.
+
 ## Stand 15.12.2026 – INA301 für Rev. 0.6 vorbereitet
 
 `app/include/ina301_guard.h` und `app/src/ina301_guard.c` sind nur in den Hosttests eingebunden. **Der aktive Prototyp Rev. 0.5 auf `nmea-dev` bleibt unverändert.** App und Bootloader wurden weder umgestellt noch geflasht.
@@ -80,7 +97,7 @@ Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/rev
 
 - Entprellung 30 ms. Kurzer Druck toggelt erst nach Ablauf des Doppelklickfensters, die letzte Nichtnull-Helligkeit bleibt erhalten.
 - Doppeldruck innerhalb 350 ms: einschalten auf 100 %, ohne vorheriges Toggle.
-- Halten ≥ 600 ms aus AUS: Low-Light (Default 5 % lineares Duty, keine Gamma-Korrektur). Halten aus EIN: Rampe über 4 s Gesamtbereich, Richtung wechselt je Haltevorgang, Stopp an Minimum (1 %) bzw. 100 %.
+- Halten ≥ 600 ms aus AUS: Low-Light (Standard 5 % Helligkeit gemäß der gewählten Dimmkennlinie). Halten aus EIN: Rampe über 4 s Gesamtbereich, Richtung wechselt je Haltevorgang, Stopp an Minimum (1 %) bzw. 100 %.
 - Ein zentraler Kanalcontroller besitzt den Zustand; zuletzt angenommener Befehl gewinnt, ein externer SET beendet eine laufende Tasterrampe. Schutzsperren haben Vorrang.
 - [umgesetzt, Host-getestet]
 
@@ -129,8 +146,8 @@ Verbindliche bzw. vom Nutzer bestätigte Vorgaben, zusammengefasst aus `docs/rev
 ## Offene Punkte
 
 1. Leistungstreiber am Muster prüfen. TIM8, BTS und ADC1 sind implementiert. Die Freigabe erfordert standardmäßig nach jedem Reset ein Unlock. Keine Freigabe für gleichzeitige Volllast.
-2. Strommessung kalibrieren. `DIMMER_IS_RSENSE_OHM` ist standardmäßig 1800. `output_stage.h` definiert 32 Sequenzen je Burst, 10 ms Taskperiode und 30 ms Einschalt-Ausblendung. Bei zwei aktiven Kanälen je BTS wird jeder laut Treiberdokumentation nur alle 40 ms ausgewertet. Kurze PWM-Pulse und ungünstigste Abschaltzeit messen.
-3. Schutz prüfen. `supervise()` schaltet nach der Ausblendzeit bei zwei aufeinanderfolgenden Spitzen über der Kanalgrenze oder bei ≥ 3000 mV ab. Die Ausblendung unterdrückt auch die Sättigungsabschaltung. Standard 5 A, konfigurierbar bis 6 A laut `output_config.h`. Obergrenze mit der 5-A-Vorgabe abgleichen. Watchdog und Reset bei anstehendem Fehler prüfen.
+2. Strommessung mit tatsächlicher Bestückung kalibrieren und die oben genannten Hardwaretests durchführen.
+3. Abschaltzeit und Einschalt-Ausblendung von 30 ms überprüfen. Die neue Grenze von 5 A je Kanal ist keine gleichzeitige Volllastfreigabe. Watchdog und Reset bei anstehendem Fehler prüfen.
 4. CAN- und BLE-Updates einschließlich Abbruch und Wiederanlauf testen. Lokale Änderungen an Pairing, Speicherung und Werksreset validieren. Funktion des neuen SW1 separat festlegen.
 5. FreeRTOS rein statisch konfigurieren (IOC2 erlaubt derzeit dynamische Allokation).
 6. Hardwaretests über Debug-UART J11 (115200 8N1): Platine bestückt, Flashen und Debuggen laufen (12.12.); Funktionstests (Taster, LEDs, EEPROM, CAN, Strommessung) stehen aus.

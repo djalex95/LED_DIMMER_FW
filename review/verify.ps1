@@ -38,7 +38,7 @@ try {
     Invoke-Checked 'cmake' @('--build',"$libRoot/build",'--config','Debug')
     Invoke-Checked 'ctest' @('--test-dir',"$libRoot/build",'-C','Debug','--output-on-failure')
     Invoke-Checked $Python @("$fwRoot/bootloader/tests/test_package.py")
-    Invoke-Checked 'cmake' @('-S',"$fwRoot/bootloader",'-B',"$fwRoot/build-bootloader",'-G','Ninja','-DCMAKE_TOOLCHAIN_FILE=arm-toolchain.cmake')
+    Invoke-Checked 'cmake' @('-S',"$fwRoot/bootloader",'-B',"$fwRoot/build-bootloader",'-G','Ninja','-DCMAKE_TOOLCHAIN_FILE=arm-toolchain.cmake','-DCMAKE_BUILD_TYPE=Debug')
     Invoke-Checked 'cmake' @('--build',"$fwRoot/build-bootloader",'-j','6')
     foreach ($variant in @(@('build-target','OFF'),@('build-app-slot','ON'))) {
         Invoke-Checked 'cmake' @('-S',"$fwRoot",'-B',"$fwRoot/$($variant[0])",'-G','Ninja','-DCMAKE_BUILD_TYPE=debug_GCC_STM32C552RET6','-DTOOLCHAIN_FILE=GCC.14.3.1.cmake',"-DDIMMER_BOOT_LAYOUT=$($variant[1])")
