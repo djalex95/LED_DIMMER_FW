@@ -45,6 +45,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "stm32c5xx.h"
+#include "board_otp.h"
 #include <string.h>
 
 #define RX_SIZE 1024u /**< Receive ring size, power of two. */
@@ -355,6 +356,17 @@ static bool load_security(void) {
     store_result r=storage_service_boot(SETTINGS_KEY_BLE,&v);
     info.security_store=(uint8_t)r;
     if(!ble_security_load(r,&v,&security)) return false;
+    if(r!=STORE_OK) {
+        uint32_t pin;
+        uint32_t rev=board_identity(&pin);
+        if(rev && rev!=OTP_DIMMER_REV) return false;
+        if(pin!=OTP_NONE) {
+            for(unsigned i=BLE_PIN_LENGTH;i>0;--i) {
+                security.pin[i-1]=(char)('0'+pin%10u);
+                pin/=10u;
+            }
+        }
+    }
     if(r!=STORE_OK && !commit_security(&security)) return false;
     info.pin_default=ble_security_pin_is_default(&security);
     security_apply=true;
