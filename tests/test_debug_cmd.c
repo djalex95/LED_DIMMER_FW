@@ -186,9 +186,9 @@ int main(void) {
     expect_limit("load 1 50",DEBUG_CMD_LOAD,0,50,DEBUG_LOAD_DEFAULT_MA);
     expect_limit("load 4 0",DEBUG_CMD_LOAD,3,0,DEBUG_LOAD_DEFAULT_MA);
     expect_limit("load 2 100 500",DEBUG_CMD_LOAD,1,100,500);
-    expect_limit("load 2 100 6000",DEBUG_CMD_LOAD,1,100,6000);
+    expect_limit("load 2 100 5000",DEBUG_CMD_LOAD,1,100,5000);
     expect_limit("load off",DEBUG_CMD_LOAD,-1,0,0);
-    expect_limit("load 2 100 6001",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("load 2 100 5001",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("load 2 100 99",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("load 2 101",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("load 5 50",DEBUG_CMD_BAD_ARGS,-1,0,0);
@@ -198,12 +198,12 @@ int main(void) {
     /* unlock */
     expect_limit("unlock 1",DEBUG_CMD_UNLOCK,0,0,0);
     expect_limit("UNLOCK 4 2500",DEBUG_CMD_UNLOCK,3,0,2500);
-    expect_limit("unlock 2 6000",DEBUG_CMD_UNLOCK,1,0,6000);
+    expect_limit("unlock 2 5000",DEBUG_CMD_UNLOCK,1,0,5000);
     expect_limit("unlock",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("unlock 0",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("unlock 5",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("unlock 1 99",DEBUG_CMD_BAD_ARGS,-1,0,0);
-    expect_limit("unlock 1 6001",DEBUG_CMD_BAD_ARGS,-1,0,0);
+    expect_limit("unlock 1 5001",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("unlock 1 off",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("unlock 1 1000 x",DEBUG_CMD_BAD_ARGS,-1,0,0);
     expect_limit("pwm 1 50",DEBUG_CMD_PWM,0,50,0);

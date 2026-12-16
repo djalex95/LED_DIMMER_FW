@@ -15,9 +15,9 @@ if(DIMMER_RELEASE)
 endif()
 # Debug UART console on J11 (USART2, docs/DEBUG_UART.md): bring-up aid, never in a release.
 option(DIMMER_DEBUG_UART "Debug UART console (app) and start lines (bootloader); ignored for releases" ON)
-if(DIMMER_DEBUG_UART AND NOT DIMMER_RELEASE)
+if(DIMMER_DEBUG_UART AND DIMMER_DEBUG_BUILD)
  target_compile_definitions(LED_Dimmer PRIVATE DIMMER_DEBUG_UART=1)
- target_sources(LED_Dimmer PRIVATE "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_console.c" "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_cmd.c")
+ target_sources(LED_Dimmer PRIVATE "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_console.c" "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_uart.c" "${CMAKE_CURRENT_LIST_DIR}/app/src/debug_cmd.c")
 endif()
 # Sense resistor R18/R20 of the BTS7020 IS pins (Rev 0.6: 1800, prototype 1 with 1500).
 set(DIMMER_IS_RSENSE_OHM 1800 CACHE STRING "Sense resistor R18/R20 in ohm (current measurement)")

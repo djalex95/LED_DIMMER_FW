@@ -268,9 +268,9 @@ static void test_config(void) {
     on_off_mask=0;
     /* hardware trip current: highest channel + 1 A, 2.5..9.5 A, not settable */
     const uint8_t gh[]={0x2B,0x4D}; assert(req(19,gh,2)==5 && resp[0]==0xAB && resp[2]==BLE_OK && get16(resp+3)==6000);
-    const uint8_t th[]={0x21,0x4C,0x01,BLE_CFG_ENABLED,0xF4,0x01,0x1C,0x25}; assert(req(19,th,8)==9 && resp[2]==BLE_OK && trip[1]==9500);
-    assert(req(19,gh,2)==5 && get16(resp+3)==9500);                                                  /* capped at 9.5 A */
-    trip[1]=7300; assert(req(19,gh,2)==5 && get16(resp+3)==8300);
+    const uint8_t th[]={0x21,0x4C,0x01,BLE_CFG_ENABLED,0xF4,0x01,0x1C,0x25}; assert(req(19,th,8)==3 && resp[2]==BLE_INVALID);
+    assert(req(19,gh,2)==5 && get16(resp+3)==6000);                                                  /* unchanged */
+    trip[1]=5000; assert(req(19,gh,2)==5 && get16(resp+3)==6000);
     for(unsigned i=0;i<DIMMER_CHANNELS;i++) trip[i]=500;
     assert(req(19,gh,2)==5 && get16(resp+3)==2500);                                                  /* at least 2.5 A */
     for(unsigned i=0;i<DIMMER_CHANNELS;i++) trip[i]=5000;
@@ -312,7 +312,7 @@ static void test_config(void) {
     const uint8_t b5[]={0x21,0x43,0x00,0x01,0x63,0x00,0x88,0x13}; assert(req(19,b5,8)==3 && resp[2]==BLE_INVALID);
     const uint8_t b6[]={0x21,0x43,0x04,0x01,0xF4,0x01,0x88,0x13}; assert(req(19,b6,8)==3 && resp[2]==BLE_INVALID);
     assert(req(19,b6,7)==3 && resp[2]==BLE_BAD_LENGTH);
-    const uint8_t ok6[]={0x21,0x44,0x00,0x01,0xF4,0x01,0x70,0x17}; assert(req(19,ok6,8)==9 && resp[2]==BLE_OK); /* 6000 */
+    const uint8_t over6[]={0x21,0x44,0x00,0x01,0xF4,0x01,0x70,0x17}; assert(req(19,over6,8)==3 && resp[2]==BLE_INVALID); /* 6000 */
     /* name: needs more than 19 bytes for 19 characters */
     const uint8_t gn[]={0x22,0x45};
     assert(req(19,gn,2)==3 && resp[2]==BLE_TOO_LONG);
@@ -395,8 +395,11 @@ static void test_output_config(void) {
     bad=v; bad.data[20]=0x07; assert(!output_config_decode(&bad,&back));                        /* control character */
     bad=v; memset(bad.data+20,'A',10); assert(output_config_decode(&bad,&back) && !strcmp(back.names[1],"AAAAAAAAAA"));
     c.names[2][0]=0x1F; c.names[2][1]=0; assert(!output_config_encode(&c,&v)); c.names[2][0]=0;
-    c.trip_ma[2]=400; assert(!output_config_encode(&c,&v)); c.trip_ma[2]=9500; assert(output_config_encode(&c,&v));
-    assert(output_config_trip_valid(500) && output_config_trip_valid(9500) && !output_config_trip_valid(9600) && !output_config_trip_valid(550));
+    c.trip_ma[2]=400; assert(!output_config_encode(&c,&v)); c.trip_ma[2]=9500; assert(!output_config_encode(&c,&v));
+    v.data[4]=0x1C; v.data[5]=0x25;
+    assert(output_config_decode(&v,&back) && back.trip_ma[2]==5000 && !strcmp(back.names[0],"Salon"));
+    v.data[4]++; assert(!output_config_decode(&v,&back));
+    assert(output_config_trip_valid(500) && output_config_trip_valid(5000) && !output_config_trip_valid(5100) && !output_config_trip_valid(9500) && !output_config_trip_valid(9600) && !output_config_trip_valid(550));
     assert(output_config_name_valid("",0) && output_config_name_valid("1234567890",10) && !output_config_name_valid("12345678901",11) && !output_config_name_valid("a\x7F",2));
 }
 static void test_curve(void) {

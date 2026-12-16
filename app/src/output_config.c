@@ -56,7 +56,12 @@ bool output_config_decode(const settings_value *v, output_config *c) {
     if(!(v->schema==1u && v->length==n+1u) && !(v->schema==2u && v->length==n+4u) &&
        !(v->schema==3u && v->length==n+7u) && !(v->schema==OUTPUT_CONFIG_SCHEMA && v->length==SCHEMA4_LENGTH)) return false;
     output_config out; output_config_default(&out);
-    for(unsigned i=0;i<DIMMER_CHANNELS;i++) out.trip_ma[i]=get16(v->data+2u*i);
+    for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
+        uint16_t ma=get16(v->data+2u*i);
+        /* Preserve valid legacy records without accepting oversized new requests. */
+        if(ma>9500u || ma%OUTPUT_TRIP_STEP_MA) return false;
+        out.trip_ma[i]=ma>OUTPUT_TRIP_MAX_MA ? OUTPUT_TRIP_MAX_MA : ma;
+    }
     const uint8_t *d=v->data+n;
     if(v->schema==OUTPUT_CONFIG_SCHEMA) {
         if(d[1]&0x70u) return false;

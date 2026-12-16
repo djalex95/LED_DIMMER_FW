@@ -7,7 +7,7 @@
  * - TX: ring buffer (2 KiB) sent with HAL_UART_Transmit_IT(); a full buffer drops the
  *   whole line and counts it, it never blocks. All output is produced by the console
  *   task itself, other tasks are only observed (state snapshots, pins).
- * - RX: one byte at a time with HAL_UART_Receive_IT() into a small ring buffer.
+ * - RX: one byte at a time with HAL_UART_Receive_IT() into a 256-byte ring (debug_uart.c).
  * - USART2 interrupt at the lowest priority (15), masked by FreeRTOS critical sections.
  * - Console task (priority 1, below storage/CAN/control): start banner, line input,
  *   commands (debug_cmd.c), event log (buttons, channel states, storage, CAN) and an
@@ -41,7 +41,7 @@
 #include "factory_reset.h"
 #include "storage_service.h"
 #include "settings_store.h"
-#include "mx_usart2.h"
+#include "debug_uart.h"
 #include "output_stage.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -61,11 +61,7 @@
 /** @brief "load" switches off automatically after this time. */
 #define LOAD_TIMEOUT_MS 60000u
 
-#define TX_SIZE 2048u /**< TX ring size, power of two. */
-#define RX_SIZE 64u   /**< RX ring size, power of two. */
-
-/** @brief Counters for the debugger and "stat". */
-volatile uint32_t dimmer_debug_tx_dropped, dimmer_debug_rx_lost;
+static uint32_t trace_timeouts;
 /* CAN runtime counters (can_runtime.c). */
 extern volatile uint32_t dimmer_can_rx_dropped, dimmer_can_hw_lost, dimmer_can_bus_offs, dimmer_can_reply_mismatch;
 /* Control task (dimmer_runtime.c). */
@@ -73,35 +69,9 @@ extern volatile uint32_t dimmer_control_cycles;
 extern volatile store_result dimmer_storage_status;
 extern volatile uint32_t dimmer_storage_saves;
 
-static hal_uart_handle_t *uart;
-static uint8_t tx_buf[TX_SIZE];
-static volatile uint32_t tx_head, tx_tail, tx_busy; /* free-running indices; tx_busy = bytes in flight */
-static uint8_t rx_byte, rx_buf[RX_SIZE];
-static volatile uint32_t rx_head, rx_tail;
-static volatile bool rx_armed;
-
 static StaticTask_t console_tcb;
 static StackType_t console_stack[768];
 
-/** @brief Starts the next transmission if the UART is idle. Caller holds a critical section or runs in the ISR. */
-static void kick(void) {
-    if(tx_busy || tx_head==tx_tail) return;
-    uint32_t start=tx_tail&(TX_SIZE-1u), len=tx_head-tx_tail;
-    if(len>TX_SIZE-start) len=TX_SIZE-start; /* contiguous part; the rest follows */
-    if(HAL_UART_Transmit_IT(uart,&tx_buf[start],len)==HAL_OK) tx_busy=len;
-}
-/** @brief Queues @p len bytes; drops all of them if they do not fit. */
-static void put(const char *s, size_t len) {
-    if(!uart || !len) return;
-    taskENTER_CRITICAL();
-    if(len>TX_SIZE-(tx_head-tx_tail)) dimmer_debug_tx_dropped++;
-    else {
-        for(size_t i=0;i<len;i++) tx_buf[(tx_head+i)&(TX_SIZE-1u)]=(uint8_t)s[i];
-        tx_head+=(uint32_t)len;
-        kick();
-    }
-    taskEXIT_CRITICAL();
-}
 /** @brief printf to the console (one line up to 191 characters, longer output is cut). */
 static void out(const char *fmt, ...) __attribute__((format(printf,1,2)));
 static void out(const char *fmt, ...) {
@@ -111,33 +81,8 @@ static void out(const char *fmt, ...) {
     int n=vsnprintf(line,sizeof line,fmt,ap);
     va_end(ap);
     if(n<0) return;
-    put(line,(size_t)n<sizeof line ? (size_t)n : sizeof line-1u);
+    debug_uart_put(line,(size_t)n<sizeof line ? (size_t)n : sizeof line-1u);
 }
-
-/** @brief HAL: TX part done, continue with the next part. */
-void HAL_UART_TxCpltCallback(hal_uart_handle_t *h) {
-    if(h!=uart) return;
-    tx_tail+=tx_busy; tx_busy=0;
-    kick();
-}
-/** @brief HAL: one byte received; store it and wait for the next. */
-void HAL_UART_RxCpltCallback(hal_uart_handle_t *h, uint32_t size, hal_uart_rx_event_types_t event) {
-    (void)event;
-    if(h!=uart) return;
-    if(size==1u) {
-        if(rx_head-rx_tail<RX_SIZE) { rx_buf[rx_head&(RX_SIZE-1u)]=rx_byte; rx_head++; }
-        else dimmer_debug_rx_lost++;
-    }
-    rx_armed=HAL_UART_Receive_IT(uart,&rx_byte,1)==HAL_OK;
-}
-/** @brief HAL: line error (overrun, framing, noise); the task re-arms reception. */
-void HAL_UART_ErrorCallback(hal_uart_handle_t *h) {
-    if(h!=uart) return;
-    dimmer_debug_rx_lost++;
-    rx_armed=false;
-}
-/** @brief USART2 interrupt (lowest priority). */
-void USART2_IRQHandler(void) { if(uart) HAL_UART_IRQHandler(uart); }
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -258,6 +203,9 @@ static void stat(void) {
     }
     out("Debug UART: TX dropped %lu, RX lost %lu, ADC overruns repeated %lu\r\n",(unsigned long)dimmer_debug_tx_dropped,
         (unsigned long)dimmer_debug_rx_lost,(unsigned long)output_stage_adc_overruns());
+    out("UART errors TX %lu RX %lu, restarts TX %lu RX %lu, trace timeouts %lu\r\n",
+        (unsigned long)debug_tx_errors,(unsigned long)debug_rx_errors,
+        (unsigned long)debug_tx_restarts,(unsigned long)debug_rx_restarts,(unsigned long)trace_timeouts);
     channels();
 }
 /** @brief "adc". */
@@ -461,17 +409,30 @@ static uint32_t trace_buf[TRACE_MAX_SAMPLES];
 static void supervise(uint32_t *last_ms) {
     if((uint32_t)(now_ms()-*last_ms)<10u) return;
     *last_ms=now_ms();
+    debug_uart_poll(*last_ms);
     load_poll();
 }
 /** @brief Free TX space put_wait() leaves for messages of the supervision (trip reports). */
 #define TX_RESERVE 256u
 /** @brief Waits until @p len bytes (plus TX_RESERVE) fit into the TX ring, then queues them. @return false if 'q' or Ctrl+C was received. */
 static bool put_wait(const char *s, size_t len, uint32_t *last_ms) {
-    while(TX_SIZE-(tx_head-tx_tail)<len+TX_RESERVE) { vTaskDelay(1); supervise(last_ms); }
-    put(s,len);
-    bool abort=false;
-    while(rx_tail!=rx_head) { char c=(char)rx_buf[rx_tail&(RX_SIZE-1u)]; rx_tail++; if(c=='q' || c=='Q' || c==0x03) abort=true; }
-    return !abort;
+    uint32_t start=now_ms(),restarts=debug_tx_restarts;
+    for(;;) {
+        for(unsigned i=0;i<DEBUG_RX_SIZE;i++) {
+            int c=debug_uart_read();
+            if(c==DEBUG_UART_EMPTY) break;
+            if(c==DEBUG_UART_LOST || c=='q' || c=='Q' || c==3) return false;
+        }
+        if(debug_tx_restarts!=restarts || now_ms()-start>=500u) {
+            trace_timeouts++;
+            return false;
+        }
+        if(debug_uart_free()>=len+TX_RESERVE) break;
+        vTaskDelay(1);
+        supervise(last_ms);
+    }
+    debug_uart_put(s,len);
+    return true;
 }
 /** @brief printf variant of put_wait() (one line up to 191 characters). */
 static bool out_wait(uint32_t *last_ms, const char *fmt, ...) __attribute__((format(printf,2,3)));
@@ -519,10 +480,11 @@ static void trace_cmd(int ch, uint32_t ms, uint32_t us) {
     const uint32_t cyc_us=SystemCoreClock/1000000u, duration=ms*1000u;
     uint32_t n=0, next=0, elapsed=0, last_poll=now_ms(), overruns=output_stage_adc_overruns();
     const char *end="duration";
-    uint32_t c0=DWT->CYCCNT;
+    uint32_t c0=DWT->CYCCNT, start_ms=now_ms();
     for(;;) {
         elapsed=(DWT->CYCCNT-c0)/cyc_us;
         if(elapsed>=duration) break;
+        if(now_ms()-start_ms>=ms+100u) { trace_timeouts++; end="clock_timeout"; break; }
         if(n>=TRACE_MAX_SAMPLES) { end="buffer_full"; break; }
         supervise(&last_poll);
         if(us && elapsed<next) { if(next-elapsed>=2000u) vTaskDelay(1); continue; }
@@ -636,7 +598,7 @@ static void execute(const char *line) {
         static const char level[]={'?','A','B','C'};
         load_stop("factory reset");
         out("Factory reset %c: removing settings, then restart...\r\n",level[c.value&3u]);
-        for(unsigned i=0;i<20u && tx_head!=tx_tail;i++) vTaskDelay(pdMS_TO_TICKS(5));
+        for(unsigned i=0;i<20u && debug_uart_free()!=DEBUG_TX_SIZE;i++) vTaskDelay(pdMS_TO_TICKS(5));
         if(!storage_service_factory_reset(factory_reset_keys((factory_level)c.value))) { out("Factory reset refused (storage not usable or busy)\r\n"); break; }
         for(unsigned i=0;i<100u;i++) vTaskDelay(pdMS_TO_TICKS(10)); /* the storage task restarts the MCU */
         out("Factory reset failed: %s\r\n",store_text(storage_service_factory_result()));
@@ -651,7 +613,7 @@ static void execute(const char *line) {
     case DEBUG_CMD_RESET: {
         load_stop("reset");
         out("Restarting...\r\n");
-        for(unsigned i=0;i<20u && tx_head!=tx_tail;i++) vTaskDelay(pdMS_TO_TICKS(5));
+        for(unsigned i=0;i<20u && debug_uart_free()!=DEBUG_TX_SIZE;i++) vTaskDelay(pdMS_TO_TICKS(5));
         NVIC_SystemReset();
         break;
     }
@@ -664,12 +626,24 @@ static void execute(const char *line) {
 static void input(void) {
     static debug_line editor={.browse=-1};
     static char cmd[DEBUG_CMD_MAX_LINE+1u], echo[DEBUG_LINE_ECHO_MAX];
-    while(rx_tail!=rx_head) {
-        char ch=(char)rx_buf[rx_tail&(RX_SIZE-1u)];
-        rx_tail++;
+    static bool discard;
+    for(unsigned i=0;i<DEBUG_RX_SIZE;i++) {
+        int byte=debug_uart_read();
+        if(byte==DEBUG_UART_EMPTY) break;
+        if(byte==DEBUG_UART_LOST) {
+            editor=(debug_line){.browse=-1};
+            discard=true;
+            out("\r\nRX error: line discarded. Press Enter to resume.\r\n");
+            continue;
+        }
+        char ch=(char)byte;
+        if(discard) {
+            if(ch=='\r'||ch=='\n') discard=false;
+            continue;
+        }
         unsigned n;
         debug_line_event e=debug_line_feed(&editor,ch,cmd,echo,&n);
-        if(n) put(echo,n);
+        if(n) debug_uart_put(echo,n);
         if(e==DEBUG_LINE_TOO_LONG) out("Line too long (max. %u characters)\r\n",DEBUG_CMD_MAX_LINE);
         else if(e==DEBUG_LINE_READY) execute(cmd);
     }
@@ -751,14 +725,8 @@ static void monitor(void) {
 static void console_task(void *arg) {
     (void)arg;
     banner();
-    rx_armed=HAL_UART_Receive_IT(uart,&rx_byte,1)==HAL_OK;
     for(;;) {
-        if(!rx_armed) {
-            taskENTER_CRITICAL();
-            hal_status_t s=HAL_UART_Receive_IT(uart,&rx_byte,1);
-            rx_armed=s==HAL_OK || s==HAL_BUSY; /* BUSY: reception still active after the error */
-            taskEXIT_CRITICAL();
-        }
+        debug_uart_poll(now_ms());
         input();
         dimmer_reply r;
         while(dimmer_runtime_debug_reply(&r)) {
@@ -773,10 +741,7 @@ static void console_task(void *arg) {
 }
 
 bool debug_console_start(void) {
-    uart=mx_usart2_uart_gethandle();
-    if(!uart) return false;
-    NVIC_SetPriority(USART2_IRQn,configLIBRARY_LOWEST_INTERRUPT_PRIORITY);
-    NVIC_EnableIRQ(USART2_IRQn);
+    if(!debug_uart_init()) return false;
     return xTaskCreateStatic(console_task,"DebugUart",sizeof console_stack/sizeof console_stack[0],NULL,1,
                              console_stack,&console_tcb)!=NULL;
 }

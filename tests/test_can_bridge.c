@@ -172,14 +172,14 @@ static void config_requests(void) {
     const uint8_t big[]={CAN_CFG_ENABLED,0xF4,0x01,0x30,0x25};assert(config_request(big,5,5,1,r,345)==14 && r[6]==DIMMER_INVALID && cfg.trip_ma[1]==3000);
     assert(config_request(set,5,5,4,r,350)==7 && r[6]==DIMMER_INVALID);
     assert(config_request(set,4,5,1,r,360)==14 && r[6]==DIMMER_INVALID);
-    /* hardware trip follows the channels: 7.3 A channel -> 8.3 A, 9.5 A channel -> capped 9.5 A; SET refused */
-    const uint8_t hi[]={CAN_CFG_ENABLED,0xF4,0x01,0x84,0x1C};
-    assert(config_request(hi,5,5,1,r,370)==14 && r[6]==DIMMER_OK && cfg.trip_ma[1]==7300 && !cfg.on_off && (r[12]|r[13]<<8)==8300);
-    assert(config_request(NULL,0,6,0,r,375)==9 && r[3]==0x86 && r[6]==DIMMER_OK && (r[7]|r[8]<<8)==8300);
+    /* hardware trip follows the channels: 5 A channel -> 6 A, 9.5 A rejected; SET refused */
+    const uint8_t hi[]={CAN_CFG_ENABLED,0xF4,0x01,0x88,0x13};
+    assert(config_request(hi,5,5,1,r,370)==14 && r[6]==DIMMER_OK && cfg.trip_ma[1]==5000 && !cfg.on_off && (r[12]|r[13]<<8)==6000);
+    assert(config_request(NULL,0,6,0,r,375)==9 && r[3]==0x86 && r[6]==DIMMER_OK && (r[7]|r[8]<<8)==6000);
     const uint8_t max[]={CAN_CFG_ENABLED,0xF4,0x01,0x1C,0x25};
-    assert(config_request(max,5,5,1,r,380)==14 && r[6]==DIMMER_OK && (r[12]|r[13]<<8)==9500);
+    assert(config_request(max,5,5,1,r,380)==14 && r[6]==DIMMER_INVALID && (r[12]|r[13]<<8)==6000);
     const uint8_t hw[]={0x1C,0x25};before_calls=calls;
-    assert(config_request(hw,2,7,0,r,390)==9 && r[6]==DIMMER_INVALID && (r[7]|r[8]<<8)==9500 && calls==before_calls);
+    assert(config_request(hw,2,7,0,r,390)==9 && r[6]==DIMMER_INVALID && (r[7]|r[8]<<8)==6000 && calls==before_calls);
     /* back to dimming: the ON channel returns to LAST (40 %), dimmable again */
     assert(d.channels[1].level==4000 && !d.channels[1].on_off);
     can_bridge_publish(&bridge);assert(node.identity.dimmable_mask==15u && node.duty[1]==40);

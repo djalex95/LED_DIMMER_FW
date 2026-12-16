@@ -37,3 +37,18 @@ current_reading current_average_finish(current_average *a,uint32_t now) {
     }
     return r;
 }
+
+/* Trapezoidal integration between samples, nearest sample to each boundary.
+ * Only measured ADC values and timer timestamps enter the integral. */
+void current_period_sample(current_period *p,uint32_t tick,uint16_t raw,uint32_t max_gap) {
+    uint32_t dt=tick-p->last_tick;
+    if(dt>max_gap || (p->count && tick<=p->last_tick)) p->gap=true;
+    p->area2+=(uint64_t)dt*(raw+(p->count ? p->last : raw));
+    p->last=raw; p->last_tick=tick; p->count++;
+}
+bool current_period_mean(const current_period *p,uint32_t period,uint32_t max_gap,uint16_t *raw) {
+    if(p->gap || p->count<8u || p->last_tick>=period || period-p->last_tick>max_gap) return false;
+    uint64_t total=p->area2+2ull*p->last*(period-p->last_tick);
+    *raw=(uint16_t)((total+period)/(2ull*period));
+    return true;
+}

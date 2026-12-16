@@ -2,10 +2,10 @@
  * @file current_average.h
  * @brief Block averaging of calibrated load current samples.
  *
- * One instance per channel. Only uniformly spaced, calibrated samples from
+ * For current_average, only uniformly spaced, calibrated samples from
  * one settled DSEL channel may enter a block. Caller chooses whole PWM periods;
  * neither duty nor nominal full-load current is an input to this module.
- * The result is the real time average of the current (no duty scaling).
+ * For irregular timer timestamps the target uses current_period below.
  */
 #ifndef CURRENT_AVERAGE_H
 #define CURRENT_AVERAGE_H
@@ -62,4 +62,16 @@ void current_average_push(current_average *, uint32_t measured_ua, current_quali
  * @return Reading; quality is UNAVAILABLE if the sample count does not match.
  */
 current_reading current_average_finish(current_average *, uint32_t timestamp_ms);
+
+/** One complete timer period. Weight ADC samples by their measured time
+ * intervals, including both edges. A sampling gap invalidates the block. */
+typedef struct {
+    uint64_t area2;
+    uint32_t last_tick, count;
+    uint16_t last;
+    bool gap;
+} current_period;
+void current_period_sample(current_period *,uint32_t tick,uint16_t raw,uint32_t max_gap);
+bool current_period_mean(const current_period *,uint32_t period,uint32_t max_gap,uint16_t *raw);
+
 #endif

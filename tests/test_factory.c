@@ -12,6 +12,8 @@
 #include <string.h>
 
 /** @brief PIN record: defaults, validation, round trip, rejected content. */
+static store_result fail_write(const settings_value *v) { (void)v; return STORE_IO_ERROR; }
+static store_result good_write(const settings_value *v) { assert(v->data[7]==1u); return STORE_OK; }
 static void test_security(void) {
     ble_security s, d;
     settings_value v;
@@ -24,9 +26,20 @@ static void test_security(void) {
     assert(ble_security_decode(&v,&d) && !strcmp(d.pin,"424242") && d.secflags==0 && !ble_security_pin_is_default(&d));
     settings_value bad=v; bad.data[2]='x'; assert(!ble_security_decode(&bad,&d));
     bad=v; bad.data[6]=10; assert(!ble_security_decode(&bad,&d));
-    bad=v; bad.data[7]=1; assert(!ble_security_decode(&bad,&d));
+    bad=v; bad.data[7]=2; assert(!ble_security_decode(&bad,&d));
     bad=v; bad.length=7; assert(!ble_security_decode(&bad,&d));
     bad=v; bad.key=3; assert(!ble_security_decode(&bad,&d));
+    assert(!ble_security_load(STORE_IO_ERROR,&v,&d) && !strcmp(d.pin,"424242"));
+    assert(!ble_security_load(STORE_NOT_READY,&v,&d) && !ble_security_load(STORE_CORRUPT,&v,&d));
+    assert(!ble_security_load(STORE_OK,&bad,&d) && !strcmp(d.pin,"424242"));
+    ble_security next;
+    assert(ble_security_load(STORE_EMPTY,NULL,&next) && next.unbond_pending);
+    assert(ble_security_load(STORE_NOT_FOUND,NULL,&next) && next.unbond_pending);
+    assert(ble_security_commit(&d,&next,fail_write)==STORE_IO_ERROR && !strcmp(d.pin,"424242"));
+    assert(ble_security_commit(&d,&next,good_write)==STORE_OK && d.unbond_pending);
+    assert(ble_security_encode(&d,&v) && ble_security_load(STORE_OK,&v,&d) && d.unbond_pending);
+    next.unbond_pending=false;
+    assert(ble_security_commit(&d,&next,fail_write)==STORE_IO_ERROR && d.unbond_pending);
     s.secflags=10; assert(!ble_security_encode(&s,&v));
     s.secflags=5; memcpy(s.pin,"12345",6); assert(!ble_security_encode(&s,&v));
 }

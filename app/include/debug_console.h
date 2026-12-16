@@ -2,8 +2,8 @@
  * @file debug_console.h
  * @brief Debug UART console for hardware bring-up (USART2 on J11, 115200 8N1).
  *
- * Only in non-release builds: firmware.cmake defines DIMMER_DEBUG_UART=1 unless
- * DIMMER_RELEASE is set; then this module is not compiled at all.
+ * Only included in a Debug configuration with DIMMER_DEBUG_UART enabled.
+ * DIMMER_RELEASE always suppresses the console, including in the Cube preset.
  * Output is queued in a RAM ring buffer and sent by the USART2 interrupt, so a
  * slow or missing terminal never blocks a task. Commands: see docs/DEBUG_UART.md.
  */

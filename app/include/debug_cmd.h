@@ -59,7 +59,7 @@ enum {
 /** @brief Default current limit of "load" in mA if none is given. */
 #define DEBUG_LOAD_DEFAULT_MA 1000u
 /** @brief Highest current limit "load" accepts in mA. */
-#define DEBUG_LOAD_MAX_MA 6000u
+#define DEBUG_LOAD_MAX_MA 5000u
 
 /** @brief Default duration of "trace" in ms. */
 #define DEBUG_TRACE_DEFAULT_MS 10u

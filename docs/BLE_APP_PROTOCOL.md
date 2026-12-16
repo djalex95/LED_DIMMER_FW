@@ -215,9 +215,9 @@ Kanaldatensatz (13 Byte):
 
 Angesteuerte Helligkeit und LAST unterscheiden sich nach einem Start mit Option MAX (100 % angesteuert, LAST bleibt erhalten) und während ein Kanal aus ist.
 
-**Strommessung:** Die FW misst alle 10 ms eine Serie von 32 Wandlungen (etwa 1,2 ms, also mehr als eine PWM-Periode von 1 ms). Der Mittelwert ist der Strom, den die Last im Mittel zieht, der Spitzenwert der Strom bei eingeschaltetem MOSFET. Ein ausgeschalteter Kanal meldet 0 mA (gültig). Direkt nach dem Einschalten und, wenn beide Kanäle eines BTS7020 (CH1/CH2 bzw. CH3/CH4) an sind, abwechselnd für jeweils 20 ms ist kurz kein frischer Wert da. Ein Wert gilt 200 ms, danach ist `CURRENT_VALID` aus. Bei sehr kleinen Helligkeiten (Pulse unter etwa 40 µs) trifft die Serie den Puls nicht immer, Mittel- und Spitzenwert sind dann zu niedrig. Genauigkeit: typischer kILIS des BTS7020, ohne Abgleich, etwa ±15 %.
+**Strommessung** Die Firmware integriert die ADC-Proben einer vollständigen PWM-Periode anhand ihrer TIM8-Zeitstempel. Sie verwirft Lücken über 65 µs sowie Blöcke mit weniger als acht Proben oder ohne verwertbare Probe im aktiven Puls. Ein ausgeschalteter Kanal meldet 0 mA. Nach jedem Einschalten bleibt der Strom bis zur ersten gültigen Messung unbekannt. Das Höchstalter beträgt 400 ms. Die Messung muss auf Rev. 0.5 noch gegen ein Referenzgerät geprüft werden, insbesondere wegen der Rückwirkung von DEN auf die Lastspannung.
 
-**Überstromschutz:** Liegt der Spitzenwert in zwei Messungen nacheinander über dem Auslösestrom des Kanals (Werkswert 5,0 A, einstellbar mit `SET_CONFIG`), oder ist IS gesättigt (Treiberfehler oder Strom über etwa 6 A), schaltet die FW den Kanal sofort aus und setzt das Fehlerbit Überstrom (bei Sättigung zusätzlich Treiberfehler). Die ersten 30 ms nach dem Einschalten (Einschaltstrom der LED-Treiber) zählen nicht. Kann ein eingeschalteter Kanal nicht gemessen werden (ADC-Fehler), wird er mit Treiberfehler abgeschaltet.
+**Überstromschutz** Nach der Ausblendzeit von 30 ms führen zwei aufeinanderfolgende Spitzen über der Kanalgrenze oder eine IS-Sättigung zur Abschaltung. Ein fehlgeschlagener ADC-Burst löst nach der Ausblendzeit einen Treiberfehler aus. Auf Rev. 0.5 bleibt der Kanal bei einer fehlenden Pulsprobe eingeschaltet. Der Strom gilt als unbekannt (0xFFFF). Ohne verwertbare Pulsprobe kann die Software die eingestellte Stromgrenze nicht prüfen. Vor der Auslösung eingereihte EIN- und Reset-Befehle werden verworfen.
 
 ### 4.4 `SUBSCRIBE` (0x05)
 
@@ -266,12 +266,12 @@ Konfigurationsdatensatz (6 Byte):
 | 0 | Kanal | u8 | 0–3 |
 | 1 | Flags | u8 | Bit 0 `ENABLED` (Kanal aktiviert), Bit 1 reserviert 0 (früher `BOOT_MAX`, jetzt `INVALID`), Bit 2 `LINEAR` (lineare Dimmkurve statt CIE 1931), Bit 3 `ON_OFF` (nur Ein/Aus, kein Dimmen), andere Bits 0 |
 | 2 | Low-Light | u16 | Level für langen Tastendruck aus AUS, 100–10000 (1–100 %), Werkswert 500 |
-| 4 | Auslösestrom | u16 | mA, 500–9500 in 100-mA-Schritten, Werkswert 5000 |
+| 4 | Auslösestrom | u16 | mA, 500–5000 in 100-mA-Schritten, Werkswert 5000 |
 
 `GET_CONFIG` liest den Datensatz eines Kanals. `SET_CONFIG` schreibt alle Felder eines Kanals auf einmal. Die App liest also zuerst, ändert ein Feld und schreibt den ganzen Datensatz zurück. Ungültige Werte (Kanal, unbekanntes Flag-Bit, Low-Light oder Auslösestrom außerhalb des Bereichs oder nicht in 100-mA-Schritten) ergeben `INVALID` und ändern nichts. Die Antwort enthält den Datensatz nach der Ausführung.
 
 - **Kanal deaktivieren** schaltet den Kanal sofort aus (LAST bleibt erhalten). Ein deaktivierter Kanal lässt sich weder per App, CAN noch Taster einschalten, `SET_CHANNEL` antwortet `DISABLED`. Gedacht für unbelegte Ausgänge.
-- **Dimmkurve:** Alle Level (Schalten, LAST, Low-Light, Taster) sind gefühlte Helligkeit. Werkseinstellung ist die CIE-1931-Kurve: 1 % ergibt 0,11 % Tastgrad, 5 % 0,55 %, 50 % 18,4 %, 100 % 100 %. Mit `LINEAR` ist der Tastgrad gleich dem Level. Die Kurve gilt sofort, auch für einen eingeschalteten Kanal.
+- **Dimmkurve:** Schaltwerte, LAST, Rampen und Low-Light sind Helligkeitswerte und verwenden die gewählte Kennlinie. Werkseinstellung ist die CIE-1931-Kurve: 1 % ergibt 0,11 % Tastgrad, 5 % 0,55 %, 50 % 18,4 %, 100 % 100 %. Mit `LINEAR` ist der Tastgrad gleich dem Level. Die Kurve gilt sofort, auch für einen eingeschalteten Kanal.
 - **Kanalfunktion:** Ohne `ON_OFF` dimmt der Kanal mit der gewählten Kurve. Mit `ON_OFF` kennt er nur Aus und 100 %: Jeder Einschaltbefehl gibt 100 % aus, egal welcher Level gesendet wird (der Kanaldatensatz zeigt dann Level 100 %). Jeder Tastendruck schaltet sofort um; Doppelklick und langes Drücken machen dasselbe, kein Low-Light, kein Dimmen. LAST bleibt gespeichert und gilt wieder, sobald `ON_OFF` gelöscht wird, ein eingeschalteter Kanal folgt sofort. Am NMEA 2000 meldet sich der Kanal dann als nicht dimmbar (der Cerbo zeigt einen Schalter). `LINEAR` bleibt im Ein/Aus-Betrieb gespeichert, wirkt aber nicht.
 - **Auslösestrom** gilt sofort, der Hardware-Auslösestrom folgt ihm (4.9b). Ein per Debug-UART `unlock <n> <mA>` gesetzter vorübergehender Wert wird damit überschrieben.
 - **Speichern:** Aktiviert, Dimmkurve, Funktion, Auslösestrom, Startverhalten und Kanalnamen werden 2 s nach der letzten Änderung im EEPROM gespeichert (Schlüssel 3), Low-Light mit den übrigen Dimmerwerten nach 10 s. Ein Speicherfehler setzt `STORAGE_ERROR` im Statusdatensatz.
@@ -282,7 +282,7 @@ PWM-Frequenz aller vier Kanäle (ein Timer) in Hz, 200–2000, Werkswert 1000. A
 
 ### 4.9b `GET_HW_TRIP` (0x2B) und `SET_HW_TRIP` (0x2C)
 
-Hardware-Auslösestrom aller Kanäle in mA. Die Firmware berechnet ihn: höchster Auslösestrom der vier Kanäle + 1 A, begrenzt auf 2500–9500 (Werk: 5000 + 1000 = 6000). Ab Rev 0.6 setzt sie damit über den DAC die gemeinsame Abschaltschwelle der INA301, Rev 0.5 zeigt ihn nur an. Er wird nicht gespeichert und lässt sich nicht setzen: `SET_HW_TRIP` antwortet `NOT_SUPPORTED`. Hinweis: Ab 8,5 A Kanalwert bleibt wegen der Obergrenze weniger als 1 A Abstand (bei 9,5 A keiner).
+Hardware-Auslösestrom aller Kanäle in mA. Die Firmware berechnet ihn: höchster Auslösestrom der vier Kanäle + 1 A, begrenzt auf 2500–9500 (Werk: 5000 + 1000 = 6000). Ab Rev 0.6 setzt sie damit über den DAC die gemeinsame Abschaltschwelle der INA301, Rev 0.5 zeigt ihn nur an. Er wird nicht gespeichert und lässt sich nicht setzen: `SET_HW_TRIP` antwortet `NOT_SUPPORTED`. Mit maximal 5 A pro Kanal ergibt sich höchstens 6 A für die Anzeige.
 
 ### 4.9c `GET_START` (0x2D) und `SET_START` (0x2E)
 
@@ -317,7 +317,7 @@ NMEA-2000-Datensatz (19 Byte):
 
 ### 4.12 `SET_PIN` (0x26), `GET_SECURITY` (0x28)
 
-`SET_PIN`: genau 6 ASCII-Ziffern (`'0'`–`'9'`, führende Nullen erlaubt), sonst `INVALID` bzw. `BAD_LENGTH`. Die FW speichert die PIN sofort (EEPROM-Schlüssel 4) und schreibt sie ins Modul, sobald keine Verbindung mehr besteht (Modul startet neu, etwa 1 s); danach löscht sie alle Kopplungen. Die laufende Verbindung bleibt bis zum Trennen bestehen. Ist der Speicher nicht nutzbar, kommt `STORAGE_ERROR` und nichts ändert sich. Die App sollte die PIN zweimal eingeben lassen und den Nutzer danach auffordern, die Kopplung im Handy zu entfernen.
+`SET_PIN`: genau 6 ASCII-Ziffern (`'0'`–`'9'`, führende Nullen erlaubt), sonst `INVALID` bzw. `BAD_LENGTH`. Die FW bestätigt erst nach erfolgreichem EEPROM-Schreiben von PIN und Löschauftrag (Schlüssel 4) und schreibt sie ins Modul, sobald keine Verbindung mehr besteht (Modul startet neu, etwa 1 s); danach löscht sie alle Kopplungen. Der Löschauftrag bleibt bis zur Modulbestätigung und Speicherung des Abschlusses erhalten. Die laufende Verbindung bleibt bis zum Trennen bestehen. Ist der Speicher nicht nutzbar, kommt `STORAGE_ERROR` und nichts ändert sich. Die App sollte die PIN zweimal eingeben lassen und den Nutzer danach auffordern, die Kopplung im Handy zu entfernen.
 
 `GET_SECURITY` (3 Byte):
 

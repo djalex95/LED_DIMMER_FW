@@ -13,13 +13,13 @@
  * - PWM duty = dimming curve of the level (pwm_curve.h: CIE 1931 or linear per channel).
  *   TIM8 runs in PWM mode 2 with preload (pulse at the end of the period; PSC 2 / ARR 47999
  *   at 1 kHz), changes apply at the next period.
- * - The measurement task (priority 3, every OUTPUT_PERIOD_MS, at low PWM frequencies every
- *   4 burst lengths of 3 PWM periods) measures one ON channel per BTS and burst (alternating
- *   when both are on): DSEL is set while DEN is low, DEN is raised only inside a running
- *   pulse and dropped before it ends (TIM8 update interrupt at the latest). With DEN high at
- *   small load current the BTS7020 limits V_DS by discharging its gate, which made pulses
- *   start up to 2.5 V low. Pulses too short for the window (about 100 us) give no reading.
- *   Mean = IS during the pulse x duty, peak = highest sample; VIN1/VIN2 = burst mean.
+ * - Each burst selects one active channel per BTS (alternate if both are on).
+ *   Normally DEN is gated inside the pulse. For short pulses or a fresh mean
+ *   it stays high from before rollover until the next complete period ends.
+ *   The ADC samples are integrated by timer timestamp, independently of duty.
+ *   Validate BTS voltage droop with DEN active during the off phase on Rev 0.5.
+ *   Rev 0.5: missing pulse samples invalidate telemetry without a trip.
+ *   A failed ADC burst still trips active channels after blanking.
  * - Protection: after OUTPUT_BLANK_MS from switch-on (inrush), a peak above the trip
  *   current of the channel in two readings in a row, or IS saturation, switches the
  *   channel off at once (IN low) and latches the fault via dimmer_runtime_trip().
@@ -51,7 +51,7 @@ enum { OUTPUT_AIN_VIN1, OUTPUT_AIN_VIN2, OUTPUT_AIN_IS_A, OUTPUT_AIN_IS_B, OUTPU
 
 /** @brief Measured current of one channel. */
 typedef struct {
-    uint16_t mean_ma; /**< Mean over one burst (real average with PWM), mA. */
+    uint16_t mean_ma; /**< Time average of one measured PWM period, mA. */
     uint16_t peak_ma; /**< Highest sample of the burst, mA. */
     bool valid;       /**< false: no recent reading (e.g. DSEL just changed, ADC error, BTS claimed). */
 } output_current;

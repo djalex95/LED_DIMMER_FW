@@ -39,6 +39,12 @@ typedef struct {
     char name[OUTPUT_NAME_MAX]; /**< NAME: channel name (output_config_name_valid()), not 0-terminated. */
 } dimmer_command;
 
+/** A queued ON/reset must belong to the same fault state as at submission. */
+static inline bool dimmer_command_stale(const dimmer *d,const dimmer_command *c,uint32_t epoch) {
+    return c->channel<DIMMER_CHANNELS && (c->kind==DIMMER_CMD_RESET_FAULT ||
+           (c->kind==DIMMER_CMD_SET && c->on)) && epoch!=d->fault_epoch[c->channel];
+}
+
 /** @brief Result of an executed command. */
 typedef struct {
     uint32_t request_id;  /**< From the command. */

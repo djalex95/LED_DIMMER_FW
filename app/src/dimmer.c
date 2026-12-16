@@ -57,6 +57,7 @@ static void cancel_restore(dimmer *d, unsigned i, uint32_t now) {
 static dimmer_result user_set(dimmer *d, unsigned i, bool on, uint16_t value, uint32_t now) {
     /* Like a circuit breaker in two steps (Alex 14.12.2026): the first ON on a tripped channel only
      * clears the fault, the channel stays off and the answer is LOCKED; the next ON switches it on. */
+    if(on && (value<DIMMER_MIN_LIGHT || value>DIMMER_FULL_SCALE)) { cancel_restore(d,i,now); return DIMMER_INVALID; }
     if(d && i<DIMMER_CHANNELS && on && d->channels[i].faults && !d->channels[i].on) {
         cancel_restore(d,i,now);
         dimmer_result r=dimmer_reset_fault(d,i);
@@ -88,6 +89,7 @@ dimmer_result dimmer_set(dimmer *d, unsigned i, bool on, uint16_t value, uint32_
 void dimmer_trip(dimmer *d, unsigned i, uint32_t fault, uint32_t now) {
     if (!d || i>=DIMMER_CHANNELS || !fault) return;
     dimmer_channel *c=&d->channels[i];
+    d->fault_epoch[i]++;
     c->faults|=fault;
     /* Always issue OFF, even when the last commanded state was already off. */
     if (!d->apply || d->apply(d->context,i,false,0u)!=DIMMER_OK) c->faults|=DIMMER_FAULT_OUTPUT;
@@ -99,7 +101,7 @@ dimmer_result dimmer_reset_fault(dimmer *d, unsigned i) {
     if(!d || i>=DIMMER_CHANNELS) return DIMMER_INVALID;
     if(d->channels[i].on) return DIMMER_INVALID;
     dimmer_result result=d->apply ? d->apply(d->context,i,false,0u) : DIMMER_NOT_READY;
-    if(result==DIMMER_OK) d->channels[i].faults=0;
+    if(result==DIMMER_OK && d->channels[i].faults) { d->fault_epoch[i]++; d->channels[i].faults=0; }
     return result; /* Clearing never switches a channel on. */
 }
 /*

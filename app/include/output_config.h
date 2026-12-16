@@ -28,7 +28,7 @@
 #define OUTPUT_TRIP_DEFAULT_MA 5000u
 /** @brief Allowed trip current range, mA (0.1 A steps). */
 #define OUTPUT_TRIP_MIN_MA 500u
-#define OUTPUT_TRIP_MAX_MA 9500u
+#define OUTPUT_TRIP_MAX_MA 5000u
 #define OUTPUT_TRIP_STEP_MA 100u
 /** @brief Hardware trip current of all channels (Rev 0.6: INA301 limit via DAC): highest channel
  *  trip current + OUTPUT_HW_TRIP_MARGIN_MA, limited to the range of the divider R66/R67
@@ -57,7 +57,7 @@ uint16_t output_config_hw_trip(const output_config *);
 /** @brief true if @p name (@p length bytes, no 0 inside) is an allowed channel name (0..OUTPUT_NAME_MAX bytes, no control characters). */
 bool output_config_name_valid(const char *name, unsigned length);
 
-/** @brief true if @p ma is an allowed channel trip current (500..9500 mA, multiple of 100). */
+/** @brief true if @p ma is an allowed channel trip current (500..5000 mA, multiple of 100). */
 bool output_config_trip_valid(uint32_t ma);
 
 /** @brief true if every stored field is in range (masks, trip currents, names). */

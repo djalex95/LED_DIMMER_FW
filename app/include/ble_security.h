@@ -2,7 +2,7 @@
  * @file ble_security.h
  * @brief Persisted BLE security settings (key SETTINGS_KEY_BLE, schema 1): pairing PIN and RF_SecFlags.
  *
- * Layout (8 bytes): PIN as 6 ASCII digits, RF_SecFlags of the Proteus-IV, reserved (0).
+ * Layout (8 bytes): PIN as 6 ASCII digits, RF_SecFlags of the Proteus-IV, pending bond deletion (0 or 1).
  * Without a stored record the factory values apply (PIN 123456, static passkey).
  */
 #ifndef BLE_SECURITY_H
@@ -35,7 +35,14 @@
 typedef struct {
     char pin[BLE_PIN_LENGTH+1u]; /**< PIN, 6 digits, NUL-terminated. */
     uint8_t secflags;            /**< Proteus RF_SecFlags (0..9). */
+    bool unbond_pending; /**< Persist until the module confirms deletion. */
 } ble_security;
+
+/** Only an empty store or an absent key authorizes initial provisioning. */
+bool ble_security_load(store_result, const settings_value *, ble_security *);
+/** Commit first. Keep the active settings unchanged on storage errors. */
+typedef store_result (*ble_security_write)(const settings_value *);
+store_result ble_security_commit(ble_security *active, const ble_security *next, ble_security_write write);
 
 /** @brief Factory values: PIN 123456, static passkey. */
 void ble_security_default(ble_security *);

@@ -47,9 +47,10 @@ static StackType_t control_stack[1024];
 /** @brief Queue depth and commands executed per control cycle of each client (CAN, BLE, debug). */
 static const unsigned client_depth[DIMMER_CLIENTS]={16u,8u,4u}, client_burst[DIMMER_CLIENTS]={8u,4u,1u};
 static StaticQueue_t command_tcb[DIMMER_CLIENTS], reply_tcb[DIMMER_CLIENTS];
-static uint8_t can_commands[16*sizeof(dimmer_command)], can_replies[16*sizeof(dimmer_reply)];
-static uint8_t ble_commands[8*sizeof(dimmer_command)], ble_replies[8*sizeof(dimmer_reply)];
-static uint8_t debug_commands[4*sizeof(dimmer_command)], debug_replies[4*sizeof(dimmer_reply)];
+typedef struct { dimmer_command command; uint32_t epoch; } queued_command;
+static uint8_t can_commands[16*sizeof(queued_command)], can_replies[16*sizeof(dimmer_reply)];
+static uint8_t ble_commands[8*sizeof(queued_command)], ble_replies[8*sizeof(dimmer_reply)];
+static uint8_t debug_commands[4*sizeof(queued_command)], debug_replies[4*sizeof(dimmer_reply)];
 static uint8_t *const command_memory[DIMMER_CLIENTS]={can_commands,ble_commands,debug_commands};
 static uint8_t *const reply_memory[DIMMER_CLIENTS]={can_replies,ble_replies,debug_replies};
 static QueueHandle_t commands[DIMMER_CLIENTS], replies[DIMMER_CLIENTS];
@@ -99,7 +100,7 @@ static dimmer_result output_command(const dimmer_command *c, uint32_t now) {
     uint8_t enabled=c->on ? (uint8_t)(output_cfg.enabled|bit) : (uint8_t)(output_cfg.enabled&~bit);
     uint8_t lin=c->linear ? (uint8_t)(output_cfg.linear|bit) : (uint8_t)(output_cfg.linear&~bit);
     uint8_t onoff=c->on_off ? (uint8_t)(output_cfg.on_off|bit) : (uint8_t)(output_cfg.on_off&~bit);
-    if(!c->on && controller.channels[c->channel].on) {
+    if(!c->on) {
         dimmer_result r=dimmer_set(&controller,c->channel,false,0,now);
         if(r!=DIMMER_OK) return r;
     }
@@ -176,7 +177,12 @@ static void control_task(void *arg) {
         /* Start option "stay off": the ON states are not restored, LAST stays for the next switch-on. */
         if(ok && output_cfg.start_off) for(unsigned i=0;i<DIMMER_CHANNELS;i++) initial.channels[i].on=false;
         if(!ok || !dimmer_restore(&controller,&initial))status=STORE_CORRUPT;
-        else dimmer_restore_try(&controller,(uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS));
+        else {
+            uint32_t now=(uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS);
+            for(unsigned i=0;i<DIMMER_CHANNELS;i++) if(!(output_cfg.enabled & (1u<<i)))
+                (void)dimmer_set(&controller,i,false,0,now);
+            dimmer_restore_try(&controller,now);
+        }
     }
     dimmer_storage_status=status;
     uint32_t last_store_attempt=0,last_restore_try=0,store_backoff=1000u;
@@ -194,8 +200,9 @@ static void control_task(void *arg) {
         /* Bounded work per client; leave queued requests untouched if replies cannot be delivered. */
         for(unsigned k=0;k<DIMMER_CLIENTS;k++) {
             for(unsigned n=0;n<client_burst[k] && uxQueueSpacesAvailable(replies[k]);n++) {
-                dimmer_command c; if(xQueueReceive(commands[k],&c,0)!=pdPASS) break;
-                dimmer_result r=execute(&c,now);
+                queued_command q; if(xQueueReceive(commands[k],&q,0)!=pdPASS) break;
+                const dimmer_command c=q.command;
+                dimmer_result r=dimmer_command_stale(&controller,&c,q.epoch) ? DIMMER_LOCKED : execute(&c,now);
                 /* Publish first, so the reply consumer never reads state older than its result. */
                 taskENTER_CRITICAL(); memcpy(published,controller.channels,sizeof published); taskEXIT_CRITICAL();
                 dimmer_reply reply={c.request_id,c.channel,r};
@@ -244,7 +251,12 @@ static void control_task(void *arg) {
 }
 /* Public API: see dimmer_runtime.h. */
 bool dimmer_runtime_submit_from(dimmer_client k, const dimmer_command *c) {
-    return (unsigned)k<DIMMER_CLIENTS && c && commands[k] && xQueueSend(commands[k],c,0)==pdPASS;
+    if((unsigned)k>=DIMMER_CLIENTS || !c || !commands[k]) return false;
+    queued_command q={*c,0};
+    taskENTER_CRITICAL();
+    if(c->channel<DIMMER_CHANNELS) q.epoch=controller.fault_epoch[c->channel];
+    taskEXIT_CRITICAL();
+    return xQueueSend(commands[k],&q,0)==pdPASS;
 }
 bool dimmer_runtime_reply_to(dimmer_client k, dimmer_reply *r) {
     return (unsigned)k<DIMMER_CLIENTS && r && replies[k] && xQueueReceive(replies[k],r,0)==pdPASS;
@@ -274,7 +286,7 @@ void dimmer_runtime_start(void) {
     if(!storage_service_start())fatal();
     memcpy(published,controller.channels,sizeof published);
     for(unsigned k=0;k<DIMMER_CLIENTS;k++) {
-        commands[k]=xQueueCreateStatic(client_depth[k],sizeof(dimmer_command),command_memory[k],&command_tcb[k]);
+        commands[k]=xQueueCreateStatic(client_depth[k],sizeof(queued_command),command_memory[k],&command_tcb[k]);
         replies[k]=xQueueCreateStatic(client_depth[k],sizeof(dimmer_reply),reply_memory[k],&reply_tcb[k]);
         if(!commands[k] || !replies[k]) fatal();
     }

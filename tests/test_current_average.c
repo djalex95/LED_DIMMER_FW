@@ -33,5 +33,13 @@ int main(void) {
     assert(!current_average_begin(&a,0));assert(current_average_finish(&a,0).quality==CURRENT_UNAVAILABLE);
     assert(current_average_begin(&a,2));current_average_push(&a,UINT32_MAX,CURRENT_VALID);current_average_push(&a,UINT32_MAX,CURRENT_VALID);
     assert(current_average_finish(&a,0).mean_ua==UINT32_MAX);
+    current_period p={0};
+    uint16_t raw;
+    for(unsigned t=5;t<100;t+=10) current_period_sample(&p,t,t<50 ? 4000 : 0,12);
+    assert(current_period_mean(&p,100,12,&raw) && raw==2000);
+    assert(!current_period_mean(&p,120,12,&raw)); /* incomplete */
+    p=(current_period){0};
+    for(unsigned t=5;t<100;t+=10) if(t!=45) current_period_sample(&p,t,123,12);
+    assert(!current_period_mean(&p,100,12,&raw));
     puts("PASS: measured means, channel isolation, invalid/fault blocks and integer limits");return 0;
 }

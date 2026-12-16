@@ -38,4 +38,11 @@ math(EXPR DIMMER_BOOT_VERSION_HEX
      OUTPUT_FORMAT HEXADECIMAL)
 
 option(DIMMER_RELEASE "Release build: version strings without -dev (set by the release workflow)" OFF)
+# CubeMX uses debug_GCC_<MCU> for the shared preset, even when building
+# production images. DIMMER_RELEASE must always override the preset name.
+string(TOLOWER "${CMAKE_BUILD_TYPE}" _dimmer_build_type)
+set(DIMMER_DEBUG_BUILD OFF)
+if(NOT DIMMER_RELEASE AND _dimmer_build_type MATCHES "^debug(_|$)")
+  set(DIMMER_DEBUG_BUILD ON)
+endif()
 message(STATUS "LED dimmer: application ${DIMMER_APP_VERSION}, bootloader ${DIMMER_BOOT_VERSION}, release ${DIMMER_RELEASE}")

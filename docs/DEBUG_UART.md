@@ -1,6 +1,6 @@
 # Debug-UART (J11): Anschluss und Befehlsreferenz
 
-Stand 13.12.2026 (`ble` zeigt den BLE-Treiber), App 0.2.0-dev, Bootloader 1.2.0-dev. Seit 13.12.2026 laufen Strommessung und Überstromschutz in der FW (`unlock` gibt nur noch frei). Der Debug-UART ist eine Hilfe für die ersten Hardwaretests. Er ist nur in Debug-Builds enthalten; ein Release (`DIMMER_RELEASE=ON`, GitHub-Workflow) enthält den Code nicht.
+Stand 16.12.2026. Die Konsole auf J11 ist Teil der Debug-Firmware. Der Release-Build enthält weder die Konsole noch die Startausgabe des Bootloaders. Ein BLE- oder CAN-Update ersetzt nur die Anwendung. Ein bereits installierter Debug-Bootloader kann daher auch vor einer Release-App Startzeilen ausgeben.
 
 ## 1. Anschluss
 
@@ -43,7 +43,7 @@ Nach `reset` (oder NRST/12 V aus-an) müssen die Bootloader-Zeilen und die App-S
 ## 3. Ein- und Ausschalten im Build
 
 - CMake-Option `DIMMER_DEBUG_UART`, Standard **ON**, gilt für App und Bootloader.
-- Bei `DIMMER_RELEASE=ON` immer aus. Werden beide gesetzt, bricht der Build mit `#error` ab.
+- Die Konsole und die Bootloader-Startzeilen erfordern eine Debug-Konfiguration (`Debug` oder `debug_GCC_…`). `DIMMER_RELEASE=ON` sperrt beides auch bei gesetzter UART-Option.
 - Abschalten im Debug-Build: `-DDIMMER_DEBUG_UART=OFF`.
 - Strom-Umrechnung bei anderem R_SENSE (R18/R20): CMake-Option `-DDIMMER_IS_RSENSE_OHM=<Ohm>` beim Konfigurieren, z. B. 1500 (Prototyp 1, 1,5 kΩ) oder 180 (unveränderte Rev 0.5). Standard 1800 = Rev 0.6. Die Startmeldung zeigt den eingestellten Wert.
 
@@ -109,7 +109,8 @@ PWM: 1000 Hz, function CH1..CH4: CIE LIN CIE CIE, HW trip 6000 mA, start LAST
 Names CH1..CH4: "Salon" "" "" "Kabine ach"
 CAN: ok, RX dropped 0, HW lost 0, bus-off 0, reply mismatch 0
 CAN controller: error active, TEC 0, REC 0
-Debug UART: TX dropped 0, RX lost 0
+Debug UART: TX dropped 0, RX lost 0, ADC overruns repeated 0
+UART errors TX 0 RX 0, restarts TX 0 RX 0, trace timeouts 0
   CH1 ON 40.00 % (LAST 40.00 %, low light 5.00 %) faults 0x0, 412 mA (peak 1030), trip 5000 mA RELEASED
   CH2 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0, 0 mA (peak 0), trip 5000 mA
   CH3 OFF 100.00 % (LAST 100.00 %, low light 5.00 %) faults 0x0, 0 mA (peak 0), trip 5000 mA
@@ -124,7 +125,8 @@ Debug UART: TX dropped 0, RX lost 0
 | Storage | letztes Ergebnis Laden/Speichern EEPROM: OK, EMPTY, CORRUPT, IO ERROR, NOT FOUND, NOT READY … |
 | CAN | `ok` oder `ERROR` (Bus-off, Init), Zähler verworfener/verlorener Frames, Bus-off-Ereignisse, falsch zugeordnete Antworten |
 | CAN controller | Fehlerzustand des FDCAN (error active, error passive, BUS-OFF) mit Sende- (TEC) und Empfangsfehlerzähler (REC). Ist der Dimmer allein am Bus (PCAN geschlossen, kein Cerbo), quittiert niemand: TEC bleibt bei 128 und `error passive (no ACK from other nodes?)` erscheint. Das ist normal und führt nicht zu Bus-off. Sobald ein anderes Gerät quittiert, sinkt TEC mit jedem gesendeten Frame wieder auf 0. |
-| Debug UART | wegen vollem Sendepuffer verworfene Zeilen, verlorene Empfangszeichen |
+| Debug UART | Verworfene Ausgaben, Empfangsverluste und ADC-Wiederholungen |
+| UART errors | Sende- und Empfangsfehler, Neustarts je Richtung und Zeitüberschreitungen bei trace |
 | CHn | ON/OFF, angesteuerte (bei AUS: zuletzt angesteuerte) Helligkeit, LAST, Low-Light, Fehlerbits (1 Überstrom, 2 Treiber, 4 Ausgang), Strom Mittel-/Spitzenwert (`-` = gerade kein Messwert), Auslösestrom, `RELEASED` = freigegeben |
 
 ### `adc`
@@ -241,7 +243,7 @@ Load test CH1: BTS ON, PWM 50 %, trips above 800 mA or IS >= 3000 mV, max. 60 s.
 Load test CH1 ended: load off (after 12.4 s, IS max. 205 mV = approx. 421 mA)
 ```
 
-- Stromgrenze 100..6000 mA, ohne Angabe **1000 mA**. Prozent 0 ist erlaubt (BTS ein, PWM-FET aus: Offen-Last-Verhalten).
+- Stromgrenze 100..5000 mA, ohne Angabe **1000 mA**. Prozent 0 ist erlaubt (BTS ein, PWM-FET aus: Offen-Last-Verhalten).
 - Überwachung im 10-ms-Raster der Konsole: Abschaltung bei IS ≥ 3,0 V (Sättigung = BTS-Fehler/Überstrom) oder Strom über der Grenze; Umrechnung mit R_SENSE wie bei `adc`. Gemessen wird der Augenblickswert; bei kleinem Duty trifft die Messung nicht jede Einschaltphase.
 - Automatisches Ende nach **60 s**. Ebenso bei `load off`, `pwm off`, `diag off`, `reset`, einem neuen `load` und sobald der Dimmer den Ausgang dieses Kanals auf AUS setzt (z. B. AUS über Taster, CAN oder `ch n off`).
 - Am Ende steht der höchste gemessene IS-Wert (Spitzenwert). Während des Tests zeigen `bts` und `mon` die Pegel und Messwerte; die Kanalanzeige `CH:` von `mon` bleibt `-`, weil der Dimmer den Kanal weiter als AUS führt.
@@ -263,7 +265,7 @@ CH1: OK
 ```
 
 - Strommessung und Überstromschutz laufen seit 13.12.2026 in der FW selbst (`app/src/output_stage.c`), nicht mehr in der Konsole, und gelten für jeden eingeschalteten Kanal. Alle 10 ms misst die FW eine Serie über etwa 1,2 ms (Mittel- und Spitzenwert). Liegt der Spitzenwert zweimal nacheinander über dem Auslösestrom oder ist IS ≥ 3,0 V, geht IN sofort auf LOW und der Dimmer verriegelt den Kanal mit Fault (ERR-LED, CAN, BLE). In den ersten 30 ms nach dem Einschalten wird nicht ausgelöst.
-- Auslösestrom: Werkswert 5000 mA pro Kanal. `unlock n mA` setzt ihn bis zum Reset (1..6000 mA im Debug-Build), ohne Angabe bleibt er, wie er ist. `stat` zeigt ihn als `trip`.
+- Auslösestrom: Werkswert 5000 mA pro Kanal. `unlock n mA` setzt ihn bis zum Reset (100..5000 mA im Debug-Build), ohne Angabe bleibt er, wie er ist. `stat` zeigt ihn als `trip`.
 - Beide Kanäle eines BTS7020 dürfen gleichzeitig freigegeben und eingeschaltet sein. Die FW schaltet DSEL dann abwechselnd um und misst jeden Kanal alle 40 ms.
 - Ein erneutes `unlock n` löscht den Fault (nur bei AUS), ebenso `reset`, CAN (Op 1) oder BLE `RESET_FAULT`.
 - Die Freigabe liegt nur im RAM. Nach jedem Reset ist wieder alles gesperrt. `stat` markiert freigegebene Kanäle mit `RELEASED`.
@@ -282,7 +284,7 @@ Tastet den IS-Wert von Kanal n (IS_A für CH1/CH2, IS_B für CH3/CH4) eine Zeit 
 - DEN/DSEL werden wie bei `diag` auf den Kanal gestellt und danach zurückgesetzt. Läuft auf dem Kanal ein `load`-Test, bleiben sie, wie sie sind; ist der Kanal über den Dimmer EIN, bleiben sie danach gesetzt. Während der Aufnahme misst die FW diesen BTS nicht selbst, `trace` prüft den Kanal dafür bei jedem Sample gegen Auslösestrom und Sättigung. Abgelehnt wird `trace`, wenn auf dem anderen Kanal desselben BTS ein `load`-Test läuft oder er EIN ist (DSEL zeigt nur einen IS-Wert).
 - Schutz während der Aufnahme: Läuft auf dem Kanal `load` oder ist er freigegeben und EIN, wird **jeder Messwert** gegen dieselben Grenzen geprüft wie bei `load`/`unlock` (IS ≥ 3,0 V, Stromgrenze, `load`-Zeitlimit, 30 ms Austastung nach dem Einschalten bei `unlock`) und genauso abgeschaltet. Alle anderen Kanäle werden weiter alle 10 ms überwacht, auch während der CSV-Ausgabe. Nach einer Abschaltung läuft die Aufnahme weiter und zeigt den Stromabfall.
 - Der Scheduler wird nur für eine Wandlungssequenz (≤ 37 µs) angehalten; Control-, CAN- und Storage-Task laufen weiter. Verzögert ein Interrupt das Auslesen eines Rangs (ADC-Overrun), wird die Sequenz wiederholt (`adc_overruns` in der Ausgabe, Summe in `stat`).
-- Ausgabe: ca. 22 Byte je Zeile, bei 115200 Baud knapp 1 s für die ca. 350 Messwerte der Standarddauer 10 ms, ca. 2 s für einen vollen Puffer. Die Konsole wartet auf Platz im Sendepuffer, es gehen keine Zeilen verloren. **`q` oder Strg+C bricht die Ausgabe ab** (`# aborted`). Während der Ausgabe werden keine Befehle angenommen.
+- Ausgabe: ca. 22 Byte je Zeile, bei 115200 Baud knapp 1 s für die ca. 350 Messwerte der Standarddauer 10 ms, ca. 2 s für einen vollen Puffer. Auf freien Platz wartet die Konsole höchstens 500 ms je Zeile. Nach einem Neustart des Sendepfads bricht sie die laufende Ausgabe ab. Ein zweites Zeitlimit beendet die Aufnahme spätestens 100 ms nach der angeforderten Dauer, falls der Zykluszähler stehen bleibt. **`q` oder Strg+C bricht die Ausgabe ab** (`# aborted`). Während der Ausgabe werden keine Befehle angenommen.
 - Umrechnung wie bei `adc`: mV = raw · 3300 / 4095, mA = mV · kILIS / R_SENSE (Werte aus der Kopfzeile). Nur im Debug-Build vorhanden.
 
 ```
@@ -391,8 +393,9 @@ Software-Reset; danach folgen Bootloader-Zeilen und Startmeldung.
 ## 9. Technik
 
 - App: `app/src/debug_console.c` (Task „DebugUart“, Priorität 1, 10-ms-Raster), Parser `app/src/debug_cmd.c` mit Hosttest `tests/test_debug_cmd.c`.
-- Senden: 2-KiB-Ringpuffer, Übertragung per USART2-Interrupt (HAL_UART_Transmit_IT), Priorität 15 (niedrigste, FDCAN hat 5). Ist der Puffer voll, wird die ganze Zeile verworfen und gezählt; keine Task wartet auf die UART. Kein DMA, weil der Cube-Export UART-DMA nicht aktiviert hat (`USE_HAL_UART_DMA 0`).
-- Empfang: 1 Byte per Interrupt in einen 64-Byte-Ringpuffer.
+- Die Übertragung in `app/src/debug_uart.c` arbeitet mit Interrupts ohne DMA. Der 2-KiB-Sendepuffer verwirft bei Platzmangel ganze Ausgaben. Nach 350 ms ohne abgeschlossenen Sendeblock bricht die Konsole die Übertragung ab. Sie verwirft den angefangenen Block und setzt mit der nächsten Ausgabe fort. Der Dimmer läuft weiter.
+- Der Test `tests/test_debug_uart.c` simuliert ausbleibende Abschlussinterrupts, Fehler beim Start, Pufferüberlauf, deaktivierte Interrupts und den Überlauf des Zeitzählers.
+- Der Empfang nutzt einen 256-Byte-Ringpuffer. Die Konsole prüft den Empfang in jedem Durchlauf und aktiviert ihn bei Fehlern erneut. Nach einem Datenverlust verwirft sie die beschädigte Eingabe. Bei der Meldung `RX error` einmal Enter drücken und den Befehl neu eingeben.
 - ADC1 nutzt bisher nur die Konsole (Kalibrierung und Start einmal, dann 4 Wandlungen per Polling bei angehaltenem Scheduler; `trace` wandelt nur bis zum IS-Rang). Vor jedem Start werden EOC/EOS/OVR gelöscht, eine Sequenz mit Overrun wird wiederholt (höchstens 3 Versuche). Mit dem Messtreiber aus Phase 4 liest die Konsole dessen Werte.
 - `ch` läuft über eine eigene Queue (`dimmer_runtime_debug_submit()`), damit die CAN-Antwortverwaltung keine fremden Antworten sieht.
 - Bootloader: `bootloader/src/boot_main.c`, nur TX, Registerzugriff, Resettakt 48 MHz, danach RCC-Reset von USART2 und PA2 zurück auf analog.

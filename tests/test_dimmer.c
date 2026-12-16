@@ -4,6 +4,8 @@
  *        click, double click, long press, dimming, low light, faults, restore.
  */
 #include "dimmer.h"
+#include "dimmer_runtime.h"
+#include "pwm_curve.h"
 #include <assert.h>
 #include <stdio.h>
 /** @brief Recorded output state of the fake hardware. */
@@ -142,5 +144,25 @@ int main(void) {
     /* A failing OFF keeps the fault: no unlock. */
     dimmer_trip(&d,1,DIMMER_FAULT_OVERCURRENT,2000);h.result=DIMMER_IO_ERROR;
     assert(dimmer_set(&d,1,true,4000,2100)==DIMMER_IO_ERROR && d.channels[1].faults);h.result=DIMMER_OK;
+    init(&d,&h); assert(dimmer_restore(&d,&rs));
+    assert(d.channels[0].restore_pending && dimmer_set(&d,0,false,0,10)==DIMMER_OK);
+    dimmer_restore_try(&d,110); dimmer_get_snapshot(&d,&snapshot);
+    assert(!snapshot.channels[0].on && !h.on[0] && d.revision);
+    dimmer_command cmd={0}; cmd.kind=DIMMER_CMD_SET; cmd.on=true;
+    uint32_t before=d.fault_epoch[0];
+    dimmer_trip(&d,0,DIMMER_FAULT_DRIVER,120);
+    assert(dimmer_command_stale(&d,&cmd,before));
+    cmd.kind=DIMMER_CMD_RESET_FAULT; assert(dimmer_command_stale(&d,&cmd,before));
+    cmd.kind=DIMMER_CMD_SET; cmd.on=false; assert(!dimmer_command_stale(&d,&cmd,before));
+    cmd.on=true; uint32_t trip=d.fault_epoch[0]; assert(!dimmer_command_stale(&d,&cmd,trip));
+    assert(dimmer_set(&d,0,true,500,130)==DIMMER_LOCKED && dimmer_command_stale(&d,&cmd,trip));
+    /* Low-light and LAST use brightness units. Only the driver applies the curve. */
+    init(&d,&h); edge(&d,1,100); dimmer_buttons_poll(&d,1,800);
+    dimmer_get_snapshot(&d,&snapshot);
+    assert(h.duty[0]==500 && snapshot.channels[0].brightness==500);
+    assert(pwm_curve_duty(h.duty[0],false)==363 && pwm_curve_duty(h.duty[0],true)==3277);
+    init(&d,&h); assert(dimmer_configure(&d,0,1200,0)==DIMMER_OK);
+    edge(&d,1,100); dimmer_buttons_poll(&d,1,800);
+    assert(h.duty[0]==1200 && d.channels[0].brightness==1200);
     puts("PASS: buttons, ramps, arbitration, fault latch, persistence deadline, wraparound, output failures and on/off channels");return 0;
 }
