@@ -7,7 +7,7 @@
  * - executes queued commands of each client (CAN, BLE, debug) and answers them in
  *   the reply queue of that client,
  * - retries the start restore every 100 ms,
- * - evaluates the buttons (PA4..PA7, active low),
+ * - evaluates the buttons (PB7, PA5..PA7, active low),
  * - submits a settings snapshot when a save is due (with backoff on errors),
  * - stores the output configuration (key 3) OUTPUT_SAVE_DELAY_MS after its last change,
  * - factory reset button: BTN1 held from power-on for 10 s (ERR LED blinks after 2 s)
@@ -16,15 +16,15 @@
  * - drives the ERR LED (PB10) and the heartbeat LED (PB15, pattern by CAN state),
  * - publishes a copy of the channel state for other tasks.
  *
- * Output stage: output_stage.c switches the outputs (dimmer_apply callback), measures
+ * Output stage: output_rev061.c switches the outputs (dimmer_apply callback), measures
  * the load current and trips a channel above its trip current. Builds with the
- * bring-up guard (DIMMER_BRINGUP_LOCK) apply ON only to released channels (debug
- * console "unlock", BLE UNLOCK); OFF is always real.
+ * bring-up guard (DIMMER_BRINGUP_LOCK) apply ON only to released channels (BLE UNLOCK); OFF is always real.
  */
 #include "dimmer_runtime.h"
 #include "can_runtime.h"
 #include "ble_runtime.h"
-#include "output_stage.h"
+#include "output_rev061.h"
+#include "rev061_io.h"
 #include "dimmer_storage.h"
 #include "storage_service.h"
 #include "factory_reset.h"
@@ -69,24 +69,11 @@ static uint32_t output_revision, output_saved, output_changed_at;
 /** @brief Last result of the output configuration store (boot load or last save). */
 volatile store_result dimmer_output_storage_status=STORE_NOT_READY;
 /** @brief Switches all outputs off directly in the registers (PWM off, enables low). Safe in any context. */
-static void all_off(void) {
-    TIM8->BDTR &= ~TIM_BDTR_MOE; TIM8->CR1 &= ~TIM_CR1_CEN;
-    GPIOB->BSRR=(uint32_t)((1u<<7)|(1u<<8)|(1u<<9))<<16;
-    GPIOC->BSRR=(uint32_t)((1u<<13)|(1u<<14))<<16;
-    GPIOE->BSRR=1u<<18;
-}
+static void all_off(void) { rev061_all_off(); }
 /** @brief Unrecoverable error: outputs off, ERR and fault LED on, halt. */
 static void fatal(void) {
     __disable_irq(); all_off(); GPIOC->BSRR=1u<<8; GPIOB->BSRR=1u<<10;
     for(;;) __WFI();
-}
-/** @brief Hands the output configuration to the output stage. */
-static void output_apply(const output_config *c) {
-    for(unsigned i=0;i<DIMMER_CHANNELS;i++) (void)output_stage_set_trip(i,c->trip_ma[i]);
-    output_stage_set_enabled(c->enabled);
-    output_stage_set_linear(c->linear);
-    (void)output_stage_set_pwm_hz(c->pwm_hz);
-    output_stage_set_hw_trip(output_config_hw_trip(c));
 }
 /**
  * @brief DIMMER_CMD_OUTPUT: enables/disables a channel, sets its trip current and dimming curve.
@@ -100,6 +87,9 @@ static dimmer_result output_command(const dimmer_command *c, uint32_t now) {
     uint8_t enabled=c->on ? (uint8_t)(output_cfg.enabled|bit) : (uint8_t)(output_cfg.enabled&~bit);
     uint8_t lin=c->linear ? (uint8_t)(output_cfg.linear|bit) : (uint8_t)(output_cfg.linear&~bit);
     uint8_t onoff=c->on_off ? (uint8_t)(output_cfg.on_off|bit) : (uint8_t)(output_cfg.on_off&~bit);
+    output_config next=output_cfg;
+    next.enabled=enabled; next.linear=lin; next.on_off=onoff; next.trip_ma[c->channel]=c->trip_ma;
+    if(!rev061_config_allowed(&next)) return DIMMER_LOCKED;
     if(!c->on) {
         dimmer_result r=dimmer_set(&controller,c->channel,false,0,now);
         if(r!=DIMMER_OK) return r;
@@ -107,11 +97,10 @@ static dimmer_result output_command(const dimmer_command *c, uint32_t now) {
     dimmer_result r=dimmer_set_on_off(&controller,c->channel,c->on_off,now);
     if(r!=DIMMER_OK) return r;
     if(enabled==output_cfg.enabled && lin==output_cfg.linear && onoff==output_cfg.on_off && c->trip_ma==output_cfg.trip_ma[c->channel]) {
-        output_apply(&output_cfg); /* also undoes a temporary debug trip current */
         return DIMMER_OK;
     }
-    taskENTER_CRITICAL(); output_cfg.enabled=enabled; output_cfg.linear=lin; output_cfg.on_off=onoff; output_cfg.trip_ma[c->channel]=c->trip_ma; taskEXIT_CRITICAL();
-    output_apply(&output_cfg);
+    if(!rev061_configure(&next)) return DIMMER_IO_ERROR;
+    taskENTER_CRITICAL(); output_cfg=next; taskEXIT_CRITICAL();
     output_revision++; output_changed_at=now;
     return DIMMER_OK;
 }
@@ -119,8 +108,10 @@ static dimmer_result output_command(const dimmer_command *c, uint32_t now) {
 static dimmer_result pwm_command(const dimmer_command *c) {
     if(!pwm_hz_valid(c->pwm_hz)) return DIMMER_INVALID;
     if(c->pwm_hz==output_cfg.pwm_hz) return DIMMER_OK;
-    taskENTER_CRITICAL(); output_cfg.pwm_hz=c->pwm_hz; taskEXIT_CRITICAL();
-    output_apply(&output_cfg);
+    output_config next=output_cfg; next.pwm_hz=c->pwm_hz;
+    if(!rev061_config_allowed(&next)) return DIMMER_LOCKED;
+    if(!rev061_configure(&next)) return DIMMER_IO_ERROR;
+    taskENTER_CRITICAL(); output_cfg=next; taskEXIT_CRITICAL();
     return DIMMER_OK;
 }
 /** @brief DIMMER_CMD_START: start option of all channels (applies at the next start). */
@@ -168,7 +159,7 @@ static void control_task(void *arg) {
     output_config_default(&output_cfg);
     settings_value out_value; store_result out_status=storage_service_boot(SETTINGS_KEY_OUTPUT,&out_value);
     if(out_status==STORE_OK && !output_config_decode(&out_value,&output_cfg)) { output_config_default(&output_cfg); out_status=STORE_CORRUPT; }
-    output_apply(&output_cfg);
+    if(!rev061_configure(&output_cfg)) fatal();
     for(unsigned i=0;i<DIMMER_CHANNELS;i++) (void)dimmer_set_on_off(&controller,i,((output_cfg.on_off>>i)&1u)!=0u,0u);
     dimmer_output_storage_status=out_status;
     if(status==STORE_OK) {
@@ -189,10 +180,11 @@ static void control_task(void *arg) {
     uint32_t output_attempt=0,output_backoff=1000u; bool output_busy=false;
     TickType_t wake=xTaskGetTickCount();
     factory_button reset_button;
-    factory_button_start(&reset_button,((~GPIOA->IDR>>4)&1u)!=0u,(uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS));
+    factory_button_start(&reset_button,(rev061_buttons()&1u)!=0u,(uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS));
     bool reset_queued=false;
     for(;;) {
         uint32_t now=(uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS);
+        rev061_service(now);
         for(unsigned i=0;i<DIMMER_CHANNELS;i++) {
             taskENTER_CRITICAL(); uint32_t f=pending_fault[i]; pending_fault[i]=0; taskEXIT_CRITICAL();
             if(f) dimmer_trip(&controller,i,f,now);
@@ -211,7 +203,7 @@ static void control_task(void *arg) {
         }
         /* Restore retries until the output accepts it; user commands and trips cancel it. */
         if((uint32_t)(now-last_restore_try)>=100u){last_restore_try=now;dimmer_restore_try(&controller,now);}
-        uint8_t mask=(uint8_t)((~GPIOA->IDR>>4)&15u);
+        uint8_t mask=(uint8_t)(rev061_buttons()&15u);
         bool hide_btn1=false, reset_led=false;
         if(factory_button_poll(&reset_button,(mask&1u)!=0u,now,&hide_btn1,&reset_led) && !reset_queued)
             reset_queued=storage_service_factory_reset(factory_reset_keys(FACTORY_BUTTON_LEVEL)); /* restarts the MCU */
@@ -283,6 +275,7 @@ void dimmer_runtime_get_state(dimmer_channel out[DIMMER_CHANNELS]) {
 /* Order matters: outputs off first, then storage, queues, control task, CAN and BLE task, scheduler. */
 void dimmer_runtime_start(void) {
     all_off(); dimmer_init(&controller,output_stage_apply,0);
+    controller.ack_fault=rev061_ack;
     if(!storage_service_start())fatal();
     memcpy(published,controller.channels,sizeof published);
     for(unsigned k=0;k<DIMMER_CLIENTS;k++) {

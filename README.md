@@ -1,6 +1,6 @@
 # LED-Dimmer · Rev. 0.6.1
 
-Auf diesem Branch gehört die [CubeMX2-Konfiguration](LED_Dimmer.ioc2) zu Rev. 0.6.1. Aktuell ist nur der [SWD-Diagnosebuild](docs/REV061_PROBE.md) mit gesperrten Ausgängen vorgesehen. Das Preset heißt `rev061_probe`. Für Rev. 0.5 den Branch `nmea-dev` verwenden.
+Der [Diagnosebuild](docs/REV061_PROBE.md) (rev061_probe) hält die Ausgänge aus. Die [Entwicklungsfirmware](docs/REV061_APP.md) (rev061_app) kann nach BLE-Freigabe reale Ausgänge schalten. Beide Programme sind eigenständige SWD-Builds für die neue [CubeMX2-Konfiguration](LED_Dimmer.ioc2). Für Rev. 0.5 den Branch nmea-dev verwenden.
 
 ## Referenzstand Rev. 0.5
 

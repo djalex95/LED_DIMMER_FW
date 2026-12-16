@@ -101,6 +101,7 @@ dimmer_result dimmer_reset_fault(dimmer *d, unsigned i) {
     if(!d || i>=DIMMER_CHANNELS) return DIMMER_INVALID;
     if(d->channels[i].on) return DIMMER_INVALID;
     dimmer_result result=d->apply ? d->apply(d->context,i,false,0u) : DIMMER_NOT_READY;
+    if(result==DIMMER_OK && d->channels[i].faults && d->ack_fault) result=d->ack_fault(d->context,i);
     if(result==DIMMER_OK && d->channels[i].faults) { d->fault_epoch[i]++; d->channels[i].faults=0; }
     return result; /* Clearing never switches a channel on. */
 }

@@ -11,7 +11,17 @@ endif()
 enable_testing()
 add_test(NAME controller_behavior COMMAND test_dimmer)
 
-# Rev 0.6 hardware sequencing is host-only until the target adapter is available.
+add_executable(test_rev061 test_rev061.c ../app/src/output_rev061.c ../app/src/ina301_guard.c
+ ../app/src/current_average.c ../app/src/pwm_curve.c ../app/src/output_config.c ../app/src/dimmer.c)
+target_include_directories(test_rev061 PRIVATE output_fakes ../app/include)
+if(MSVC)
+ target_compile_options(test_rev061 PRIVATE /W4 /WX /UNDEBUG)
+else()
+ target_compile_options(test_rev061 PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+endif()
+add_test(NAME rev061_controller_and_outputs COMMAND test_rev061)
+set_tests_properties(rev061_controller_and_outputs PROPERTIES TIMEOUT 10)
+
 add_executable(test_ina301_guard test_ina301_guard.c ../app/src/ina301_guard.c)
 target_include_directories(test_ina301_guard PRIVATE ../app/include)
 if(MSVC)
@@ -136,7 +146,7 @@ add_test(NAME ble_app_protocol COMMAND test_ble_proto)
 
 # Windows: no assert/abort dialogs in any test (see no_crt_dialogs.c).
 if(MSVC)
- foreach(t test_debug_uart test_output_stage test_dimmer test_ina301_guard test_current_average test_settings test_can_bridge test_debug_cmd test_boot test_boot_proto test_factory test_ble_proto)
+ foreach(t test_rev061 test_debug_uart test_output_stage test_dimmer test_ina301_guard test_current_average test_settings test_can_bridge test_debug_cmd test_boot test_boot_proto test_factory test_ble_proto)
   target_sources(${t} PRIVATE no_crt_dialogs.c)
  endforeach()
 endif()

@@ -1,6 +1,6 @@
 #pragma once
 #include <stdint.h>
-typedef struct { uint32_t BSRR,ODR; } GPIO_TypeDef;
+typedef struct { uint32_t BSRR,ODR,IDR,MODER; } GPIO_TypeDef;
 extern GPIO_TypeDef ports[4];
 #define GPIOB (&ports[0])
 #define GPIOC (&ports[1])

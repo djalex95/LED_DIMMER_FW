@@ -80,6 +80,7 @@ typedef struct {
     dimmer_channel channels[DIMMER_CHANNELS]; /**< Channel states. */
     dimmer_button buttons[DIMMER_CHANNELS];   /**< Button states, one per channel. */
     uint32_t fault_epoch[DIMMER_CHANNELS]; /**< Invalidate queued commands on trip and acknowledgement. */
+    dimmer_result (*ack_fault)(void *, unsigned); /**< Optional hardware acknowledgement after verified OFF. */
     dimmer_apply apply;                        /**< Hardware callback. */
     void *context;                             /**< Passed to apply. */
     uint32_t revision,       /**< Incremented on every persisted change. */
