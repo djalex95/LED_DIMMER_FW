@@ -6,7 +6,7 @@
  * | Offset  | Content                                              |
  * |---------|------------------------------------------------------|
  * | 0..3    | magic "LDS1"                                         |
- * | 4       | format version (1)                                   |
+ * | 4       | format version (1, or 3 with records starting at byte 12)                                   |
  * | 5       | reserved (0)                                         |
  * | 6..7    | payload length                                       |
  * | 8..11   | generation counter (higher = newer, wrap-safe)       |
@@ -46,10 +46,10 @@ uint32_t settings_crc32(const uint8_t *p,size_t n){
 static store_result decode(const uint8_t *b,settings_value *v){
     memset(v,0,sizeof(settings_value)*SETTINGS_KEYS);
     if(b[255]!=MARK || memcmp(b,"LDS1",4) || get32(b+248)!=settings_crc32(b,248))return STORE_CORRUPT;
-    if(b[4]!=1)return STORE_UNSUPPORTED;
-    unsigned n=get16(b+6),pos=HEADER,end=HEADER+n;
+    if(b[4]!=1 && b[4]!=3)return STORE_UNSUPPORTED;
+    unsigned n=get16(b+6),pos=b[4]==3 ? 12u : HEADER,end=pos+n;
     if(b[5] || end>PAYLOAD_END)return STORE_CORRUPT;
-    for(unsigned i=12;i<16;i++)if(b[i])return STORE_CORRUPT;
+    for(unsigned i=12;i<pos;i++)if(b[i])return STORE_CORRUPT;
     unsigned count=0;
     while(pos<end){
         if(end-pos<4 || count==SETTINGS_KEYS)return STORE_CORRUPT;
@@ -74,6 +74,8 @@ store_result settings_open(settings_store *s,settings_io io){
     if(ra==STORE_OK || rb==STORE_OK){
         int slot=ra==STORE_OK ? 0 : 1;
         if(ra==STORE_OK && rb==STORE_OK && newer(get32(blocks[1]+8),get32(blocks[0]+8)))slot=1;
+        s->refresh_backup=blocks[slot][4]==3 && (blocks[1-slot][4]!=3 ||
+            (slot ? ra : rb)!=STORE_OK);
         memcpy(s->values,slot ? b : a,sizeof s->values);s->generation=get32(blocks[slot]+8);s->active_slot=slot;s->writable=true;return STORE_OK;
     }
     /* Read-only migration of the old N2KS records. Keep legacy source slot intact
@@ -102,14 +104,17 @@ store_result settings_get(const settings_store *s,uint8_t key,settings_value *ou
    on success they become the cached records. */
 static store_result commit(settings_store *s,const settings_value *values){
     uint8_t block[SLOT]={0},verify[SLOT];
-    unsigned pos=HEADER;
+    unsigned header=HEADER;
+    for(unsigned i=0;i<SETTINGS_KEYS;i++)
+        if(values[i].key==4 && values[i].schema==2) header=12;
+    unsigned pos=header;
     for(unsigned i=0;i<SETTINGS_KEYS;i++){
         const settings_value *v=&values[i];
         if(!v->key)continue;
         if(pos+4u+v->length>PAYLOAD_END)return STORE_FULL;
         block[pos]=v->key;block[pos+1]=v->schema;put16(block+pos+2,v->length);memcpy(block+pos+4,v->data,v->length);pos+=4u+v->length;
     }
-    memcpy(block,"LDS1",4);block[4]=1;put16(block+6,(uint16_t)(pos-HEADER));put32(block+8,s->generation+1u);put32(block+248,settings_crc32(block,248));
+    memcpy(block,"LDS1",4);block[4]=header==HEADER ? 1u : 3u;put16(block+6,(uint16_t)(pos-header));put32(block+8,s->generation+1u);put32(block+248,settings_crc32(block,248));
     uint16_t base=s->active_slot==0 ? SLOT : 0;
     uint8_t marker=0;
     s->writable=false; /* any IO error requires reload, including lost final ACK */
@@ -120,6 +125,12 @@ static store_result commit(settings_store *s,const settings_value *values){
     memcpy(s->values,values,sizeof s->values);s->generation++;s->active_slot=base ? 1 : 0;s->writable=true;return STORE_OK;
 }
 /* Rewrites all records into the inactive slot, then commits with the marker byte. */
+store_result settings_refresh(settings_store *s){
+    if(!s || !s->writable)return STORE_NOT_READY;
+    settings_value copy[SETTINGS_KEYS];
+    memcpy(copy,s->values,sizeof copy);
+    return commit(s,copy);
+}
 store_result settings_put(settings_store *s,const settings_value *value){
     if(!s || !value || !value->key || !value->schema || value->length>SETTINGS_VALUE_MAX)return STORE_INVALID;
     if(!s->writable)return STORE_NOT_READY;

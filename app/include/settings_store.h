@@ -38,6 +38,7 @@ typedef struct {
     uint32_t generation;
     int active_slot;
     bool writable;
+    bool refresh_backup;
 } settings_store;
 /**
  * @brief Reads both slots and loads the newest valid one.
@@ -62,6 +63,7 @@ store_result settings_get(const settings_store *,uint8_t key,settings_value *);
  * @param value Record to store.
  * @return STORE_OK, STORE_INVALID, STORE_NOT_READY, STORE_FULL or STORE_IO_ERROR.
  */
+store_result settings_refresh(settings_store *s);
 store_result settings_put(settings_store *, const settings_value *);
 /**
  * @brief Removes records (factory reset); no write if none of them is stored.

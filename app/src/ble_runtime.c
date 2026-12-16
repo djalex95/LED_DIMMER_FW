@@ -341,7 +341,8 @@ static bool apply_security(void) {
         if(info.unbond_result!=0) return false;
         ble_security next=security;
         next.unbond_pending=false;
-        if(!commit_security(&next)) return false;
+        if(!ble_security_keyed()) security=next;
+        else if(!commit_security(&next)) return false;
     }
     update_caps();
     read_security();
@@ -366,7 +367,14 @@ static bool load_security(void) {
             }
         }
     }
-    if(r!=STORE_OK && !commit_security(&security)) return false;
+    if(r!=STORE_OK) {
+        if(ble_security_keyed()) {
+            if(!commit_security(&security)) return false;
+        } else {
+            /* Unprovisioned boards can pair, but never persist plaintext. */
+            security.unbond_pending=false;
+        }
+    }
     info.pin_default=ble_security_pin_is_default(&security);
     security_apply=true;
     update_caps();

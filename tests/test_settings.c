@@ -179,6 +179,22 @@ int main(void){
             if(!gone)assert(r.data[0]==11);
         }
     }
+    {
+        memory e; fresh(&e); settings_store st;
+        assert(settings_open(&st,io(&e))==STORE_EMPTY);
+        static const uint8_t lengths[4]={17,134,50,8};
+        settings_value cfg={0},back;
+        for(uint8_t i=0;i<4;i++){
+            cfg.key=(uint8_t)(i+1);cfg.length=lengths[i];cfg.schema=1;
+            assert(settings_put(&st,&cfg)==STORE_OK);
+        }
+        cfg.schema=2;cfg.length=16;memset(cfg.data,0x73,16);
+        assert(settings_put(&st,&cfg)==STORE_OK);
+        assert(settings_open(&st,io(&e))==STORE_OK && st.refresh_backup);
+        assert(settings_refresh(&st)==STORE_OK);
+        assert(settings_open(&st,io(&e))==STORE_OK && !st.refresh_backup);
+        assert(settings_get(&st,4,&back)==STORE_OK && back.schema==2 && !memcmp(back.data,cfg.data,16));
+    }
     {   /* Full slot: dimmer 17 + NMEA 134 + outputs 50 + BLE 8 bytes (225 of 232 with TLV headers) fit, 8 more bytes do not. */
         memory full;fresh(&full);settings_store fs;assert(settings_open(&fs,io(&full))==STORE_EMPTY);
         static const uint8_t len[4]={17,134,50,8};settings_value r;

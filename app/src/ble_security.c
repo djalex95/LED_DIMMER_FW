@@ -4,6 +4,7 @@
  */
 #include "ble_security.h"
 #include <string.h>
+#include "pin_crypto.h"
 
 void ble_security_default(ble_security *s) {
     if(!s) return;
@@ -19,21 +20,42 @@ bool ble_security_pin_valid(const char *pin, size_t length) {
 bool ble_security_pin_is_default(const ble_security *s) {
     return s && !memcmp(s->pin,BLE_PIN_DEFAULT,BLE_PIN_LENGTH);
 }
+static uint8_t kek[16];
+static bool ready;
+
+void ble_security_init(const uint8_t key[16]) {
+    memcpy(kek,key,sizeof kek);
+    ready=true;
+}
+
+bool ble_security_keyed(void) { return ready; }
+
 bool ble_security_encode(const ble_security *s, settings_value *v) {
-    if(!s || !v || !ble_security_pin_valid(s->pin,strnlen(s->pin,sizeof s->pin)) || s->secflags>BLE_SECFLAGS_MAX) return false;
+    if(!ready || !s || !v || !ble_security_pin_valid(s->pin,strnlen(s->pin,sizeof s->pin)) || s->secflags>BLE_SECFLAGS_MAX) return false;
     memset(v,0,sizeof *v);
     v->key=SETTINGS_KEY_BLE; v->schema=BLE_SECURITY_SCHEMA; v->length=BLE_SECURITY_ENCODED_SIZE;
-    memcpy(v->data,s->pin,BLE_PIN_LENGTH);
-    v->data[BLE_PIN_LENGTH]=s->secflags; v->data[7]=s->unbond_pending ? 1u : 0u;
+    uint8_t raw[8];
+    memcpy(raw,s->pin,BLE_PIN_LENGTH);
+    raw[6]=s->secflags; raw[7]=s->unbond_pending ? 1u : 0u;
+    pin_wrap(kek,raw,v->data);
+    pin_wipe(raw,sizeof raw);
     return true;
 }
+
 bool ble_security_decode(const settings_value *v, ble_security *s) {
-    if(!v || !s || v->key!=SETTINGS_KEY_BLE || v->schema!=BLE_SECURITY_SCHEMA || v->length!=BLE_SECURITY_ENCODED_SIZE) return false;
-    if(!ble_security_pin_valid((const char *)v->data,BLE_PIN_LENGTH) || v->data[6]>BLE_SECFLAGS_MAX || v->data[7]>1u) return false;
-    memset(s,0,sizeof *s);
-    memcpy(s->pin,v->data,BLE_PIN_LENGTH);
-    s->secflags=v->data[6]; s->unbond_pending=v->data[7]!=0u;
-    return true;
+    if(!v || !s || v->key!=SETTINGS_KEY_BLE) return false;
+    uint8_t raw[8];
+    if(v->schema==1 && v->length==8) memcpy(raw,v->data,8);
+    else if(!ready || v->schema!=BLE_SECURITY_SCHEMA || v->length!=BLE_SECURITY_ENCODED_SIZE ||
+            !pin_unwrap(kek,v->data,raw)) return false;
+    bool valid=ble_security_pin_valid((const char *)raw,BLE_PIN_LENGTH) && raw[6]<=BLE_SECFLAGS_MAX && raw[7]<=1u;
+    if(valid) {
+        memset(s,0,sizeof *s);
+        memcpy(s->pin,raw,BLE_PIN_LENGTH);
+        s->secflags=raw[6]; s->unbond_pending=raw[7]!=0u;
+    }
+    pin_wipe(raw,sizeof raw);
+    return valid;
 }
 
 bool ble_security_load(store_result result,const settings_value *v,ble_security *s) {

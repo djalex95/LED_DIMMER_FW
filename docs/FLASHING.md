@@ -1,5 +1,7 @@
 # Inbetriebnahme Bootloader + CAN-Update (M0/M4)
 
+> **Dimmer mit Geräteschlüssel** — Vor dem ersten Update [PIN.md](PIN.md) lesen. Für das Vollupdate nur Station 1.8.0 oder neuer verwenden. Massenerase und Überschreiben der Seiten 5 und 6 zerstören den Schlüssel.
+
 Stand 2026-12-05. Board **ohne Last**, 12 V aus Labornetzteil mit Strombegrenzung,
 ST-Link an SWD, PEAK PCAN-USB am Bus, Bus an beiden Enden terminiert.
 Option Bytes werden hier nur **gelesen**, nie geschrieben.

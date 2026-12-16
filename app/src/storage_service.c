@@ -66,7 +66,7 @@ static bool write_bytes(void *ctx,uint16_t off,const uint8_t *in,size_t n){
 static store_result validate_loaded(void){
     settings_value v;dimmer_snapshot d;n2k_settings n;output_config o;ble_security b;
     if(settings_get(&store,SETTINGS_KEY_BLE,&v)==STORE_OK){
-        if(v.schema!=BLE_SECURITY_SCHEMA)return STORE_UNSUPPORTED;
+        if(v.schema!=1 && v.schema!=BLE_SECURITY_SCHEMA)return STORE_UNSUPPORTED;
         if(!ble_security_decode(&v,&b))return STORE_CORRUPT;
     }
     if(settings_get(&store,SETTINGS_KEY_OUTPUT,&v)==STORE_OK){
@@ -87,6 +87,19 @@ static store_result validate_loaded(void){
 static store_result open_store(settings_io io){
     store_result r=settings_open(&store,io);
     if(r==STORE_OK){store_result v=validate_loaded();if(v!=STORE_OK){store.writable=false;r=v;}}
+    /* Migrate before exposing records to any application task. The next
+       startup also repairs an interrupted second-slot rewrite. */
+    settings_value value;
+    if(r==STORE_OK && ble_security_keyed() && settings_get(&store,SETTINGS_KEY_BLE,&value)==STORE_OK) {
+        if(value.schema==1) {
+            ble_security old;
+            if(!ble_security_decode(&value,&old) || !ble_security_encode(&old,&value)) return STORE_CORRUPT;
+            r=settings_put(&store,&value);
+            if(r!=STORE_OK) return r;
+            store.refresh_backup=true;
+        }
+        if(store.refresh_backup) r=settings_refresh(&store);
+    }
     return r;
 }
 /**

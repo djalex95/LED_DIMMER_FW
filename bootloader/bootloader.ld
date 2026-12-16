@@ -17,7 +17,9 @@
 
 /* LED dimmer bootloader (DimmerBoot), derived from the CubeMX2 linker script above.
  * Flash map (see bootloader/include/boot_image.h):
- *   0x08000000..0x0800FFDF  bootloader code (ROM, 64 KiB minus info block)
+ *   0x08000000..0x08009FFF  bootloader code (40 KiB)
+ *   0x0800A000..0x0800DFFF  factory supplement and device key (preserve on SWD updates)
+ *   0x0800E000..0x0800FFDF  HDP transition and jump to application
  *   0x0800FFE0..0x0800FFFF  identification block .boot_info ("LDBT", version)
  *   0x08010000..0x08011FFF  manifest page (written only by the update, not by this file)
  *   0x08012000..            application slot
@@ -32,13 +34,15 @@ STACK_SIZE = 0x2000;
 
 MEMORY
 {
-  ROM (rx) : org = 0x8000000, len = 0xFFE0
+  ROM (rx) : org = 0x8000000, len = 0xA000
+  EXITROM (rx) : org = 0x800E000, len = 0x1FE0
   BOOTINFO (r) : org = 0x800FFE0, len = 0x20 /* boot_shared.h BOOT_INFO_ADDR */
-  RAM (xrw) : org = 0x20000000, len = 0x20000
+  RAM (xrw) : org = 0x20000000, len = 0x1FFC0 /* last 64 bytes reserved for boot handoff */
 }
 
 SECTIONS
 {
+  .pin_exit : { KEEP(*(.pin_exit)) } > EXITROM
   .boot_info :
   {
     KEEP(*(.boot_info));
