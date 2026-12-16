@@ -149,18 +149,8 @@ static bool prepare_credentials(void)
     uint32_t uid[3];
     for(unsigned i=0;i<3;i++) uid[i]=((const volatile uint32_t *)UID_BASE)[i];
     pin_mail m;
-    bool ok=pin_prepare((const uint8_t *)PIN_PAGE,(const uint8_t *)uid,&m);
-    /* Optional later provisioning on its own page, never erase the root key. */
-    const uint8_t *extra=(const uint8_t *)(PIN_PAGE-0x2000u);
-    uint8_t erased=255;
-    for(unsigned i=0;i<16;i++) erased&=extra[i];
-    if(ok && erased!=255) {
-        uint8_t page[48];
-        memcpy(page,(const void *)PIN_PAGE,32);
-        memcpy(page+32,extra,16);
-        ok=m.state==PIN_READY && m.factory==UINT32_MAX && pin_prepare(page,(const uint8_t *)uid,&m);
-        pin_wipe(page,sizeof page);
-    }
+    bool ok=pin_resolve((const uint8_t *)PIN_PAGE,(const uint8_t *)(PIN_PAGE-0x2000u),
+                        (const uint8_t *)uid,&m);
     *PIN_MAILBOX=m;
     pin_wipe(&m,sizeof m);
     return ok;

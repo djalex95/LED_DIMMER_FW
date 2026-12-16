@@ -9,6 +9,7 @@
 typedef struct { uint32_t state, factory; uint8_t kek[16]; } pin_mail;
 void pin_wipe(void *p, unsigned size);
 bool pin_prepare(const uint8_t page[48], const uint8_t uid[12], pin_mail *out);
+bool pin_resolve(const uint8_t page[48], const uint8_t extra[16], const uint8_t uid[12], pin_mail *out);
 void pin_wrap(const uint8_t kek[16], const uint8_t plain[8], uint8_t wrapped[16]);
 bool pin_unwrap(const uint8_t kek[16], const uint8_t wrapped[16], uint8_t plain[8]);
 #endif
