@@ -23,11 +23,11 @@
 /* ----------------------------------------------------------- edit here only */
 #define DIMMER_APP_VERSION_MAJOR 0
 #define DIMMER_APP_VERSION_MINOR 3
-#define DIMMER_APP_VERSION_PATCH 2
+#define DIMMER_APP_VERSION_PATCH 3
 
 #define DIMMER_BOOT_VERSION_MAJOR 1
 #define DIMMER_BOOT_VERSION_MINOR 3
-#define DIMMER_BOOT_VERSION_PATCH 2
+#define DIMMER_BOOT_VERSION_PATCH 3
 /* -------------------------------------------------------------------------- */
 
 /** @brief Packs MAJOR.MINOR.PATCH into the numeric form 0x00MMmmpp used on CAN and in the manifest. */

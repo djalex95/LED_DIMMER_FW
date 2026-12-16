@@ -4,6 +4,7 @@
  *        and status_led.h (heartbeat pattern).
  */
 #include "ble_security.h"
+#include "pin_crypto.h"
 #include "factory_reset.h"
 #include "output_config.h"
 #include "status_led.h"
@@ -13,20 +14,22 @@
 
 /** @brief PIN record: defaults, validation, round trip, rejected content. */
 static store_result fail_write(const settings_value *v) { (void)v; return STORE_IO_ERROR; }
-static store_result good_write(const settings_value *v) { assert(v->data[7]==1u); return STORE_OK; }
+static store_result good_write(const settings_value *v) { assert(v->schema==2 && v->length==16); return STORE_OK; }
 static void test_security(void) {
     ble_security s, d;
     settings_value v;
+    uint8_t key[16]={1};
+    ble_security_init(key);
     ble_security_default(&s);
     assert(!strcmp(s.pin,"123456") && s.secflags==BLE_SECFLAGS_STATIC_PIN && ble_security_pin_is_default(&s));
     assert(ble_security_pin_valid("000000",6) && ble_security_pin_valid("987654",6));
     assert(!ble_security_pin_valid("12345",5) && !ble_security_pin_valid("1234567",7) && !ble_security_pin_valid("12a456",6) && !ble_security_pin_valid(NULL,6));
     memcpy(s.pin,"424242",6); s.secflags=0;
-    assert(ble_security_encode(&s,&v) && v.key==SETTINGS_KEY_BLE && v.length==8 && v.data[6]==0 && v.data[7]==0);
+    assert(ble_security_encode(&s,&v) && v.key==SETTINGS_KEY_BLE && v.length==16 && memcmp(v.data,s.pin,6));
     assert(ble_security_decode(&v,&d) && !strcmp(d.pin,"424242") && d.secflags==0 && !ble_security_pin_is_default(&d));
-    settings_value bad=v; bad.data[2]='x'; assert(!ble_security_decode(&bad,&d));
-    bad=v; bad.data[6]=10; assert(!ble_security_decode(&bad,&d));
-    bad=v; bad.data[7]=2; assert(!ble_security_decode(&bad,&d));
+    settings_value bad=v; bad.data[2]^=1; assert(!ble_security_decode(&bad,&d));
+    bad=v; bad.data[6]^=1; assert(!ble_security_decode(&bad,&d));
+    bad=v; bad.data[7]^=1; assert(!ble_security_decode(&bad,&d));
     bad=v; bad.length=7; assert(!ble_security_decode(&bad,&d));
     bad=v; bad.key=3; assert(!ble_security_decode(&bad,&d));
     assert(!ble_security_load(STORE_IO_ERROR,&v,&d) && !strcmp(d.pin,"424242"));
@@ -87,7 +90,43 @@ static void test_heartbeat(void) {
     assert(edges>=18);
 }
 /** @brief Runs all checks. */
+static void test_vault(void) {
+    /* Independent Python cryptography AES-KWP vectors, uid=00..0b, key=00..0f. */
+    uint8_t page[48], uid[12], plain[8];
+    const uint8_t wrapped[16]={0x5d,0xe7,0x05,0x6d,0x5d,0x63,0x54,0x60,0x3d,0x14,0x81,0x15,0x51,0xe1,0xea,0x89};
+    const uint8_t expected[16]={0x12,0x7a,0x6c,0x82,0x46,0xdc,0xce,0xa3,0xac,0x96,0x6c,0xe7,0x67,0x27,0xa3,0x86};
+    pin_mail m;
+    memset(page,0xff,sizeof page);
+    for(unsigned i=0;i<12;i++) uid[i]=(uint8_t)i;
+    assert(pin_prepare(page,uid,&m) && m.state==PIN_EMPTY && m.factory==UINT32_MAX);
+    memcpy(page,"CPK1",4);
+    memcpy(page+4,uid,12);
+    for(unsigned i=0;i<16;i++) page[16+i]=(uint8_t)i;
+    memcpy(page+32,wrapped,16);
+    assert(pin_prepare(page,uid,&m) && m.state==PIN_READY && m.factory==123);
+    assert(pin_unwrap(m.kek,expected,plain) && !memcmp(plain,"000123\x05\x01",8));
+    ble_security_init(m.kek);
+    settings_value legacy={0},encrypted={0};
+    legacy.key=SETTINGS_KEY_BLE;legacy.schema=1;legacy.length=8;
+    memcpy(legacy.data,plain,8);
+    ble_security s;
+    assert(ble_security_decode(&legacy,&s) && ble_security_encode(&s,&encrypted));
+    assert(encrypted.length==16 && !memcmp(encrypted.data,expected,16));
+    for(unsigned i=0;i<16;i++){
+        encrypted.data[i]^=1;
+        assert(!ble_security_load(STORE_OK,&encrypted,&s));
+        encrypted.data[i]^=1;
+    }
+    for(unsigned i=0;i<48;i++){
+        page[i]^=1;
+        assert(!pin_prepare(page,uid,&m));
+        page[i]^=1;
+    }
+    assert(ble_security_load(STORE_EMPTY,NULL,&s) && !strcmp(s.pin,"123456"));
+}
+
 int main(void) {
+    test_vault();
     test_security(); test_levels(); test_button(); test_heartbeat();
     puts("PASS: BLE security record, factory reset levels, power-on reset button, heartbeat LED");
     return 0;

@@ -34,6 +34,7 @@
 #include "n2k_stm32_hal2.h"
 #include "stm32_hal.h"
 #include "board_otp.h"
+#include "pin_crypto.h"
 #include <string.h>
 
 /** @brief Bootloader version (0x00MMmmpp), kept in the ELF for tools and the debugger. */
@@ -111,6 +112,59 @@ static __attribute__((noreturn)) void reset_with(uint32_t magic)
  * @brief Starts the application: clears CONTROL/BASEPRI/FAULTMASK and stack limits,
  *        loads MSP/PSP with @p sp (r0) and branches to @p pc (r1).
  */
+/* This code and the final branch must stay outside hidden pages 0..6.
+ * The default option bytes select an empty HDP range (start=1, end=0).
+ * A volatile extension of six pages includes page zero (RM0522 6.5.1).
+ * No persistent protection options or debug policy are changed. */
+#define EXIT_CODE __attribute__((section(".pin_exit"), noinline, noreturn))
+static EXIT_CODE void jump_to_app(uint32_t sp, uint32_t pc);
+static EXIT_CODE void seal_and_jump(uint32_t sp, uint32_t pc)
+{
+    if (PIN_MAILBOX->state == PIN_READY) {
+        RCC->APB3ENR |= RCC_APB3ENR_SBSEN;
+        (void)RCC->APB3ENR;
+        __DSB();
+        if ((SBS->HDPLSR & SBS_HDPLSR_HDPL) != 0x51u ||
+            (FLASH->HDP1R_CUR & 0x003f003fu) != 1u) goto fail;
+        FLASH->HDPEXTR = 6u;
+        __DSB();
+        if ((FLASH->HDPEXTR & FLASH_HDPEXTR_HDP1_EXT) != 6u) goto fail;
+        SBS->HDPLCR = 0x6au;
+        __DSB(); __ISB();
+        if ((SBS->HDPLSR & SBS_HDPLSR_HDPL) != 0x8au) goto fail;
+        SBS->HDPLCR = 0x6au;
+        __DSB(); __ISB();
+        if ((SBS->HDPLSR & SBS_HDPLSR_HDPL) != 0x6fu) goto fail;
+    }
+    jump_to_app(sp,pc);
+fail:
+    PIN_MAILBOX->state=0;
+    dimmer_boot_state=11;
+    for (;;) __WFI();
+}
+
+static bool prepare_credentials(void)
+{
+    uint32_t uid[3];
+    for(unsigned i=0;i<3;i++) uid[i]=((const volatile uint32_t *)UID_BASE)[i];
+    pin_mail m;
+    bool ok=pin_prepare((const uint8_t *)PIN_PAGE,(const uint8_t *)uid,&m);
+    /* Optional later provisioning on its own page, never erase the root key. */
+    const uint8_t *extra=(const uint8_t *)(PIN_PAGE-0x2000u);
+    uint8_t erased=255;
+    for(unsigned i=0;i<16;i++) erased&=extra[i];
+    if(ok && erased!=255) {
+        uint8_t page[48];
+        memcpy(page,(const void *)PIN_PAGE,32);
+        memcpy(page+32,extra,16);
+        ok=m.state==PIN_READY && m.factory==UINT32_MAX && pin_prepare(page,(const uint8_t *)uid,&m);
+        pin_wipe(page,sizeof page);
+    }
+    *PIN_MAILBOX=m;
+    pin_wipe(&m,sizeof m);
+    return ok;
+}
+
 __attribute__((naked, noreturn)) static void jump_to_app(uint32_t sp __attribute__((unused)),
                                                          uint32_t pc __attribute__((unused)))
 {
@@ -611,10 +665,12 @@ int main(void)
             NVIC->ICPR[i] = 0xffffffffu;
         }
         SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
+        if (!prepare_credentials()) { dimmer_boot_state=10; for (;;) __WFI(); }
         SCB->VTOR = BOOT_APP_BASE;
         __DSB(); __ISB();
+
         dimmer_boot_state = 3;
-        jump_to_app(*(volatile uint32_t *)BOOT_APP_BASE, *(volatile uint32_t *)(BOOT_APP_BASE + 4));
+        seal_and_jump(*(volatile uint32_t *)BOOT_APP_BASE, *(volatile uint32_t *)(BOOT_APP_BASE + 4));
     }
     log_text(recovery ? "button BTN4 pressed" : request == BOOT_REQUEST_ECC ? "flash ECC error"
              : request ? "update request from app" : "no valid app image");

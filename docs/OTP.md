@@ -13,7 +13,7 @@ beschreibbare Datensätze zu je 32 Byte. Alle Zahlen sind Little Endian.
 | 6 | Boardcode u16 |
 | 8 | HW u32, Major << 16, Minor << 8, Patch. 0.5 = 0x500, 0.6.1 = 0x601, 0.21 = 0x1500 |
 | 12 | u32 Tage seit 01.01.2000, bis 31.12.2099. Bei Nachrüstung Datum der Kennzeichnung |
-| 16 | Werks-PIN u32 als sechs Dezimalstellen, FFFFFFFF ohne PIN |
+| 16 | Altbestand Werks-PIN u32, ab Station 1.8.0 immer FFFFFFFF |
 | 20 | CRC32 der zwölf UID-Bytes in Speicherreihenfolge |
 | 24 | Reserviert u32 = 0 |
 | 28 | CRC32 der Bytes 0 bis 27, wie zlib.crc32 |
@@ -25,6 +25,8 @@ Ein Flash-Update ändert die Kennung nicht. Bestehende BLE-Einstellungen
 haben Vorrang. Nur ohne gespeicherten BLE-Datensatz gilt die Werks-PIN,
 sonst bleibt bei fehlender Werks-PIN der bisherige Standard 123456.
 
+Zur PIN und zum ersten Vollupdate siehe [PIN.md](PIN.md).
+
 ## Prüfung und Nachrüstung
 
 1. Last abklemmen, Aufdruck prüfen und passende vollständige Firmware inklusive Bootloader verwenden.
@@ -34,7 +36,7 @@ sonst bleibt bei fehlender Werks-PIN der bisherige Standard 123456.
    Die Eingabe muss Seriennummer, Boardcode und die abgelesene Revision enthalten.
    Eine optionale PIN zweimal eingeben und separat sicher verwahren.
 4. OTP zurücklesen und Start erneut prüfen. Bei Abbruch niemals blind wiederholen.
-   Eine Korrektur verbraucht einen weiteren Slot, übernimmt Datum und PIN und
+   Eine Korrektur verbraucht einen weiteren Slot, übernimmt das Datum und lässt die PIN im Flash und
    verlangt eine zum neuen Aufdruck passende Firmwarekennung. Ein beschädigter
    Eintrag ist kein freier Slot. Das normale Programmieren bleibt gesperrt,
    wenn das gewählte Profil der OTP-Revision widerspricht.

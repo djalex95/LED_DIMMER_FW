@@ -7,7 +7,7 @@ COMMIT=b"LDOK\x01\0\0\0\xa5\x5a\xc3\x3c\x96\x69\xf0\x0f"
 def package(data, version):
     """Returns the 48-byte manifest header for image data (linked at BASE) with the given version.
 
-    min_boot is fixed to 1.3.0 (0x10300). Raises ValueError for a bad length or
+    min_boot is fixed to 1.3.3 (0x10303). Raises ValueError for a bad length or
     vector table (wrong link address).
     """
     if not 8 <= len(data) <= CAPACITY:
@@ -15,7 +15,7 @@ def package(data, version):
     sp, pc = struct.unpack_from("<II",data)
     if not 0x20000000 < sp <= 0x20020000 or sp%8 or not pc&1 or not BASE+8 <= (pc&~1) < BASE+len(data):
         raise ValueError("Image has invalid vectors or was linked for the wrong address")
-    h=struct.pack("<4s7I",b"LDIM",1,0x4C440061,BASE,version,0x10300,len(data),zlib.crc32(data))
+    h=struct.pack("<4s7I",b"LDIM",1,0x4C440061,BASE,version,0x10303,len(data),zlib.crc32(data))
     return h+struct.pack("<I",zlib.crc32(h))+bytes(12)
 def main():
     """Writes <output> (.ldimg = header + image) and <output>.factory.bin

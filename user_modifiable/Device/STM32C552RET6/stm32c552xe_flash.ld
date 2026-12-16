@@ -25,7 +25,7 @@ STACK_SIZE = 0x400;
 MEMORY
 {
   ROM (rx) : org = DEFINED(DIMMER_APP_IMAGE) ? 0x08012000 : 0x08000000, len = DEFINED(DIMMER_APP_IMAGE) ? 0x6E000 : 0x80000
-  RAM (xrw) : org = 0x20000000, len = 0x20000
+  RAM (xrw) : org = 0x20000000, len = 0x1FFC0 /* last 64 bytes reserved for boot handoff */
 }
 
 SECTIONS

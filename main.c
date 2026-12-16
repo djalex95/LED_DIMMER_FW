@@ -30,6 +30,8 @@
   */
 #include "stm32c5xx.h"
 #include "board_otp.h"
+#include "pin_crypto.h"
+#include "ble_security.h"
 volatile uint32_t dimmer_otp_revision;
 uint32_t dimmer_factory_pin;
 
@@ -43,6 +45,16 @@ int main(void)
     * You can use STM32CubeMX to generate and call this code or not in this project.
     * It also contains the HAL initialization and the initial clock configuration.
     */
+  if (SCB->VTOR == 0x08012000u) {
+    pin_mail mail=*PIN_MAILBOX;
+    pin_wipe((void *)PIN_MAILBOX,sizeof mail);
+    if(mail.state==PIN_READY) {
+      if((SBS->HDPLSR & SBS_HDPLSR_HDPL)!=0x6fu) for (;;) __WFI();
+      ble_security_init(mail.kek);
+      if(mail.factory!=UINT32_MAX) dimmer_factory_pin=mail.factory;
+    } else if(mail.state!=PIN_EMPTY) for (;;) __WFI();
+    pin_wipe(&mail,sizeof mail);
+  }
   if (mx_system_init() != SYSTEM_OK)
   {
     return (-1);

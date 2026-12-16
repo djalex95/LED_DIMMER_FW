@@ -1,8 +1,8 @@
 /**
  * @file ble_security.h
- * @brief Persisted BLE security settings (key SETTINGS_KEY_BLE, schema 1): pairing PIN and RF_SecFlags.
+ * @brief Persisted BLE security settings (key SETTINGS_KEY_BLE, schema 2): pairing PIN and RF_SecFlags.
  *
- * Layout (8 bytes): PIN as 6 ASCII digits, RF_SecFlags of the Proteus-IV, pending bond deletion (0 or 1).
+ * AES-KWP (16 bytes), plaintext layout (8 bytes): PIN as 6 ASCII digits, RF_SecFlags of the Proteus-IV, pending bond deletion (0 or 1).
  * Without a stored record the factory values apply (PIN 123456, static passkey).
  */
 #ifndef BLE_SECURITY_H
@@ -15,9 +15,11 @@
 /** @brief Record key of the BLE security settings. */
 #define SETTINGS_KEY_BLE 4u
 /** @brief Schema of the encoded record. */
-#define BLE_SECURITY_SCHEMA 1u
+#define BLE_SECURITY_SCHEMA 2u
 /** @brief Encoded length in bytes. */
-#define BLE_SECURITY_ENCODED_SIZE 8u
+#define BLE_SECURITY_ENCODED_SIZE 16u
+void ble_security_init(const uint8_t key[16]);
+bool ble_security_keyed(void);
 /** @brief Digits of the pairing PIN (Proteus RF_StaticPasskey). */
 #define BLE_PIN_LENGTH 6u
 /** @brief Factory PIN (decision Alex 13.12.2026; may change in later firmware). */
