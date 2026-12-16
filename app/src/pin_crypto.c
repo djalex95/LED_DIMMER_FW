@@ -59,3 +59,18 @@ bool pin_prepare(const uint8_t page[48], const uint8_t uid[12], pin_mail *out) {
     out->state=PIN_READY;
     return true;
 }
+
+/* Page 5 may override the factory value, never the device key on page 6. */
+bool pin_resolve(const uint8_t page[48], const uint8_t extra[16], const uint8_t uid[12], pin_mail *out) {
+    if(!pin_prepare(page,uid,out)) return false;
+    uint8_t erased=255;
+    for(unsigned i=0;i<16;i++) erased&=extra[i];
+    if(erased==255) return true;
+    if(out->state!=PIN_READY) return false;
+    uint8_t copy[48];
+    memcpy(copy,page,32);
+    memcpy(copy+32,extra,16);
+    bool ok=pin_prepare(copy,uid,out) && out->factory!=UINT32_MAX;
+    pin_wipe(copy,sizeof copy);
+    return ok;
+}

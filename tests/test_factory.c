@@ -103,6 +103,13 @@ static void test_vault(void) {
     memcpy(page+4,uid,12);
     for(unsigned i=0;i<16;i++) page[16+i]=(uint8_t)i;
     memcpy(page+32,wrapped,16);
+    uint8_t extra[16]={0x0e,0x71,0x63,0x36,0xaf,0x4c,0xf8,0x3a,0xe6,0x09,0x44,0x8e,0xb4,0x54,0xbf,0xb2};
+    assert(pin_resolve(page,extra,uid,&m) && m.factory==123456);
+    assert(pin_unwrap(m.kek,expected,plain));
+    extra[0]^=1;
+    assert(!pin_resolve(page,extra,uid,&m));
+    memset(extra,0xff,sizeof extra);
+    assert(pin_resolve(page,extra,uid,&m) && m.factory==123);
     assert(pin_prepare(page,uid,&m) && m.state==PIN_READY && m.factory==123);
     assert(pin_unwrap(m.kek,expected,plain) && !memcmp(plain,"000123\x05\x01",8));
     ble_security_init(m.kek);

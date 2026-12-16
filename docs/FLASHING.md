@@ -1,6 +1,6 @@
 # Inbetriebnahme Bootloader + CAN-Update (M0/M4)
 
-> **Dimmer mit Geräteschlüssel** — Vor dem ersten Update [PIN.md](PIN.md) lesen. Für das Vollupdate nur Station 1.8.0 oder neuer verwenden. Massenerase und Überschreiben der Seiten 5 und 6 zerstören den Schlüssel.
+> **Dimmer mit Geräteschlüssel** — Vor dem ersten Update [PIN.md](PIN.md) lesen. Für das Vollupdate nur Station 1.9.0 oder neuer verwenden. Seite 5 enthält die veränderliche Werks-PIN. Massenerase und Überschreiben der Seite 6 zerstören den Schlüssel.
 
 > Für Rev. 0.6.1 mit Bootloader gilt die [SWD-Produktionsanleitung](PRODUKTION_REV061.md). Die nachfolgende Anleitung dokumentiert den älteren Stand. Für Rev. 0.6.1 keine rohen Flashbilder verwenden.
 
