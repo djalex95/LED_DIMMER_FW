@@ -18,15 +18,16 @@
  */
 #ifndef DIMMER_VERSION_H
 #define DIMMER_VERSION_H
+#define BOARD_REVISION 0x000601u
 
 /* ----------------------------------------------------------- edit here only */
 #define DIMMER_APP_VERSION_MAJOR 0
 #define DIMMER_APP_VERSION_MINOR 3
-#define DIMMER_APP_VERSION_PATCH 0
+#define DIMMER_APP_VERSION_PATCH 1
 
 #define DIMMER_BOOT_VERSION_MAJOR 1
 #define DIMMER_BOOT_VERSION_MINOR 3
-#define DIMMER_BOOT_VERSION_PATCH 0
+#define DIMMER_BOOT_VERSION_PATCH 1
 /* -------------------------------------------------------------------------- */
 
 /** @brief Packs MAJOR.MINOR.PATCH into the numeric form 0x00MMmmpp used on CAN and in the manifest. */

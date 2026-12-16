@@ -28,8 +28,16 @@
   * brief:  The application entry point.
   * retval: none but we specify int to comply with C99 standard
   */
+#include "stm32c5xx.h"
+#include "board_otp.h"
+volatile uint32_t dimmer_otp_revision;
+
 int main(void)
 {
+  uint32_t pin;
+  dimmer_otp_revision = board_identity(&pin);
+  if (dimmer_otp_revision && dimmer_otp_revision != OTP_DIMMER_REV)
+    for (;;) __WFI();
   /** System Init: this code placed in targets folder initializes your system.
     * It calls the initialization (and sets the initial configuration) of the peripherals.
     * You can use STM32CubeMX to generate and call this code or not in this project.

@@ -33,6 +33,7 @@
 #include "n2k.h"
 #include "n2k_stm32_hal2.h"
 #include "stm32_hal.h"
+#include "board_otp.h"
 #include <string.h>
 
 /** @brief Bootloader version (0x00MMmmpp), kept in the ELF for tools and the debugger. */
@@ -575,6 +576,11 @@ static __attribute__((noreturn)) void update_mode(bool ecc_fault)
 int main(void)
 {
     safe_outputs();
+    uint32_t pin;
+    uint32_t revision = board_identity(&pin);
+    if (revision && revision != OTP_DIMMER_REV) {
+        for (;;) __WFI();
+    }
     dimmer_boot_state = 1;
     log_start();
     log_text("\r\nLED-Dimmer Bootloader " DIMMER_BOOT_VERSION_TEXT "\r\n");
