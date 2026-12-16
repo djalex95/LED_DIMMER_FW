@@ -1,0 +1,37 @@
+[
+  {
+    "code": "2001",
+    "rev": "0.6.1",
+    "name": "CAN LED-Dimmer",
+    "title": "LED Dimmer",
+    "driver": "dimmer061"
+  },
+  {
+    "code": "2002",
+    "rev": "0.21",
+    "name": "CAN-Relaiskarte",
+    "title": "CAN Relay",
+    "driver": "label"
+  },
+  {
+    "code": "1000",
+    "rev": "A",
+    "name": "LevelSense V1 · 24 Bit",
+    "title": "LevelSense",
+    "driver": "g0"
+  },
+  {
+    "code": "1001",
+    "rev": "A",
+    "name": "LevelSense V2 · ±10 kPa",
+    "title": "LevelSense",
+    "driver": "g0"
+  },
+  {
+    "code": "1003",
+    "rev": "A",
+    "name": "LevelSense V2 · ±1 kPa",
+    "title": "LevelSense",
+    "driver": "g0"
+  }
+]

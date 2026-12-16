@@ -88,6 +88,9 @@ class Package:
         image = loader + header + COMMIT + b"\xff"*(SLOT-META-64) + payload
         return cls(sha, boot, app, image + b"\xff" * (-len(image) % 16))
 
+    code = "2001"
+    revision = REV
+
     def bind(self, uid):
         require(len(uid) == 12 and uid not in (bytes(12), b"\xff"*12), "UID ungültig")
         record = self.image[INFO:INFO+16] + uid
@@ -121,6 +124,11 @@ def identify(probe, uid, flash):
 
 class SWD:
     """Always address a single explicitly selected ST-LINK."""
+    code = "2001"
+
+    def finish(self, target):
+        pass
+
     def __init__(self, probe):
         require(re.fullmatch(r"[a-zA-Z0-9]{6,64}", probe), "ST-LINK-Seriennummer fehlt")
         self.probe = probe
@@ -170,11 +178,12 @@ class SWD:
 
 
 def program(link, target, package, revision, log=LOG):
-    require(revision.strip() == REV, "Aufdruck stimmt nicht mit Rev. 0.6.1 überein")
+    require(link.code == package.code and revision.strip() == package.revision,
+            "Boardcode oder Revision passt nicht")
     require(link.inspect() == target, "Gerät, ST-LINK oder Flash seit Prüfung geändert")
     data = package.bind(target.uid)
     record = dict(probe=target.probe, uid=target.uid.hex(), serial=target.serial,
-                  revision=REV, boot=version(package.boot), app=version(package.app),
+                  board=package.code, revision=package.revision, boot=version(package.boot), app=version(package.app),
                   package_sha256=package.sha, image_sha256=digest(data), blank=target.blank,
                   previous_sha256=target.sha)
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -192,6 +201,7 @@ def program(link, target, package, revision, log=LOG):
         link.write(data)
         require(link.uid() == target.uid and link.read(BASE, len(data)) == data,
                 "SWD-Rücklesen fehlgeschlagen")
+        link.finish(target)
         link.connect("-rst")
     except Exception as exc:
         audit("FEHLER", str(exc))
