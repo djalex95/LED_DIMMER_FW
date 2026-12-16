@@ -10,27 +10,30 @@ import tkinter as tk
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 from station import require
 
+Y_OFFSET = 8  # XP-370B, 8 dots/mm: shift artwork down 1 mm.
 
 def render(profile, serial, pin=""):
     require(re.fullmatch("[0-9A-F]{5,12}", serial), "Seriennummer fehlt oder ungültig")
     require(not pin or re.fullmatch("[0-9]{6}", pin), "PIN benötigt genau sechs Ziffern")
-    image = Image.new("1", (160, 80), 1)
+    # Check actual monochrome dots, including descenders, before cropping.
+    image = Image.new("1", (160, 100), 1)
     draw = ImageDraw.Draw(image)
     def line(text, y, size, bold=True):
         font = ImageFont.truetype(str(Path(os.environ["WINDIR"])/"Fonts"/
                                      ("arialbd.ttf" if bold else "arial.ttf")), size)
         left, top, right, bottom = font.getbbox(text)
         require(right-left <= 150 and bottom-top <= 17, "Text zu lang für 20 × 10 mm")
-        draw.text((5-left, y-top), text, font=font, fill=0)
+        draw.text((5-left, y + Y_OFFSET - top), text, font=font, fill=0)
     line(profile["title"], 4, 17)
-    draw.line((5, 21, 154, 21), fill=0)
+    draw.line((5, 21 + Y_OFFSET, 154, 21 + Y_OFFSET), fill=0)
     line(f'{profile["code"]}   Rev {profile["rev"]}', 25, 15, False)
     line("SN  "+serial, 42, 16 if len(serial) <= 9 else 13)
     if pin:
         line("PIN  "+pin, 60, 17)
     else:
-        line("Campertronic", 61, 14, False)
-    return image
+        line("Campertronic", 61, 12, False)
+    require(image.crop((0, 80, 160, 100)).getextrema()[0] != 0, "Text überragt den unteren Rand")
+    return image.crop((0, 0, 160, 80))
 
 
 def tspl(image, gap):

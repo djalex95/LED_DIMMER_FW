@@ -83,6 +83,9 @@ class Tests(unittest.TestCase):
         for profile in profiles(ROOT):
             plain = render(profile, "12345")
             private = render(profile, "12345", "000012")
+            for label in (plain, private):
+                self.assertEqual(label.size, (160, 80))
+                self.assertEqual(label.crop((5, 29, 155, 30)).getextrema(), (0, 0))
             self.assertNotEqual(plain.tobytes(), private.tobytes())
             job = tspl(private, "2")
             self.assertEqual(len(private.tobytes()), 1600)

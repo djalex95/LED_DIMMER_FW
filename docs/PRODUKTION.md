@@ -1,6 +1,6 @@
 # Campertronic-Produktion · SWD und Typenschild
 
-Stand 16.12.2026 · Erprobung am PC. Die reale SWD-Erstprogrammierung, der Gerätestart und der Druck auf dem XP-370B sind noch zu prüfen.
+Stand 16.12.2026 · Beide Dimmer-Testetiketten mit und ohne Muster-PIN wurden am XP-370B geprüft und bestätigt. Die reale SWD-Erstprogrammierung und der Gerätestart sind noch zu prüfen.
 
 ## Boardcodes
 
@@ -31,6 +31,8 @@ Ein Boardcode kennzeichnet die bestückte Variante. Er bleibt über Revisionen s
 **Dimmer** verwendet Firmware 0.3.0 mit Bootloader 1.3.0 und UID-Bindung im normalen Flash. Für Anschluss J105, Start und Abnahme gilt die [Dimmer-Anleitung](PRODUKTION_REV061.md). Der freigegebene Diagnose-Hash bezieht sich auf das separate Paket Produktion_Rev061. Bestehende Platinen und bereits exportierte Fertigungsdaten tragen den neuen Aufdruck noch nicht.
 
 ## Typenschild
+
+Für den XP-370B wurde der Aufdruck um 8 Druckpunkte (1 mm) nach unten verschoben. Dieser Versatz ist im Druckbild enthalten. Im Treiber keinen zusätzlichen Versatz einstellen. Beide bestätigten Testdrucke verwendeten 20 × 10 mm und eine Lückeneinstellung von 2 mm.
 
 Nach erfolgreichem Flashen übernimmt der Reiter „Typenschild“ die Kurznummer. Für Nachdruck oder Relais die Seriennummer manuell eintragen (5–12 Hexzeichen). Die Musternummer in der leeren Vorschau wird nicht ausgegeben. Ein Profilwechsel löscht Seriennummer und PIN-Feld.
 
