@@ -1,6 +1,17 @@
-# Firmware-Entwicklung: geprüfter Entwicklungsstand
+# LED-Dimmer · Firmware für Rev. 0.5
 
-Stand 05.12.2026. Entwicklung auf dem sauberen CubeMX2-Export.
+Stand 16.12.2026. Firmware 0.2.1 und Bootloader 1.2.2 auf `nmea-dev`. TIM8, BTS, ADC, CAN und BLE sind integriert. Die reale Ausgangsstufe muss noch geprüft werden. Der Prototyp startet mit gesperrten Ausgängen. Eine Freigabe kann einen gespeicherten Einschaltwunsch ausführen.
+
+**Diese Images nicht auf Rev. 0.6.1 einsetzen.** Der Branch `feature/rev-0.6.1` startet als Kopie von Rev. 0.5. Erst nach Anpassung von Pinbelegung, Takt, Leistungstreiber und Bootloader kann er passende Images liefern.
+
+- [Arbeitsstand und offene Punkte](STATUS.md)
+- [Prüfprotokoll für Rev. 0.5 und Campertronic](docs/TESTPLAN_REV05.md)
+- [Debug-UART](docs/DEBUG_UART.md) und [Flashen](docs/FLASHING.md)
+- [Builds und Releases](docs/RELEASE.md) und [BLE-Protokoll](docs/BLE_APP_PROTOCOL.md)
+
+## Archiv vom 05.12.2026
+
+Die folgenden Abschnitte beschreiben einen früheren Entwicklungsstand. Für Inbetriebnahme und Funktionsumfang gelten die oben verlinkten Dokumente.
 
 ## Implementiert
 
