@@ -1,8 +1,10 @@
 # LED-Dimmer · Firmware für Rev. 0.5
 
+**Rev. 0.6.1** Auf diesem Branch gibt es zusätzlich den [eigenständigen SWD-Diagnosebuild](docs/REV061_PROBE.md) mit gesperrten Ausgängen. Alle bisherigen Presets bleiben für Rev. 0.5.
+
 Stand 16.12.2026. Firmware 0.2.1 und Bootloader 1.2.2 auf `nmea-dev`. TIM8, BTS, ADC, CAN und BLE sind integriert. Die reale Ausgangsstufe muss noch geprüft werden. Der Prototyp startet mit gesperrten Ausgängen. Eine Freigabe kann einen gespeicherten Einschaltwunsch ausführen.
 
-**Diese Images nicht auf Rev. 0.6.1 einsetzen.** Der Branch `feature/rev-0.6.1` startet als Kopie von Rev. 0.5. Erst nach Anpassung von Pinbelegung, Takt, Leistungstreiber und Bootloader kann er passende Images liefern.
+**Diese Images nicht auf Rev. 0.6.1 einsetzen.** Für Rev. 0.6.1 ist noch kein Update-Image verfügbar.
 
 - [Arbeitsstand und offene Punkte](STATUS.md)
 - [Prüfprotokoll für Rev. 0.5 und Campertronic](docs/TESTPLAN_REV05.md)

@@ -50,7 +50,11 @@ system_status_t mx_rcc_init(void)
 
     hal_rcc_psi_config_t config_psi;
   config_psi.psi_source = HAL_RCC_PSI_SRC_HSE;
+#ifdef DIMMER_REV061_PROBE
+  config_psi.psi_ref = HAL_RCC_PSI_REF_16MHZ;
+#else
   config_psi.psi_ref = HAL_RCC_PSI_REF_8MHZ;
+#endif
   config_psi.psi_out = HAL_RCC_PSI_OUT_144MHZ;
   if (HAL_RCC_PSI_SetConfig(&config_psi) != HAL_OK)
   {

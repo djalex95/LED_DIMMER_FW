@@ -1,6 +1,7 @@
 {
     "version": 3,
     "configurePresets": [
+        { "name": "rev061_probe", "inherits": "debug_GCC_STM32C552RET6", "cacheVariables": { "CMAKE_BUILD_TYPE": "debug_GCC_STM32C552RET6", "DIMMER_REV061_PROBE": "ON" } },
         {
             "name": "default",
             "hidden": true,
@@ -17,6 +18,7 @@
         }
     ],
     "buildPresets": [
+        { "name": "rev061_probe", "configurePreset": "rev061_probe" },
         {
             "name": "default",
             "hidden": true,

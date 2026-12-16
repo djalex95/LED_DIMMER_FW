@@ -4,6 +4,7 @@
  */
 #include "ina301_guard.h"
 #include "output_config.h"
+#include "rev061_math.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -181,6 +182,13 @@ static void failures(void) {
 }
 
 int main(void) {
+    assert(rev061_current_ma(0)==0 && rev061_current_ma(4095)==16500);
+    assert(rev061_current_ma(1241)==5000);
+    assert(rev061_dac_code(0)==0 && rev061_dac_code(65535)==4095);
+    assert(rev061_dac_code(2500)==254 && rev061_dac_code(6000)==2034);
+    assert(rev061_dac_code(9500)==3814);
+    for (uint16_t ma=2501; ma<=9500; ++ma)
+        assert(rev061_dac_code(ma)>=rev061_dac_code((uint16_t)(ma-1)));
     simultaneous();
     concurrent_and_persistent();
     failures();
