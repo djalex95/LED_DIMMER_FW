@@ -357,9 +357,8 @@ static bool load_security(void) {
     info.security_store=(uint8_t)r;
     if(!ble_security_load(r,&v,&security)) return false;
     if(r!=STORE_OK) {
-        uint32_t pin;
-        uint32_t rev=board_identity(&pin);
-        if(rev && rev!=OTP_DIMMER_REV) return false;
+        extern uint32_t dimmer_factory_pin;
+        uint32_t pin=dimmer_factory_pin;
         if(pin!=OTP_NONE) {
             for(unsigned i=BLE_PIN_LENGTH;i>0;--i) {
                 security.pin[i-1]=(char)('0'+pin%10u);

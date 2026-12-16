@@ -43,9 +43,47 @@ static inline uint32_t identity_read(const volatile uint32_t *otp,
     }
     return rev;
 }
+/* C552 OTP has 16-bit ECC. Only erased halfwords with erased ECC data
+ * may report a double error. Never suppress errors from program flash. */
+static inline int otp_erased_fault(uint32_t status, uint32_t data, uint16_t value)
+{
+    return (status & FLASH_ECCDETR_OTP_ECC) &&
+           (data & FLASH_ECCDR_DATA_ECC) == 0xffffu && value == 0xffffu;
+}
+
+#ifndef BOARD_OTP_HOST_TEST
+/* Only called during early startup, before enabling interrupts or the RTOS. */
 static inline uint32_t board_identity(uint32_t *pin)
 {
-    return identity_read((const volatile uint32_t *)FLASH_OTP_BASE,
-                         (const volatile uint32_t *)UID_BASE, pin);
+    uint32_t buffer[64] = {0};
+    const volatile uint16_t *src = (const volatile uint16_t *)FLASH_OTP_BASE;
+    *pin = OTP_NONE;
+    uint32_t enabled = RCC->APB3ENR & RCC_APB3ENR_SBSEN;
+    RCC->APB3ENR |= RCC_APB3ENR_SBSEN;
+    (void)RCC->APB3ENR;
+    __DSB();
+    uint32_t saved = SBS->ECCNMIR;
+    SBS->ECCNMIR = saved | SBS_ECCNMIR_ECCNMI_MASK_EN;
+    __DSB();
+    int ok = (SBS->ECCNMIR & SBS_ECCNMIR_ECCNMI_MASK_EN) != 0 &&
+             !(FLASH->ECCDETR & FLASH_ECCDETR_ECCD);
+    for (unsigned i = 0; ok && i < 128; ++i) {
+        uint16_t value = src[i];
+        __DSB();
+        uint32_t status = FLASH->ECCDETR;
+        if (status & FLASH_ECCDETR_ECCD) {
+            ok = otp_erased_fault(status, FLASH->ECCDR, value);
+            if (status & FLASH_ECCDETR_OTP_ECC)
+                FLASH->ECCDETR = FLASH_ECCDETR_ECCD;
+            __DSB();
+        }
+        buffer[i / 2] |= (uint32_t)value << (16u * (i % 2));
+    }
+    SBS->ECCNMIR = saved;
+    __DSB();
+    if (!enabled) RCC->APB3ENR &= ~RCC_APB3ENR_SBSEN;
+    if (!ok) return OTP_NONE;
+    return identity_read(buffer, (const volatile uint32_t *)UID_BASE, pin);
 }
+#endif
 #endif
