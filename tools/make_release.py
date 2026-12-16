@@ -2,7 +2,7 @@
 """Create revision-specific SWD packages, update files and debug symbols.
 
 Use the rev061_factory preset. Personalization of the last bootloader quadword
-requires tools/production and the connected MCU UID.
+requires Campertronic-Production and the connected MCU UID.
 """
 import argparse
 import hashlib

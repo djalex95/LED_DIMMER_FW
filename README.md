@@ -1,6 +1,6 @@
 # LED-Dimmer · Rev. 0.6.1
 
-[Projektübergreifende Produktionsstation und Boardcodes](docs/PRODUKTION.md) für LevelSense (1000/1001/1003), CAN LED-Dimmer (2001) und Relaiskarte (2002, nur Etikett).
+Die Windows-Station wird im eigenständigen Repository Campertronic-Production gepflegt. Dieses Projekt liefert das revisionsgebundene Dimmerpaket für Boardcode 2001.
 
 [SWD-Produktion für Rev. 0.6.1](docs/PRODUKTION_REV061.md) mit Bootloader 1.3.0 und Firmware 0.3.0 ist für Erstmuster vorbereitet. Reale Prüfung offen.
 
