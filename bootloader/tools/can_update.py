@@ -32,7 +32,7 @@ RESULTS = ["OK", "INVALID", "BUSY", "SEQUENCE", "CRC", "IO_ERROR", "NOT_ACTIVE",
 MODES = ["APP", "BOOT_WAIT", "BOOT_STANDBY", "BOOT_UPDATE", "BOOT_DONE"]
 HEADER_SIZE = 48
 BLOCK = 128
-PRODUCT = 0x44494D31
+PRODUCT = 0x4C440061
 APP_BASE = 0x08012000
 
 
@@ -356,7 +356,7 @@ class Updater:
             raise UpdateError("Short INFO reply")
         mode, flags, boot, app, length, nxt, block = struct.unpack_from("<BBIIIIH", d, 6)
         return {"mode": MODES[mode] if mode < len(MODES) else str(mode), "image_valid": bool(flags & 1),
-                "ecc_fault": bool(flags & 2), "boot_version": boot, "app_version": app, "app_length": length,
+                "hardware": flags >> 2, "ecc_fault": bool(flags & 2), "boot_version": boot, "app_version": app, "app_length": length,
                 "next_offset": nxt, "max_block": block}
 
     @staticmethod
@@ -390,10 +390,12 @@ class Updater:
         """
         header, payload = parse_image(image)
         state = self.info()
+        check_target(state, header)
         if state["mode"] == "APP":
             progress(f"Application {version_text(state['app_version'])} running, switching to bootloader")
             self.enter()
             state = self.info()
+            check_target(state, header)
         if not state["mode"].startswith("BOOT"):
             raise UpdateError(f"Device not in bootloader mode: {state['mode']}")
         session = self.session = random.randrange(1, 256)
@@ -446,6 +448,7 @@ class Updater:
         progress(f"Image committed ({len(payload)} bytes in {elapsed:.1f} s), starting application")
         self.boot()
         state = self.info()
+        check_target(state, header)
         version = struct.unpack_from("<I", header, 16)[0]
         if state["mode"] != "APP":
             raise UpdateError(f"Application did not start, device in {state['mode']}")
@@ -486,13 +489,20 @@ def monitor(node, up, address=None, interval=2.0, count=None, out=print):
     return ok
 
 
+def check_target(state, header):
+    if state["hardware"] != 1:
+        raise UpdateError("Expected LED Dimmer Rev 0.6.1, wrong or unknown hardware")
+    if state["boot_version"] < struct.unpack_from("<I", header, 20)[0]:
+        raise UpdateError("Bootloader missing or too old")
+
+
 def parse_image(data):
     """Checks an .ldimg file (header fields and CRCs) and returns (header, payload)."""
     if len(data) < HEADER_SIZE + 8:
         raise UpdateError("File too short for an .ldimg image")
     header, payload = data[:HEADER_SIZE], data[HEADER_SIZE:]
     magic, fmt, product, base, version, min_boot, length, crc, hcrc = struct.unpack_from("<4s8I", header)
-    if magic != b"LDIM" or fmt != 1 or product != PRODUCT or base != APP_BASE:
+    if magic != b"LDIM" or fmt != 1 or product != PRODUCT or base != APP_BASE or min_boot < 0x10300:
         raise UpdateError("Not an LED dimmer .ldimg image for the boot slot")
     if hcrc != zlib.crc32(header[:32]) or any(header[36:]):
         raise UpdateError("Image header damaged")

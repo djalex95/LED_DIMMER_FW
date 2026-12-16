@@ -93,7 +93,7 @@ static void app_message(const n2k_message *m)
         r.len = 26;
         memset(r.data + 5, 0, 21);
         r.data[6] = BOOT_MODE_APP;
-        r.data[7] = 1;
+        r.data[7] = BOOT_HW_FLAGS | 1;
         put32(r.data + 8, BOOT_VERSION);
         put32(r.data + 12, valid ? man.version : 0);
         put32(r.data + 16, valid ? man.length : 0);
@@ -213,7 +213,7 @@ int main(int argc, char **argv)
         put32(app + 4, BOOT_APP_BASE + 9u);
         memcpy(header, "LDIM", 4);
         put32(header + 4, 1); put32(header + 8, BOOT_PRODUCT); put32(header + 12, BOOT_APP_BASE);
-        put32(header + 16, 0x00000100u); put32(header + 20, 0x00010000u); put32(header + 24, sizeof app);
+        put32(header + 16, 0x00000100u); put32(header + 20, BOOT_VERSION); put32(header + 24, sizeof app);
         put32(header + 28, boot_crc32(app, sizeof app)); put32(header + 32, boot_crc32(header, 32));
         boot_update u;
         boot_update_init(&u, &io);

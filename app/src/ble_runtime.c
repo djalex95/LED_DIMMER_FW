@@ -272,7 +272,7 @@ static void security_get(void *ctx, uint8_t *secflags, uint8_t *bonds, bool *def
 /** @brief Bootloader version from its info block, 0 if the app runs without bootloader. */
 static uint32_t boot_version(void) {
     const volatile uint32_t *b=(const volatile uint32_t *)BOOT_INFO_ADDR;
-    return SCB->VTOR==0x08012000u && b[0]==BOOT_INFO_MAGIC && b[2]==~b[1] ? b[1] : 0u;
+    return SCB->VTOR==0x08012000u && b[0]==BOOT_INFO_MAGIC && b[2]==~b[1] && b[3]==BOOT_PRODUCT ? b[1] : 0u;
 }
 
 /* ------------------------------------------------------------------ task */
@@ -470,7 +470,7 @@ static void run(void *arg) {
     ble_proto_ops ops={0,execute,state,released,current,unlock,output_config_get,set_config,get_name,set_name,get_n2k,set_n2k,status,update,
                      set_pin,factory_cb,security_get};
     ble_info device={DIMMER_APP_VERSION,boot_version(),device_serial(uid),
-        (uint16_t)(BLE_CAP_CURRENT | BLE_CAP_CONFIG | (can_runtime_boot_info().boot_present ? BLE_CAP_UPDATE : 0u) |
+        (uint16_t)(BLE_CAP_HW061 | BLE_CAP_CURRENT | BLE_CAP_CONFIG | (can_runtime_boot_info().boot_present ? BLE_CAP_UPDATE : 0u) |
                    (output_stage_has_lock() ? BLE_CAP_BRINGUP_LOCK : 0u))};
     ble_proto_init(&proto,&ops,&device);
     while(!load_security()) {

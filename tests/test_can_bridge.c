@@ -110,7 +110,7 @@ static void update_requests(void) {
     /* Fast-packet payload: frame0 bytes 2..7 = payload 0..5, frame1 = 6..12, frame2 = 13..19. */
     assert(r.data[2]==(uint8_t)vendor && r.data[4]==BOOT_SCHEMA && r.data[5]==(BOOT_OP_INFO|BOOT_REPLY) && r.data[6]==9);
     n2k_frame r1=frames[at+1],r2=frames[at+2];
-    assert(r.data[7]==BOOT_RES_OK && r1.data[1]==BOOT_MODE_APP && r1.data[2]==1);
+    assert(r.data[7]==BOOT_RES_OK && r1.data[1]==BOOT_MODE_APP && r1.data[2]==5);
     assert(r1.data[3]==0x00 && r1.data[4]==0x01 && r1.data[5]==0x01 && r1.data[6]==0x00); /* boot 1.1.0 */
     assert(r1.data[7]==0x00 && r2.data[1]==0x02); /* app 0x200 */
     assert(!bridge.enter_update);

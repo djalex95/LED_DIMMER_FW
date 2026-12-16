@@ -49,9 +49,17 @@ int main(int argc,char **argv){
         assert(n>BOOT_PAGE_SIZE && !ferror(f));assert(fgetc(f)==EOF);fclose(f);
         assert(boot_image_valid(&io,NULL));puts("Python factory package accepted by C boot validator");return 0;
     }
+    uint32_t uid[3]={1,2,3}, id[8]={BOOT_INFO_MAGIC,BOOT_VERSION,~BOOT_VERSION,BOOT_PRODUCT,1,2,3,0};
+    id[7]=boot_crc32(id,28);
+    assert(boot_identity_valid(id,uid));
+    for (unsigned i=0;i<8;i++) { id[i]^=1; assert(!boot_identity_valid(id,uid)); id[i]^=1; }
+    uid[2]++; assert(!boot_identity_valid(id,uid));
     assert(boot_crc32("123456789",9)==0xcbf43926u);
     memset(flash,255,sizeof flash);memset(image,0x55,sizeof image);put(image,0x20010000);put(image+4,BOOT_APP_BASE+65);make_header(1);
     assert(!boot_image_valid(&io,NULL));assert(install()==BOOT_OK);assert(boot_image_valid(&io,NULL));memcpy(saved,flash,sizeof flash);
+    /* Valid CRC but wrong board: reject before the first erase. */
+    mutations=0;put(header+8,0x44494d31u);put(header+32,boot_crc32(header,32));
+    assert(install()==BOOT_INVALID && mutations==0 && boot_image_valid(&io,NULL));
     image[100]^=1;make_header(2);remaining=-1;mutations=0;assert(install()==BOOT_OK);unsigned total=mutations;
     /* Every individual byte of erase/program can be interrupted, including the final commit. */
     for(unsigned cut=0;cut<=total;cut++){

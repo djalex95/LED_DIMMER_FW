@@ -194,7 +194,7 @@ static void test_basic(void)
     /* INFO: 26-byte fast-packet reply. */
     assert(control(&p, SENDER, BOOT_OP_INFO, 7, NULL) == BOOT_RES_OK);
     assert(reply.pgn == BOOT_PGN_DATA && reply.len == 26 && reply.data[6] == BOOT_MODE_WAIT);
-    assert(reply.data[7] == 0 && reply.data[24] == 128 && reply.data[25] == 0);
+    assert(reply.data[7] == 4 && reply.data[24] == 128 && reply.data[25] == 0);
     assert(reply.data[8] == (uint8_t)(BOOT_VERSION & 0xFFu) && reply.data[10] == 1);
 
     /* Foreign traffic is ignored without reply. */
@@ -264,7 +264,7 @@ static void test_basic(void)
     assert(control(&p, SENDER, BOOT_OP_FINISH, 3, NULL) == BOOT_RES_OK);
     assert(control(&p, OTHER, BOOT_OP_FINISH, 3, NULL) == BOOT_RES_NOT_ACTIVE);
     assert(control(&p, SENDER, BOOT_OP_INFO, 1, NULL) == BOOT_RES_OK);
-    assert(reply.data[7] == 1 && reply.data[12] == 0x00 && reply.data[13] == 0x01 && reply.data[14] == 0x02);
+    assert(reply.data[7] == 5 && reply.data[12] == 0x00 && reply.data[13] == 0x01 && reply.data[14] == 0x02);
     assert(reply.data[16] == (uint8_t)(sizeof image & 0xFFu) && reply.data[17] == (uint8_t)(sizeof image >> 8));
     assert(!boot_proto_should_boot(&p, now));
     assert(control(&p, SENDER, BOOT_OP_BOOT, 1, "RUN") == BOOT_RES_OK && reply.data[6] == BOOT_MODE_DONE);
@@ -337,7 +337,7 @@ static void test_ecc_flag(void)
     /* ECC marker: a physically valid image is still not trusted. */
     boot_proto_init(&p, &io, VENDOR, true, now);
     assert(!p.image_valid && boot_proto_mode(&p) == BOOT_MODE_WAIT);
-    assert(control(&p, SENDER, BOOT_OP_INFO, 1, NULL) == BOOT_RES_OK && reply.data[7] == 2);
+    assert(control(&p, SENDER, BOOT_OP_INFO, 1, NULL) == BOOT_RES_OK && reply.data[7] == 6);
     assert(control(&p, SENDER, BOOT_OP_BOOT, 1, "RUN") == BOOT_RES_NO_IMAGE);
     assert(transfer(&p, SENDER, 2) == BOOT_RES_OK && p.image_valid && !p.ecc_fault);
 }
@@ -396,7 +396,7 @@ static void test_ble(void)
     const uint8_t gi[] = {0x01, 0x11};
     assert(boot_ble_handle(&p, 0x3FA9C21Bu, gi, 2, rsp, 20, now) == 19);
     assert(rsp[0] == 0x81 && rsp[1] == 0x11 && rsp[2] == 0 && rsp[3] == 1 && rsp[4] == 0 && rsp[8] == (uint8_t)(BOOT_VERSION & 0xFFu));
-    assert(rsp[12] == 0x1B && rsp[15] == 0x3F && rsp[16] == 0 && rsp[17] == (BOOT_BLE_CAP_UPDATE | BOOT_BLE_CAP_BOOTLOADER));
+    assert(rsp[12] == 0x1B && rsp[15] == 0x3F && rsp[16] == 0 && rsp[17] == (BOOT_BLE_CAP_UPDATE | BOOT_BLE_CAP_BOOTLOADER | 64u));
     assert(boot_ble_handle(&p, 0, gi, 2, rsp, 18, now) == 3 && rsp[2] == BOOT_BLE_TOO_LONG);
     const uint8_t gi_bad[] = {0x01, 0x12, 0x00};
     assert(boot_ble_handle(&p, 0, gi_bad, 3, rsp, 20, now) == 3 && rsp[2] == BOOT_BLE_BAD_LENGTH);

@@ -30,7 +30,7 @@ import warnings
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from can_update import (BLOCK, MODES, OP_ABORT, OP_BEGIN, OP_BOOT, OP_DATA, OP_ENTER, OP_FINISH,  # noqa: E402
+from can_update import (check_target, BLOCK, MODES, OP_ABORT, OP_BEGIN, OP_BOOT, OP_DATA, OP_ENTER, OP_FINISH,  # noqa: E402
                         OP_INFO, OP_NAMES, RESULTS, SCHEMA, UpdateError, parse_image, version_text)
 
 SERVICE_UUID = "b70c0001-686c-4036-bb28-b797ae6a8d3a"
@@ -344,7 +344,7 @@ class BleUpdater:
             raise UpdateError("Short INFO reply")
         mode, flags, boot, app, length, nxt, block = struct.unpack_from("<BBIIIIH", d, 6)
         return {"mode": MODES[mode] if mode < len(MODES) else str(mode), "image_valid": bool(flags & 1),
-                "ecc_fault": bool(flags & 2), "boot_version": boot, "app_version": app, "app_length": length,
+                "hardware": flags >> 2, "ecc_fault": bool(flags & 2), "boot_version": boot, "app_version": app, "app_length": length,
                 "next_offset": nxt, "max_block": block}
 
     def _reset_command(self, op, tail):
@@ -377,10 +377,12 @@ class BleUpdater:
         if self.t.payload() < MIN_PAYLOAD:
             raise UpdateError(f"BLE payload {self.t.payload()} bytes, needs {MIN_PAYLOAD} (MTU >= {MIN_PAYLOAD + 3})")
         state = self.info()
+        check_target(state, header)
         if state["mode"] == "APP":
             progress(f"Application {version_text(state['app_version'])} running, switching to bootloader")
             self.enter()
             state = self.info()
+            check_target(state, header)
         if not state["mode"].startswith("BOOT"):
             raise UpdateError(f"Device not in bootloader mode: {state['mode']}")
         session = self.session = random.randrange(1, 256)
@@ -421,6 +423,7 @@ class BleUpdater:
         progress(f"Image committed ({len(payload)} bytes in {time.monotonic() - started:.1f} s), starting application")
         self.boot()
         state = self.info()
+        check_target(state, header)
         version = struct.unpack_from("<I", header, 16)[0]
         if state["mode"] != "APP":
             raise UpdateError(f"Application did not start, device in {state['mode']}")

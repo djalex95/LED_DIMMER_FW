@@ -24,6 +24,11 @@ static uint32_t crc_step(uint32_t crc,const uint8_t *p,size_t n){
 }
 /** @brief CRC-32 (IEEE) of @p n bytes, same as zlib.crc32. */
 uint32_t boot_crc32(const void *p,size_t n){return ~crc_step(0xffffffffu,p,n);}
+bool boot_identity_valid(const uint32_t info[8],const uint32_t uid[3]) {
+    return info && uid && info[0]==BOOT_INFO_MAGIC && info[1]==BOOT_VERSION &&
+           info[2]==~BOOT_VERSION && info[3]==BOOT_PRODUCT &&
+           !memcmp(info+4,uid,12) && info[7]==boot_crc32(info,28);
+}
 /**
  * @brief Checks and decodes a 48-byte manifest header.
  *
@@ -35,7 +40,7 @@ uint32_t boot_crc32(const void *p,size_t n){return ~crc_step(0xffffffffu,p,n);}
  */
 bool boot_manifest_decode(const uint8_t h[BOOT_HEADER_SIZE],boot_manifest *m){
     if(!h || !m || memcmp(h,"LDIM",4) || le(h+4)!=1 || le(h+8)!=BOOT_PRODUCT ||
-       le(h+12)!=BOOT_APP_BASE || le(h+20)>BOOT_VERSION || le(h+24)<8 ||
+       le(h+12)!=BOOT_APP_BASE || le(h+20)<BOOT_MIN_REV061 || le(h+20)>BOOT_VERSION || le(h+24)<8 ||
        le(h+24)>BOOT_APP_CAPACITY || boot_crc32(h,32)!=le(h+32))return false;
     for(unsigned i=36;i<48;i++)if(h[i])return false;
     *m=(boot_manifest){le(h+16),le(h+24),le(h+28)};return true;

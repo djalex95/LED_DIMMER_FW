@@ -32,8 +32,9 @@
 #define BOOT_FLASH_END 0x08080000u
 #define BOOT_PAGE_SIZE 8192u
 #define BOOT_APP_CAPACITY (BOOT_FLASH_END-BOOT_APP_BASE)
-/** @brief Product id in the manifest ("DIM1"). */
-#define BOOT_PRODUCT 0x44494d31u
+#include "boot_shared.h"
+/** Validate the SWD station's 32-byte board record against the actual MCU. */
+bool boot_identity_valid(const uint32_t info[8],const uint32_t uid[3]);
 /* Manifest geometry and transfer block size (multiple of the 16-byte flash unit). */
 #define BOOT_HEADER_SIZE 48u
 #define BOOT_COMMIT_OFFSET 48u

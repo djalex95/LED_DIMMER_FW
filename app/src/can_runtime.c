@@ -109,7 +109,7 @@ static uint32_t request_id;
 can_boot_info can_runtime_boot_info(void) {
     can_boot_info b={0};
     const volatile uint32_t *info=(const volatile uint32_t *)BOOT_INFO_ADDR;
-    b.boot_present=SCB->VTOR==0x08012000u && info[0]==BOOT_INFO_MAGIC && info[2]==~info[1];
+    b.boot_present=SCB->VTOR==0x08012000u && info[0]==BOOT_INFO_MAGIC && info[2]==~info[1] && info[3]==BOOT_PRODUCT;
     if(b.boot_present) {
         b.boot_version=info[1];
         const volatile uint8_t *h=(const volatile uint8_t *)0x08010000u; /* manifest header, boot_image.h */

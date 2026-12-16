@@ -2,6 +2,16 @@
     "version": 3,
     "configurePresets": [
         {
+            "name": "rev061_factory",
+            "inherits": "rev061_app",
+            "cacheVariables": {
+                "DIMMER_BOOT_LAYOUT": "ON",
+                "DIMMER_WITH_BOOTLOADER": "ON",
+                "DIMMER_RELEASE": "ON",
+                "DIMMER_DEBUG_UART": "OFF"
+            }
+        },
+        {
             "name": "rev061_app",
             "inherits": "debug_GCC_STM32C552RET6",
             "cacheVariables": {
@@ -33,6 +43,13 @@
         }
     ],
     "buildPresets": [
+        {
+            "name": "rev061_factory",
+            "configurePreset": "rev061_factory",
+            "targets": [
+                "dimmer_release"
+            ]
+        },
         {
             "name": "rev061_app",
             "configurePreset": "rev061_app"

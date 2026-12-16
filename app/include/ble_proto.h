@@ -96,6 +96,7 @@ typedef enum {
 
 /** @brief Capability bits of GET_INFO. */
 enum {
+    BLE_CAP_HW061=1u<<6,
     BLE_CAP_CURRENT=1u<<0,       /**< Load current measurement available. */
     BLE_CAP_BRINGUP_LOCK=1u<<1,  /**< Build with bring-up guard (outputs need UNLOCK). */
     BLE_CAP_CONFIG=1u<<2,        /**< Configuration operations (0x20..) available. */

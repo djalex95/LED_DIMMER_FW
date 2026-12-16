@@ -1,25 +1,8 @@
 #!/usr/bin/env python3
-"""Collect the release files of one build with the versions in their names.
+"""Create revision-specific SWD packages, update files and debug symbols.
 
-Input: a build directory of the application tree configured with
-DIMMER_WITH_BOOTLOADER=ON (preset boot_app), after building LED_Dimmer and
-DimmerBoot. Output directory (default <build>/release):
-
-  LED_Dimmer_app_v<A>.ldimg                 CAN update image (can_update.py flash)
-  LED_Dimmer_app_v<A>_factory.hex           manifest page + application at 0x08010000
-                                            (ST-Link, next to an installed bootloader)
-  LED_Dimmer_boot_v<B>.hex                  bootloader only (0x08000000..0x0800FFFF)
-  LED_Dimmer_full_v<A>_boot-v<B>.hex/.bin   bootloader + manifest + application, for a
-                                            new device (.bin starts at 0x08000000)
-  LED_Dimmer_debug_v<A>_boot-v<B>.zip       ELF and map files for debugging
-  SHA256SUMS.txt                            checksums of all files above
-
-<A> = application version, <B> = bootloader version (app/include/dimmer_version.h).
---dev appends "-dev" to the version in the file names (non-release builds).
-
-Before writing, the script checks that the .ldimg manifest carries the application
-version and that the bootloader info block carries the bootloader version.
-Standard library only.
+Use the rev061_factory preset. Personalization of the last bootloader quadword
+requires tools/production and the connected MCU UID.
 """
 import argparse
 import hashlib
@@ -64,27 +47,6 @@ def read_ihex(path):
     return data
 
 
-def write_ihex(path, base, blob):
-    """Writes blob at base as Intel HEX; 16-byte lines that are all 0xFF (erased flash) are skipped."""
-    out, upper = [], None
-
-    def record(kind, addr, payload):
-        rec = bytes([len(payload), addr >> 8 & 0xFF, addr & 0xFF, kind]) + payload
-        out.append(":" + (rec + bytes([-sum(rec) & 0xFF])).hex().upper())
-
-    for off in range(0, len(blob), 16):
-        chunk = blob[off:off + 16]
-        if chunk == b"\xff" * len(chunk):
-            continue
-        addr = base + off
-        if addr >> 16 != upper:
-            upper = addr >> 16
-            record(4, 0, struct.pack(">H", upper))
-        record(0, addr & 0xFFFF, chunk)
-    record(1, 0, b"")
-    pathlib.Path(path).write_text("\n".join(out) + "\n")
-
-
 def to_blob(cells, start, end):
     """Byte image of [start, end) from an address map, gaps filled with 0xFF."""
     blob = bytearray(b"\xff" * (end - start))
@@ -97,7 +59,7 @@ def to_blob(cells, start, end):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--build", type=pathlib.Path, required=True, help="CMake build directory (preset boot_app)")
+    p.add_argument("--build", type=pathlib.Path, required=True, help="CMake build directory (preset rev061_factory)")
     p.add_argument("--out", type=pathlib.Path, help="output directory (default <build>/release)")
     p.add_argument("--app-version", required=True, help="application version, e.g. 0.2.0")
     p.add_argument("--boot-version", required=True, help="bootloader version, e.g. 1.1.0")
@@ -112,7 +74,7 @@ def main(argv=None):
         "bootloader/DimmerBoot.elf", "bootloader/DimmerBoot.map", "bootloader/DimmerBoot.hex"]}
     missing = [str(v) for v in need.values() if not v.is_file()]
     if missing:
-        sys.exit("missing build outputs (build preset boot_app first):\n  " + "\n  ".join(missing))
+        sys.exit("missing build outputs (build preset rev061_factory first):\n  " + "\n  ".join(missing))
 
     # Consistency: file names must tell the truth about the content.
     ldimg = need["LED_Dimmer.ldimg"].read_bytes()
@@ -123,7 +85,8 @@ def main(argv=None):
     magic, version, inverse = struct.unpack_from("<III", boot_blob, BOOT_INFO_ADDR - FLASH_BASE)
     if magic != BOOT_INFO_MAGIC or version != version_number(a.boot_version) or inverse != version ^ 0xFFFFFFFF:
         sys.exit(f"DimmerBoot.hex info block does not carry bootloader version {a.boot_version}")
-    factory = need["LED_Dimmer.factory.bin"].read_bytes()
+    if need["LED_Dimmer.factory.bin"].read_bytes()[8192:] != ldimg[48:]:
+        sys.exit("Mismatched application outputs")
 
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("LED_Dimmer_*"):
@@ -134,13 +97,14 @@ def main(argv=None):
         files.append(out / name)
         return out / name
 
-    target(f"LED_Dimmer_app_{app}.ldimg").write_bytes(ldimg)
-    write_ihex(target(f"LED_Dimmer_app_{app}_factory.hex"), META_BASE, factory)
-    write_ihex(target(f"LED_Dimmer_boot_{boot}.hex"), FLASH_BASE, boot_blob)
-    full = boot_blob + factory
-    write_ihex(target(f"LED_Dimmer_full_{app}_boot-{boot}.hex"), FLASH_BASE, full)
-    target(f"LED_Dimmer_full_{app}_boot-{boot}.bin").write_bytes(full)
-    with zipfile.ZipFile(target(f"LED_Dimmer_debug_{app}_boot-{boot}.zip"), "w", zipfile.ZIP_DEFLATED) as z:
+    if struct.unpack_from("<I", boot_blob, 0xffec)[0] != 0x4C440061 or struct.unpack_from("<I",ldimg,8)[0] != 0x4C440061:
+        sys.exit("Wrong board product")
+    target(f"LED_Dimmer_hw061_app_{app}.ldimg").write_bytes(ldimg)
+    with zipfile.ZipFile(target(f"LED_Dimmer_hw061_full_{app}_boot-{boot}.ldprod"), "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("boot.bin",boot_blob)
+        z.writestr("app.ldimg",ldimg)
+
+    with zipfile.ZipFile(target(f"LED_Dimmer_hw061_debug_{app}_boot-{boot}.zip"), "w", zipfile.ZIP_DEFLATED) as z:
         for key in ["LED_Dimmer.elf", "LED_Dimmer.map", "bootloader/DimmerBoot.elf", "bootloader/DimmerBoot.map"]:
             z.write(need[key], pathlib.Path(key).name)
         if (build / "LED_Dimmer.factory.elf").is_file():

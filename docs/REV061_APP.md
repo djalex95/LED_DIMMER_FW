@@ -1,5 +1,7 @@
 # Rev. 0.6.1 · Entwicklungsfirmware
 
+> Für Rev. 0.6.1 mit Bootloader gilt die [SWD-Produktionsanleitung](PRODUKTION_REV061.md). Die folgenden eigenständigen Builds sind nur für die Entwicklung.
+
 **Noch nicht am Gerät geprüft.** Vor dem ersten Lastversuch den [Diagnoseablauf](REV061_PROBE.md) ohne Last abschließen. Für Rev. 0.5 gilt weiterhin der Branch `nmea-dev`.
 
 ## Bauen und zuordnen

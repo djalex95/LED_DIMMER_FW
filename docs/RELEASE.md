@@ -1,5 +1,7 @@
 # Versionen und Releases
 
+> Für Rev. 0.6.1 mit Bootloader gilt die [SWD-Produktionsanleitung](PRODUKTION_REV061.md). Die nachfolgende Anleitung dokumentiert den älteren Stand. Für Rev. 0.6.1 keine rohen Flashbilder verwenden.
+
 Stand 16.12.2026.
 
 ## Versionen

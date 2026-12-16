@@ -9,6 +9,10 @@
 #include <stdint.h>
 
 /* Fixed bootloader identification block in the last 32 bytes of the boot area. */
+/* Product is covered by the manifest CRC. Rev 0.5 only accepts 0x44494D31. */
+#define BOOT_PRODUCT        0x4C440061u
+#define BOOT_HW_FLAGS       0x04u /* schema 2 INFO byte 7, bits 7:2 */
+#define BOOT_MIN_REV061     0x00010300u
 #define BOOT_INFO_ADDR      0x0800FFE0u
 #define BOOT_INFO_MAGIC     0x54424C44u /* "LDBT" */
 

@@ -15,14 +15,14 @@ def collect(root):
         if len(images) != 1:
             raise ValueError(f"{folder}: expected one update image")
         image = images[0]
-        match = re.fullmatch(r"LED_Dimmer_app_v(\d+\.\d+\.\d+)(-dev)?\.ldimg", image.name)
+        match = re.fullmatch(r"LED_Dimmer_hw061_app_v(\d+\.\d+\.\d+)(-dev)?\.ldimg", image.name)
         if not match or bool(match[2]) != debug:
             raise ValueError(f"Incorrect filename for {kind}: {image.name}")
         versions.append(match[1])
         payload = image.read_bytes()[48:]
         if ((match[1] + "-dev").encode() in payload) != debug:
             raise ValueError(f"{kind}: unexpected embedded development version")
-        if (b"=== LED-Dimmer App " in payload) != debug:
+        if b"=== LED-Dimmer App " in payload:
             raise ValueError(f"{kind}: unexpected debug UART banner state")
         for line in (folder / "SHA256SUMS.txt").read_text().splitlines():
             digest, name = line.split("  ", 1)

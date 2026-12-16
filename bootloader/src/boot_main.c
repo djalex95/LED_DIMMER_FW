@@ -42,7 +42,7 @@ __attribute__((used)) const uint32_t dimmer_bootloader_version = BOOT_VERSION;
  *        application (INFO) and the updater: magic "LDBT", version, ~version, reserved.
  */
 __attribute__((used, section(".boot_info"))) const uint32_t dimmer_boot_info[8] = {
-    BOOT_INFO_MAGIC, BOOT_VERSION, ~BOOT_VERSION, 0xFFFFFFFFu,
+    BOOT_INFO_MAGIC, BOOT_VERSION, ~BOOT_VERSION, BOOT_PRODUCT,
     0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
 
 /** @brief Debugger: 1 validating, 2 update mode, 3 jumping, 4 CPU fault, 5 init failure, 6 ECC reset */
@@ -63,13 +63,12 @@ static void output(GPIO_TypeDef *p, unsigned pin, bool high)
  */
 static void safe_outputs(void)
 {
-    RCC->AHB2ENR |= RCC_AHB2ENR_GPIOAEN | RCC_AHB2ENR_GPIOBEN | RCC_AHB2ENR_GPIOCEN | RCC_AHB2ENR_GPIOEEN;
+    RCC->AHB2ENR |= RCC_AHB2ENR_GPIOAEN | RCC_AHB2ENR_GPIOBEN | RCC_AHB2ENR_GPIOCEN;
     (void)RCC->AHB2ENR;
     __DSB();
     /* TIM8 PWM gates (PB3..PB6) driven LOW: PB4 resets as NJTRST with pull-up. */
     output(GPIOB, 3, false); output(GPIOB, 4, false); output(GPIOB, 5, false); output(GPIOB, 6, false);
-    output(GPIOB, 7, false); output(GPIOB, 8, false); output(GPIOB, 9, false);
-    output(GPIOC, 13, false); output(GPIOC, 14, false); output(GPIOE, 2, false);
+    /* Leave buttons, ALERTs and the externally pulled-up INA301 latches untouched. */
     output(GPIOB, 14, true); output(GPIOC, 8, true); /* CAN standby, EEPROM WP */
     GPIOA->OTYPER |= 1u << 15;
     output(GPIOA, 15, false); /* BLE reset, open drain */
@@ -167,6 +166,14 @@ static bool recovery_button(void)
 /** @brief True on the expected device: 512 KiB flash and bank swap not active. */
 static bool hardware_supported(void)
 {
+    /* SWD station writes the board binding into the final flash quadword.
+       Read from flash, never from the link-time placeholder. */
+    const volatile uint32_t *flash = (const volatile uint32_t *)BOOT_INFO_ADDR;
+    const volatile uint32_t *uid = (const volatile uint32_t *)UID_BASE;
+    uint32_t info[8];
+    for (unsigned i=0;i<8;i++) info[i]=flash[i];
+    uint32_t chip[3]={uid[0],uid[1],uid[2]};
+    if (!boot_identity_valid(info,chip)) return false;
     return *(volatile uint16_t *)FLASHSIZE_BASE == 512u && !(FLASH->OPTSR_CUR & FLASH_OPTSR_CUR_SWAP_BANK);
 }
 
@@ -578,7 +585,7 @@ int main(void)
     boot_io io;
     boot_flash_read_only(&io);
     if (!hardware_supported()) {
-        log_text("Hardware not supported (flash size/SWAP_BANK) -> halt\r\n");
+        log_text("Invalid board binding, flash size or SWAP_BANK -> halt\r\n");
         log_stop();
         halt_error();
     }

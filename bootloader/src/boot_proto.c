@@ -142,7 +142,7 @@ static void info_reply(const boot_proto *p, const n2k_message *in, n2k_message *
     out->data[4] = token;
     out->data[5] = (uint8_t)BOOT_RES_OK;
     out->data[6] = (uint8_t)boot_proto_mode(p);
-    out->data[7] = (uint8_t)((p->image_valid ? 1u : 0u) | (p->ecc_fault ? 2u : 0u));
+    out->data[7] = (uint8_t)(BOOT_HW_FLAGS | (p->image_valid ? 1u : 0u) | (p->ecc_fault ? 2u : 0u));
     put32(out->data + 8, BOOT_VERSION);
     put32(out->data + 12, p->image_valid ? p->image.version : 0xFFFFFFFFu);
     put32(out->data + 16, p->image_valid ? p->image.length : 0u);

@@ -1,5 +1,7 @@
 # BLE-App-Protokoll LED-Dimmer
 
+> Rev. 0.6.1 verwendet LDIM-Produkt 0x4C440061 und mindestens Bootloader 1.3.0. Schema 2 INFO meldet in Byte 7 (Bits 7–2) den Wert 1 für diese Revision, 0 für ältere Geräte. BLE GET_INFO meldet zusätzlich Capability-Bit 6. Vor dem Löschen die Revision prüfen.
+
 Stand 13.12.2026, Protokollversion 1 (noch in Entwicklung, Datensätze können sich bis zur ersten freigegebenen App ändern), App 0.2.0-dev. Dieses Dokument ist die Grundlage für die App-Entwicklung (Flutter mit `flutter_blue_plus`). Es beschreibt die Funkschnittstelle, das Nachrichtenformat, alle Befehle, Status- und Fehlercodes sowie Beispiele.
 
 Umsetzung in der Firmware: `app/src/ble_runtime.c` (Modultreiber), `app/src/ble_proto.c` (Protokoll), `app/src/proteus.c` (UART-Rahmen zum Modul), `bootloader/src/boot_ble.c` (BLE im Bootloader, Update), Hosttests `tests/test_ble_proto.c` und `bootloader/tests/test_ble_update.py`.

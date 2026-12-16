@@ -1,5 +1,7 @@
 # CAN-Firmware-Update – Protokoll Schema 2
 
+> Rev. 0.6.1 verwendet LDIM-Produkt 0x4C440061 und mindestens Bootloader 1.3.0. Schema 2 INFO meldet in Byte 7 (Bits 7–2) den Wert 1 für diese Revision, 0 für ältere Geräte. BLE GET_INFO meldet zusätzlich Capability-Bit 6. Vor dem Löschen die Revision prüfen.
+
 Stand 2026-12-13, Bootloader 1.2.0 (1.1.0: nur CAN). Entscheidung Alex 05.12.: eigene adressierte
 Proprietary-PGNs statt ISO-TP. Implementiert in `bootloader/src/boot_proto.c` (Gerät),
 `app/src/can_bridge.c` (INFO/ENTER in der App) und `bootloader/tools/can_update.py`

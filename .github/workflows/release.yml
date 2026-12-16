@@ -112,7 +112,7 @@ jobs:
               release=OFF
               uart=ON
             fi
-            cmake --preset boot_app -B "$dir" -DPython3_EXECUTABLE="$(which python3)" \
+            cmake --preset rev061_factory -B "$dir" -DPython3_EXECUTABLE="$(which python3)" \
               -DDIMMER_RELEASE="$release" -DDIMMER_DEBUG_UART="$uart"
             cmake --build "$dir" --target dimmer_release
             arm-none-eabi-size "$dir/LED_Dimmer.elf" "$dir/bootloader/DimmerBoot.elf"
@@ -131,6 +131,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         working-directory: ${{ env.FW_DIR }}
         run: |
-          notes="Application ${{ steps.version.outputs.app }}, bootloader ${{ steps.version.outputs.boot }}. Standard files are Release (UART off). Files with -dev are Debug (UART on). See docs/RELEASE.md."
+          notes="Application ${{ steps.version.outputs.app }}, bootloader ${{ steps.version.outputs.boot }}. Standard files are Release (UART off). Rev. 0.6.1 only. Files with -dev are Debug. See docs/RELEASE.md."
           gh release create "$GITHUB_REF_NAME" build/publish/* \
             --repo "$GITHUB_REPOSITORY" --title "LED Dimmer $GITHUB_REF_NAME" --notes "$notes" --verify-tag

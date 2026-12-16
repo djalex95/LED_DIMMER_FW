@@ -33,7 +33,7 @@ size_t boot_ble_handle(boot_proto *p, uint32_t serial, const uint8_t *msg, size_
         put32(out + 8, BOOT_VERSION);
         put32(out + 12, serial);
         out[16] = 0; /* no channels in the bootloader */
-        out[17] = (uint8_t)(BOOT_BLE_CAP_UPDATE | BOOT_BLE_CAP_BOOTLOADER);
+        out[17] = (uint8_t)(BOOT_BLE_CAP_UPDATE | BOOT_BLE_CAP_BOOTLOADER | (1u<<6));
         out[18] = 0;
         return 19;
     }

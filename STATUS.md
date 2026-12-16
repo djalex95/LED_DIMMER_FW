@@ -2,7 +2,7 @@
 
 ## Rev. 0.6.1 · feature/rev-0.6.1
 
-[CubeMX2](LED_Dimmer.ioc2) und generierte HAL-Dateien sind für die neue Platine eingerichtet. Zwei Exporte mit CubeMX2 1.2.0 ergaben identische GPIO-, ADC-, DAC- und Taktdateien. Der [SWD-Diagnosebuild](docs/REV061_PROBE.md) verwendet die generierten Initialisierungen und zählt EXTI-Flanken. Die [Entwicklungsfirmware](docs/REV061_APP.md) integriert TIM8, INA301, beide ADCs, BLE, CAN und EEPROM. Beide STM32-Presets gebaut, Hosttests in Debug und Release je 13/13. Kein Flashen. Lastprüfung, Bootloader und Updateweg für diese Revision bleiben offen. Die älteren Abschnitte dokumentieren Rev. 0.5 und die Planung der Umstellung.
+[CubeMX2](LED_Dimmer.ioc2) und generierte HAL-Dateien sind für die neue Platine eingerichtet. Zwei Exporte mit CubeMX2 1.2.0 ergaben identische GPIO-, ADC-, DAC- und Taktdateien. Der [SWD-Diagnosebuild](docs/REV061_PROBE.md) verwendet die generierten Initialisierungen und zählt EXTI-Flanken. Die [Entwicklungsfirmware](docs/REV061_APP.md) integriert TIM8, INA301, beide ADCs, BLE, CAN und EEPROM. Beide STM32-Presets gebaut, Hosttests in Debug und Release je 13/13. Kein Flashen. [SWD-Produktion für Rev. 0.6.1](docs/PRODUKTION_REV061.md) und revisionsgebundene Updates sind implementiert. Die Prüfung am Gerät und die Lastprüfung bleiben offen. Die älteren Abschnitte dokumentieren Rev. 0.5 und die Planung der Umstellung.
 
 Stand 15.12.2026. Abgleich mit dem lokalen Quellstand. Die README beschreibt teilweise noch den früheren Stand ohne Leistungstreiber und BLE. Hardwaretests sind nur dort bestätigt, wo ausdrücklich vermerkt.
 

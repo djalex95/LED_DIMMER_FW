@@ -69,7 +69,7 @@ size_t can_bridge_update(const can_boot_info *boot,const uint8_t *req,size_t len
     memcpy(reply,req,5);reply[3]=(uint8_t)(op|BOOT_REPLY);
     if(op==BOOT_OP_INFO && len==8) {
         memset(reply+5,0,21);
-        reply[5]=(uint8_t)BOOT_RES_OK;reply[6]=(uint8_t)BOOT_MODE_APP;reply[7]=(uint8_t)(boot->boot_present ? 1u : 0u);
+        reply[5]=(uint8_t)BOOT_RES_OK;reply[6]=(uint8_t)BOOT_MODE_APP;reply[7]=(uint8_t)(BOOT_HW_FLAGS | (boot->boot_present ? 1u : 0u));
         put32(reply+8,boot->boot_present ? boot->boot_version : 0u);
         put32(reply+12,boot->app_version);put32(reply+16,boot->app_length);
         put32(reply+20,0xFFFFFFFFu);reply[24]=128;reply[25]=0;
