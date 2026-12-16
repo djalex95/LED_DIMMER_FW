@@ -1,11 +1,17 @@
 #include <assert.h>
 #include <string.h>
-#define FLASH_OTP_BASE 0x08ffe000u
+#define BOARD_OTP_HOST_TEST
+#define FLASH_ECCDETR_OTP_ECC (1u << 24)
+#define FLASH_ECCDR_DATA_ECC 0xffffu
 #define UID_BASE 0x08fff800u
 #include "board_otp.h"
 
 int main(void)
 {
+    assert(otp_erased_fault(1u << 24, 0xffff, 0xffff));
+    assert(!otp_erased_fault(0, 0xffff, 0xffff));
+    assert(!otp_erased_fault(1u << 24, 0xfffe, 0xffff));
+    assert(!otp_erased_fault(1u << 24, 0xffff, 0xfffe));
     uint32_t uid[] = {0x03020100, 0x07060504, 0x0b0a0908};
     uint32_t otp[64], pin;
     memset(otp, 0xff, sizeof otp);

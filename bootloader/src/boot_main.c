@@ -577,8 +577,10 @@ int main(void)
 {
     safe_outputs();
     uint32_t pin;
+    dimmer_boot_state = 7; /* reading OTP */
     uint32_t revision = board_identity(&pin);
     if (revision && revision != OTP_DIMMER_REV) {
+        dimmer_boot_state = revision == OTP_NONE ? 8u : 9u;
         for (;;) __WFI();
     }
     dimmer_boot_state = 1;

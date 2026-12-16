@@ -31,11 +31,11 @@
 #include "stm32c5xx.h"
 #include "board_otp.h"
 volatile uint32_t dimmer_otp_revision;
+uint32_t dimmer_factory_pin;
 
 int main(void)
 {
-  uint32_t pin;
-  dimmer_otp_revision = board_identity(&pin);
+  dimmer_otp_revision = board_identity(&dimmer_factory_pin);
   if (dimmer_otp_revision && dimmer_otp_revision != OTP_DIMMER_REV)
     for (;;) __WFI();
   /** System Init: this code placed in targets folder initializes your system.
