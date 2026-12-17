@@ -21,7 +21,7 @@ endif()
 add_test(NAME board_identity COMMAND test_otp)
 add_test(NAME controller_behavior COMMAND test_dimmer)
 
-add_executable(test_rev061 test_rev061.c ../app/src/output_rev061.c ../app/src/ina301_guard.c
+add_executable(test_rev061 test_rev061.c ../app/src/adc_trace.c ../app/src/output_rev061.c ../app/src/ina301_guard.c
  ../app/src/current_average.c ../app/src/pwm_curve.c ../app/src/output_config.c ../app/src/dimmer.c)
 target_include_directories(test_rev061 PRIVATE output_fakes ../app/include)
 if(MSVC)
@@ -145,7 +145,7 @@ if(NOT WIN32)
  endif()
 endif()
 
-add_executable(test_ble_proto test_ble_proto.c ../app/src/ble_proto.c ../app/src/proteus.c ../app/src/device_id.c ../app/src/output_config.c ../app/src/dimmer.c ../app/src/ble_security.c ../app/src/pin_crypto.c ../vendor/tiny-aes/aes.c ../app/src/pwm_curve.c)
+add_executable(test_ble_proto test_ble_proto.c ../app/src/adc_trace.c ../app/src/ble_proto.c ../app/src/proteus.c ../app/src/device_id.c ../app/src/output_config.c ../app/src/dimmer.c ../app/src/ble_security.c ../app/src/pin_crypto.c ../vendor/tiny-aes/aes.c ../app/src/pwm_curve.c)
 target_include_directories(test_ble_proto PRIVATE ../app/include)
 if(MSVC)
  target_compile_options(test_ble_proto PRIVATE /W4 /WX /UNDEBUG)

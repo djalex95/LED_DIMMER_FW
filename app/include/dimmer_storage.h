@@ -1,19 +1,15 @@
 /**
  * @file dimmer_storage.h
- * @brief Encoding of ::dimmer_snapshot into a settings value (key SETTINGS_KEY_DIMMER, schema 2).
- *
- * Layout (17 bytes, little endian): ON state of CH1..CH4 (bits 0..3, bits 4..7
- * zero), then per channel brightness
- * (u16) and low_light (u16). Schema 1 (24 bytes: per channel on, brightness,
- * low_light, boot_max) is still read; its MAX option becomes LAST.
+ * @brief Schema 3: on mask, four LE16 brightness values and one LE16 Low-Light.
+ * Read schemas 1 and 2. Keep schema 2 for mixed legacy levels until explicitly unified.
  */
 #ifndef DIMMER_STORAGE_H
 #define DIMMER_STORAGE_H
 #include "dimmer.h"
 #include "settings_store.h"
 /** @brief Schema and length of the encoded snapshot. */
-#define DIMMER_STORAGE_SCHEMA 2u
-#define DIMMER_STORAGE_LENGTH 17u
+#define DIMMER_STORAGE_SCHEMA 3u
+#define DIMMER_STORAGE_LENGTH 11u
 
 /**
  * @brief Encodes a snapshot.

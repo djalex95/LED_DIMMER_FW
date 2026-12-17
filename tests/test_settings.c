@@ -39,7 +39,17 @@ int main(void){
     memory m;settings_store store;settings_value v,got;dimmer_snapshot state,decoded;
     fresh(&m);assert(settings_open(&store,io(&m))==STORE_EMPTY);
     defaults(&state);state.channels[0].on=true;state.channels[2].low_light=1200;assert(dimmer_storage_encode(&state,&v));
-    assert(v.schema==DIMMER_STORAGE_SCHEMA && v.length==DIMMER_STORAGE_LENGTH && v.data[0]==1u);
+    assert(v.schema==2 && v.length==17 && v.data[0]==1u);
+    {
+        dimmer_snapshot common=state,back;
+        settings_value compact;
+        for(unsigned i=0;i<4;i++){common.channels[i].low_light=1200;common.channels[i].brightness+=(uint16_t)i;}
+        assert(dimmer_storage_encode(&common,&compact) && compact.schema==3 && compact.length==11);
+        assert(dimmer_storage_decode(&compact,&back) && back.channels[0].on);
+        for(unsigned i=0;i<4;i++)assert(back.channels[i].brightness==3500+i && back.channels[i].low_light==1200);
+        compact.data[9]=compact.data[10]=0;
+        assert(!dimmer_storage_decode(&compact,&back));
+    }
     assert(settings_put(&store,&v)==STORE_OK);
     unsigned writes=m.written;assert(settings_put(&store,&v)==STORE_OK && m.written==writes);
     assert(settings_open(&store,io(&m))==STORE_OK);assert(settings_get(&store,1,&got)==STORE_OK);assert(dimmer_storage_decode(&got,&decoded));

@@ -2,6 +2,7 @@
  * latches. EXTI may only disconnect a pin and record a falling edge. */
 #include "output_rev061.h"
 #include "rev061_io.h"
+#include "adc_trace.h"
 #include "rev061_math.h"
 #include "current_average.h"
 #include "dimmer_runtime.h"
@@ -82,6 +83,7 @@ static bool off(void *ctx,uint32_t mask)
 static void fail(void)
 {
     rev061_all_off();
+    trace_fail();
     failed=true;
     released=0;
     vin[0]=vin[1]=OUTPUT_UNKNOWN;
@@ -209,6 +211,8 @@ static bool measure(uint32_t now)
     uint32_t elapsed=0, previous=TIM8->CNT;
     unsigned scans=0;
     uint32_t longest=0;
+    bool capture=trace_pending();
+    uint32_t divider=TIM8->PSC+1u;
     bool active=level[0] || level[1] || level[2] || level[3];
     for (;;) {
         if (++scans>512 || HAL_GetTick()-now>12u) return false;
@@ -218,13 +222,15 @@ static bool measure(uint32_t now)
         if (delta>longest) longest=delta;
         elapsed+=delta;
         previous=tick;
-        if (!active || elapsed>=period) break;
+        trace_sample(raw,capture ? elapsed*divider/144u : 0u);
+        if ((!active && !capture) || elapsed>=period) break;
         for (unsigned i=0;i<4;i++) if (level[i]) {
             uint16_t ma=rev061_current_ma(raw[i+2]);
             current_period_sample(&windows[i],elapsed,ma,gap);
             if (ma>peak[i]) peak[i]=ma;
         }
     }
+    trace_finish(now);
     for (unsigned i=0;i<2;i++) vin[i]=(uint16_t)(raw[i]*3300u*11u/4095u);
     for (unsigned i=0;i<4;i++) if (level[i]) {
         uint16_t mean=0;

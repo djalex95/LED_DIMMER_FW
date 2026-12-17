@@ -118,12 +118,13 @@ static void config_message(can_bridge *b,const n2k_message *m) {
         if(m->len==6 && (!channel_op || valid_ch))r=DIMMER_OK;
     } else if(op==CAN_OP_SET_CONFIG && valid_ch && m->len==11) {
         uint16_t low=get16(a+1),trip=get16(a+3);
-        if(!(a[0]&~(CAN_CFG_ENABLED|CAN_CFG_LINEAR|CAN_CFG_ON_OFF)) && low>=DIMMER_MIN_LIGHT &&
-           low<=DIMMER_FULL_SCALE && output_config_trip_valid(trip)) {
+        if(!(a[0]&~(CAN_CFG_ENABLED|CAN_CFG_LINEAR|CAN_CFG_ON_OFF)) &&
+           (low==0xFFFFu || (low>=DIMMER_MIN_LIGHT && low<=DIMMER_FULL_SCALE)) && output_config_trip_valid(trip)) {
             dimmer_command c={0};c.kind=DIMMER_CMD_OUTPUT;c.channel=ch;c.on=(a[0]&CAN_CFG_ENABLED)!=0u;
             c.linear=(a[0]&CAN_CFG_LINEAR)!=0u;c.on_off=(a[0]&CAN_CFG_ON_OFF)!=0u;c.trip_ma=trip;
             r=b->execute(b->context,&c);
-            if(r==DIMMER_OK) {
+            /* 0xffff leaves the shared level untouched when GX edits a channel. */
+            if(r==DIMMER_OK && low!=0xFFFFu) {
                 dimmer_command k={0};k.kind=DIMMER_CMD_CONFIGURE;k.channel=ch;k.low_light=low;r=b->execute(b->context,&k);
             }
         }

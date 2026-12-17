@@ -23,7 +23,7 @@
 /* ----------------------------------------------------------- edit here only */
 #define DIMMER_APP_VERSION_MAJOR 0
 #define DIMMER_APP_VERSION_MINOR 3
-#define DIMMER_APP_VERSION_PATCH 4
+#define DIMMER_APP_VERSION_PATCH 5
 
 #define DIMMER_BOOT_VERSION_MAJOR 1
 #define DIMMER_BOOT_VERSION_MINOR 3

@@ -70,6 +70,7 @@ enum {
     BLE_OP_SET_HW_TRIP=0x2C,  /**< No longer supported (NOT_SUPPORTED): the hardware trip follows the channels. */
     BLE_OP_GET_START=0x2D,    /**< Start option of all channels (u8: 0 = last state, 1 = stay off). */
     BLE_OP_SET_START=0x2E,    /**< Set start option (arg: u8 0/1); stored. */
+    BLE_OP_TRACE=0x33,
     BLE_OP_GET_CH_NAME=0x31,  /**< Name of one channel (arg: channel; data: channel, 0..10 bytes UTF-8). */
     BLE_OP_SET_CH_NAME=0x32,  /**< Set channel name (args: channel, 0..10 bytes UTF-8, no control characters); stored. */
     BLE_OP_UPDATE=0x30,       /**< Firmware update: one CAN update schema 2 request (CAN_UPDATE_PROTOCOL.md) as arguments, reply bytes as data. */
@@ -96,6 +97,7 @@ typedef enum {
 
 /** @brief Capability bits of GET_INFO. */
 enum {
+    BLE_CAP_TRACE=1u<<7,
     BLE_CAP_HW061=1u<<6,
     BLE_CAP_CURRENT=1u<<0,       /**< Load current measurement available. */
     BLE_CAP_BRINGUP_LOCK=1u<<1,  /**< Build with bring-up guard (outputs need UNLOCK). */
@@ -168,6 +170,7 @@ typedef struct {
     ble_status (*factory_reset)(void *, uint8_t level);
     /** GET_SECURITY: RF_SecFlags, number of bonds (0xFF unknown), factory PIN active. */
     void (*security)(void *, uint8_t *secflags, uint8_t *bonds, bool *default_pin);
+    ble_status (*trace)(const uint8_t *,size_t,uint8_t *,size_t *);
 } ble_proto_ops;
 
 /** @brief Fixed device information for GET_INFO. */

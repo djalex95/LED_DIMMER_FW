@@ -1,5 +1,6 @@
 /* Production controller + Rev 0.6.1 driver, simulated timer and analog I/O. */
 #include "output_rev061.h"
+#include "adc_trace.h"
 #include "rev061_io.h"
 #include "mx_system.h"
 #include <assert.h>
@@ -65,6 +66,14 @@ int main(void)
     d->ack_fault=rev061_ack;
     assert(output_stage_start() && rev061_configure(&cfg));
     assert(!timer.CCER && last_reset==15 && dac==6000 && timer.ARR==47999);
+    uint8_t start_trace[]={0,0}, data[16];
+    size_t bytes=sizeof data;
+    assert(trace_request(start_trace,2,data,&bytes)==BLE_OK);
+    step();
+    uint8_t read_trace[]={2,data[0],0,0};
+    bytes=sizeof data;
+    assert(trace_request(read_trace,4,data,&bytes)==BLE_OK);
+    assert(!timer.CCER && bytes==14 && data[0]==24 && data[2]==41 && data[6]==83);
     for (unsigned i=0;i<4;i++) {
         assert(on(i)==DIMMER_NOT_READY);
         assert(output_stage_release(i) && on(i)==DIMMER_OK);
