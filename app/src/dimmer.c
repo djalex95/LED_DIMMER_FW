@@ -214,6 +214,10 @@ dimmer_result dimmer_set_on_off(dimmer *d, unsigned i, bool on_off, uint32_t now
 dimmer_result dimmer_configure(dimmer *d,unsigned i,uint16_t low,uint32_t now) {
     if(!d || i>=DIMMER_CHANNELS || low<DIMMER_MIN_LIGHT || low>DIMMER_FULL_SCALE)return DIMMER_INVALID;
     dimmer_channel *c=&d->channels[i];
-    if(c->low_light!=low){c->low_light=low;d->revision++;d->changed_at=now;}
+    /* Unchanged per-channel values may accompany unrelated legacy config writes. */
+    if(c->low_light!=low){
+        for(unsigned j=0;j<DIMMER_CHANNELS;j++)d->channels[j].low_light=low;
+        d->revision++;d->changed_at=now;
+    }
     return DIMMER_OK;
 }

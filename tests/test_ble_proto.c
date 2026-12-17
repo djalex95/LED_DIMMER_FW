@@ -3,6 +3,7 @@
  * @brief Host test: Proteus frame codec, serial number/name and the BLE app protocol.
  */
 #include "ble_proto.h"
+#include "adc_trace.h"
 #include "pwm_curve.h"
 #include "proteus.h"
 #include "device_id.h"
@@ -135,7 +136,7 @@ static void test_device_id(void) {
 }
 static void setup(void) {
     dimmer_init(&d,apply,NULL); now=1000; released_mask=1u; enabled_mask=15u; force_busy=false;
-    ble_proto_ops ops={NULL,execute,state,released,current_ma,unlock,output_cfg,set_config,get_name,set_name,get_n2k,set_n2k,status,update,set_pin,factory,security};
+    ble_proto_ops ops={NULL,execute,state,released,current_ma,unlock,output_cfg,set_config,get_name,set_name,get_n2k,set_n2k,status,update,set_pin,factory,security,trace_request};
     ble_info info={0x00000200u,0x00010100u,0x3FA9C21Bu,BLE_CAP_BRINGUP_LOCK};
     ble_proto_init(&p,&ops,&info);
     ble_proto_connected(&p,now);
@@ -257,6 +258,7 @@ static void test_config(void) {
     const uint8_t sc[]={0x21,0x41,0x02,0x00,0xE8,0x03,0xC4,0x09};
     assert(req(19,sc,8)==9 && resp[2]==BLE_OK && resp[4]==0 && get16(resp+5)==1000 && get16(resp+7)==2500);
     assert(trip[2]==2500 && enabled_mask==0x0B && d.channels[2].low_light==1000);
+    for(unsigned i=0;i<4;i++)assert(d.channels[i].low_light==1000);
     const uint8_t smax[]={0x21,0x41,0x02,0x02,0xE8,0x03,0xC4,0x09}; assert(req(19,smax,8)==3 && resp[2]==BLE_INVALID);
     /* linear curve flag */
     const uint8_t sl[]={0x21,0x44,0x01,BLE_CFG_ENABLED|BLE_CFG_LINEAR,0xF4,0x01,0x88,0x13};
@@ -425,7 +427,28 @@ static void test_curve(void) {
     /* compare values */
     assert(pwm_ccr(0,48000)==0 && pwm_ccr(PWM_DUTY_FULL,48000)==48000 && pwm_ccr(1,48000)==1 && pwm_ccr(73,48000)==53);
 }
+static void test_trace(void) {
+    setup();
+    uint8_t q[]={BLE_OP_TRACE,1,1,2};
+    assert(req(19,q,4)==3 && resp[2]==BLE_INVALID);
+    q[3]=0;
+    assert(req(19,q,4)==4);
+    q[2]=3; q[3]=resp[3];
+    assert(req(19,q,4)==3 && resp[2]==BLE_BUSY);
+    uint16_t raw[]={4095,0,0,0};
+    trace_sample(raw,0);
+    raw[0]=0;
+    trace_sample(raw,0);
+    trace_finish(200);
+    assert(req(10,q,4)==3 && resp[2]==BLE_TOO_LONG);
+    assert(req(19,q,4)==11 && resp[3]==200 && !resp[7] && resp[9]+256*resp[10]==36300);
+    assert(req(19,q,4)==3 && resp[2]==BLE_BUSY);
+    q[2]=4;
+    assert(req(19,q,4)==3 && resp[2]==BLE_OK);
+}
+
 int main(void) {
+    test_trace();
     test_curve();
     test_codec();
     test_device_id();

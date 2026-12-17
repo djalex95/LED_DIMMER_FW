@@ -157,6 +157,9 @@ static void config_requests(void) {
     assert(config_request(set,5,5,1,r,320)==14 && r[6]==DIMMER_OK && r[7]==(CAN_CFG_ENABLED|CAN_CFG_ON_OFF));
     assert((r[8]|r[9]<<8)==1000 && (r[10]|r[11]<<8)==3000 && cfg.on_off==2u && d.channels[1].on_off);
     assert(d.channels[1].level==DIMMER_FULL_SCALE && d.channels[1].brightness==4000 && d.channels[1].low_light==1000);
+    const uint8_t keep[]={CAN_CFG_ENABLED|CAN_CFG_ON_OFF,0xFF,0xFF,0xB8,0x0B};
+    assert(config_request(keep,5,5,1,r,321)==14 && r[6]==DIMMER_OK);
+    for(unsigned i=0;i<4;i++)assert(d.channels[i].low_light==1000);
     /* 127500/127501: the channel is announced as not dimmable */
     can_bridge_publish(&bridge);assert(node.identity.dimmable_mask==(15u&~2u) && node.duty[1]==100);
     /* Bug 14.12.2026: OFF on/off channel with LAST 40 % published duty 40, so a state-only ON

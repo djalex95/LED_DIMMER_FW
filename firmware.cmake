@@ -33,6 +33,7 @@ endif()
 set(DIMMER_APP_DIR "${CMAKE_CURRENT_LIST_DIR}/app")
 target_sources(LED_Dimmer PRIVATE "${DIMMER_APP_DIR}/src/dimmer.c" "${DIMMER_APP_DIR}/src/current_average.c" "${DIMMER_APP_DIR}/src/dimmer_runtime.c"
  "${DIMMER_APP_DIR}/src/output_stage.c"
+ "${DIMMER_APP_DIR}/src/adc_trace.c"
  "${DIMMER_APP_DIR}/src/output_config.c"
  "${DIMMER_APP_DIR}/src/pwm_curve.c")
 target_include_directories(LED_Dimmer PRIVATE "${DIMMER_APP_DIR}/include" "${CMAKE_CURRENT_LIST_DIR}/bootloader/include")

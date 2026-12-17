@@ -30,6 +30,7 @@
  */
 #include "ble_runtime.h"
 #include "ble_proto.h"
+#include "adc_trace.h"
 #include "proteus.h"
 #include "device_id.h"
 #include "dimmer_runtime.h"
@@ -47,6 +48,15 @@
 #include "stm32c5xx.h"
 #include "board_otp.h"
 #include <string.h>
+
+/* Serialize one bounded packet against the higher-priority ADC task. */
+static ble_status trace_packet(const uint8_t *a,size_t n,uint8_t *d,size_t *size)
+{
+    taskENTER_CRITICAL();
+    ble_status st=trace_request(a,n,d,size);
+    taskEXIT_CRITICAL();
+    return st;
+}
 
 #define RX_SIZE 1024u /**< Receive ring size, power of two. */
 #define TX_SIZE 1024u /**< Transmit ring size, power of two. */
@@ -487,9 +497,9 @@ static void run(void *arg) {
     (void)arg;
     uint32_t uid[3]={*(volatile uint32_t *)(UID_BASE),*(volatile uint32_t *)(UID_BASE+4u),*(volatile uint32_t *)(UID_BASE+8u)};
     ble_proto_ops ops={0,execute,state,released,current,unlock,output_config_get,set_config,get_name,set_name,get_n2k,set_n2k,status,update,
-                     set_pin,factory_cb,security_get};
+                     set_pin,factory_cb,security_get,trace_packet};
     ble_info device={DIMMER_APP_VERSION,boot_version(),device_serial(uid),
-        (uint16_t)(BLE_CAP_CURRENT | BLE_CAP_CONFIG | (can_runtime_boot_info().boot_present ? BLE_CAP_UPDATE : 0u) |
+        (uint16_t)(BLE_CAP_TRACE | BLE_CAP_CURRENT | BLE_CAP_CONFIG | (can_runtime_boot_info().boot_present ? BLE_CAP_UPDATE : 0u) |
                    (output_stage_has_lock() ? BLE_CAP_BRINGUP_LOCK : 0u))};
     ble_proto_init(&proto,&ops,&device);
     while(!load_security()) {

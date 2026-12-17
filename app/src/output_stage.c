@@ -4,6 +4,7 @@
  */
 #include "output_stage.h"
 #include "current_average.h"
+#include "adc_trace.h"
 #include "dimmer_runtime.h"
 #include "pwm_curve.h"
 #include "mx_adc1.h"
@@ -322,6 +323,21 @@ static void run(void *arg) {
         }
         uint32_t sum[OUTPUT_AIN_COUNT]={0}, is_peak[2]={0,0};
         unsigned is_n[2]={0,0}, n=0; bool adc_failed=false;
+        /* TIM8 can be stopped before the first ON. Use the same free-running
+         * CPU clock as the UART trace, without resetting its counter. */
+        bool snapshot=trace_pending();
+        uint32_t origin=0, duration=0;
+        if(snapshot) {
+            DCB->DEMCR|=DCB_DEMCR_TRCENA_Msk;
+            DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
+            if((DWT->CTRL&DWT_CTRL_NOCYCCNT_Msk) || !(DWT->CTRL&DWT_CTRL_CYCCNTENA_Msk)) {
+                trace_fail();
+                snapshot=false;
+            } else {
+                duration=TIM8_CLOCK_HZ/pwm_hz;
+                origin=DWT->CYCCNT;
+            }
+        }
         TickType_t burst_start=xTaskGetTickCount();
         for(;;) {
             for(unsigned bts=0;bts<2u;bts++) {
@@ -352,6 +368,14 @@ static void run(void *arg) {
             uint16_t raw[OUTPUT_AIN_COUNT];
             sample_time stamp[2];
             if(!adc_read(raw,OUTPUT_AIN_COUNT,stamp)) { adc_failed=true; break; }
+            if(snapshot) {
+                uint32_t elapsed=DWT->CYCCNT-origin;
+                trace_sample(raw,elapsed/(TIM8_CLOCK_HZ/1000000u));
+                if(elapsed>=duration || n+1u>=512u) {
+                    trace_finish(now);
+                    snapshot=false;
+                }
+            } else trace_sample(raw,0);
             for(unsigned i=0;i<OUTPUT_AIN_COUNT;i++) sum[i]+=raw[i];
             n++;
             for(unsigned bts=0;bts<2u;bts++) {
@@ -369,12 +393,14 @@ static void run(void *arg) {
                 if(v>is_peak[bts]) is_peak[bts]=v;
             }
             bool busy=phase[0]==1u || phase[0]==2u || phase[1]==1u || phase[1]==2u;
-            if(!busy && n>=BURST_MIN) break;
+            if(!busy && !snapshot && n>=BURST_MIN) break;
             /* Safety limits (long preemption): keep what was measured. */
             if(n>=BURST_MAX || (xTaskGetTickCount()-burst_start)>pdMS_TO_TICKS(burst_ms+2u)) break;
         }
         for(unsigned bts=0;bts<2u;bts++) if(phase[bts]) { capture[bts]=0; den_set(bts,false); }
         bool burst_ok=!adc_failed && n>=BURST_MIN;
+        if(!burst_ok || snapshot) trace_fail();
+        else trace_finish(now);
         if(burst_ok) {
             uint16_t v1=(uint16_t)output_stage_vin_mv(output_stage_mv((uint16_t)(sum[OUTPUT_AIN_VIN1]/n)));
             uint16_t v2=(uint16_t)output_stage_vin_mv(output_stage_mv((uint16_t)(sum[OUTPUT_AIN_VIN2]/n)));

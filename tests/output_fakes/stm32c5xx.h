@@ -1,4 +1,10 @@
 #pragma once
+extern struct fake_cycles { unsigned CTRL,CYCCNT,DEMCR; } cycles;
+#define DWT (&cycles)
+#define DCB (&cycles)
+#define DCB_DEMCR_TRCENA_Msk 1u
+#define DWT_CTRL_CYCCNTENA_Msk 1u
+#define DWT_CTRL_NOCYCCNT_Msk 2u
 #include <stdint.h>
 typedef struct { uint32_t BSRR,ODR; } GPIO_TypeDef;
 extern GPIO_TypeDef ports[4];

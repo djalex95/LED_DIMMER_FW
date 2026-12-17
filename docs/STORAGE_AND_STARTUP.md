@@ -19,25 +19,29 @@ M24C04: 512 Byte, Basisadresse 0x50 (7 Bit), Bankbit A8 über die Geräteadresse
 | Offset im Slot | Inhalt |
 |---|---|
 | 0..3 | Magic LDS1 |
-| 4 | Formatversion 1 |
+| 4 | Formatversion 1 oder 3 |
 | 5 | Reserviert 0 |
 | 6..7 | Länge des TLV-Payloads, Little Endian |
 | 8..11 | Commit-Generation, Little Endian |
-| 12..15 | Reserviert 0 |
-| 16..247 | TLVs: key u8, schema u8, length u16 LE, payload |
+| 12..15 | Nur bei Format 1 reserviert, bei Format 3 bereits TLV-Daten |
+| 16..247 | Ab Byte 12 bei Format 3. TLVs: key u8, schema u8, length u16 LE, payload |
 | 248..251 | CRC32/ISO-HDLC über Bytes 0..247, Little Endian |
 | 252..254 | Reserviert 0 |
 | 255 | Commit-Marker A5 |
 
-Maximal vier Namespaces, pro Wert höchstens 192 Byte, insgesamt höchstens 232 Byte TLV-Daten (4 Byte TLV-Kopf je Datensatz).
+Maximal vier Namespaces, pro Wert höchstens 192 Byte, insgesamt 236 Byte TLV-Daten bei Format 3, 232 bei Format 1 (4 Byte TLV-Kopf je Datensatz).
 
 | Key | Inhalt | Schema | Payload | mit Kopf |
 |---|---|---|---|---|
-| 1 | Dimmer: Ein-Maske u8 (Bit 0..3 = CH1..CH4), dann je Kanal LAST u16 und Low-Light u16 | 2 | 17 | 21 |
+| 1 | Dimmer: Ein-Maske u8 (Bit 0..3 = CH1..CH4), dann 4 × LAST u16 und einmal Low-Light u16 | 3 | 11 | 15 |
 | 2 | NMEA 2000 (Adresse, Instanzen, Beschreibungstexte 2×65 Byte) | 1 | 134 | 138 |
 | 3 | Ausgänge: Auslösestrom u16 ×4, Byte 8 Maske aktiviert (Bit 0..3) + Maske linear (Bit 4..7), Byte 9 Maske Ein/Aus (Bit 0..3) + Start AUS (Bit 7, Bit 4..6 = 0), dann 4 Kanalnamen à 10 Byte (UTF-8, ohne Steuerzeichen, mit 0 aufgefüllt) | 4 | 50 | 54 |
-| 4 | BLE-Sicherheit (PIN 6 ASCII-Ziffern, RF_SecFlags, Löschauftrag für Kopplungen 0/1) | 1 | 8 | 12 |
-| | **Summe** | | | **225 von 232, 7 Byte frei** |
+| 4 | BLE-Einstellungen mit AES-KWP (Format 3) | 2 | 16 | 20 |
+| | **Summe** | | | **227 von 236, 9 Byte frei** |
+
+Ab 0.2.6 bzw. 0.3.5 gilt Low-Light gemeinsam für alle vier Ausgänge, auch für deaktivierte Kanäle. Die App liest die bisherigen Werte und schlägt bei Unterschieden Kanal 1 vor. Erst „Für alle übernehmen“ vereinheitlicht die Werte. Solange die Altwerte abweichen, schreibt die Firmware weiterhin Schema 2 (17 Byte, je Kanal LAST und Low-Light, 3 Byte frei bei Format 3). Bei gleichen Werten wird Schema 3 beim nächsten Speichern von Key 1 verwendet. Die physischen EEPROM-Slots bleiben unverändert.
+
+Frühere Firmware kann Schema 3 nicht laden. Kein Downgrade auf diese Stände nach der Umstellung. Bei CAN-Op 5 bedeutet Low-Light 0xFFFF ab diesen Versionen „unverändert“, damit Änderungen am Cerbo den gemeinsamen Wert nicht überschreiben.
 
 Nicht gespeichert: PWM-Frequenz (nach jedem Start 1 kHz) und Hardware-Auslösestrom (wird aus den Kanalwerten berechnet: höchster Auslösestrom + 1 A, auf 2,5–9,5 A begrenzt). Ältere Schemata werden gelesen: Key 1 Schema 1 (24 Byte, je Kanal on, LAST, Low-Light, boot_max; MAX wird zu LAST), Key 3 Schema 1–3 (PWM und HW-Schwelle werden ignoriert, Namen leer, Start LAST). Gespeichert wird danach im neuen Schema. Gültige ältere Auslöseströme über 5000 mA werden beim Laden auf 5000 mA begrenzt. Bei einem Speicherfehler bleibt das BLE-Modul im Reset. Nur bei bestätigtem leerem Speicher oder fehlendem Key 4 gelten PIN 123456 und SecFlags 5; die BLE-Task speichert diese dann und löscht alle Kopplungen im Modul. Unbekannte Namespaces werden beim Speichern anderer Keys erhalten; unbekannte Gesamtformatversionen sperren Schreibzugriffe. Ein Test (`test_settings`) prüft, dass alle vier Datensätze in einen Slot passen und genau 7 Byte frei bleiben.
 

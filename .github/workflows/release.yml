@@ -48,7 +48,7 @@ jobs:
           echo "boot=$boot" >> "$GITHUB_OUTPUT"
           echo "nmea_ref=$(tr -d '\r\n ' < tools/ci/nmea2000.ref)" >> "$GITHUB_OUTPUT"
           echo "Application $app, bootloader $boot"
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$app" ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$app" ] && [ "$GITHUB_REF_NAME" != "v$app-rc.1" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match application version v$app (app/include/dimmer_version.h)"
             exit 1
           fi
@@ -117,6 +117,12 @@ jobs:
             arm-none-eabi-size "$dir/LED_Dimmer.elf" "$dir/bootloader/DimmerBoot.elf"
           done
           python3 tools/ci/collect_variants.py build
+          if [[ "$GITHUB_REF_NAME" == v*-rc.1 ]]; then
+            cd build/publish
+            base="${GITHUB_REF_NAME%-rc.1}"
+            for f in *.ldimg; do mv -- "$f" "${f/$base/$GITHUB_REF_NAME}"; done
+            sha256sum -- *.bin *.hex *.ldimg *.zip > SHA256SUMS.txt
+          fi
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
@@ -132,6 +138,10 @@ jobs:
         run: |
           set -euo pipefail
           # Never overwrite existing assets or publish a draft on a rerun.
+          if [[ "$GITHUB_REF_NAME" == v*-rc.1 ]]; then
+            gh release create "$GITHUB_REF_NAME" build/publish/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "LED Dimmer Rev. 0.5 · $GITHUB_REF_NAME" --notes-file "docs/RELEASE_${GITHUB_REF_NAME:1:-5}.md"
+            exit 0
+          fi
           tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
           if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$tags"; then
             echo "Release $GITHUB_REF_NAME already exists, leaving it unchanged."

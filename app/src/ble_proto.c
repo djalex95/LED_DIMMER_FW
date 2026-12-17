@@ -91,6 +91,14 @@ size_t ble_proto_handle(ble_proto *p, const uint8_t *q, size_t n, uint8_t *r, si
     uint32_t released=p->ops.released(p->ops.context);
     size_t len=header(r,op,seq,BLE_OK), need=3u;
     switch(op) {
+    case BLE_OP_TRACE: {
+        if (!p->ops.trace) return header(r,op,seq,BLE_NOT_SUPPORTED);
+        size_t bytes=max-3u;
+        ble_status st=p->ops.trace(a,args,r+3,&bytes);
+        if (st!=BLE_OK) return header(r,op,seq,st);
+        if (bytes>max-3u) break;
+        return 3u+bytes;
+    }
     case BLE_OP_GET_INFO:
         if(args) return header(r,op,seq,BLE_BAD_LENGTH);
         need+=16u; if(need>max) break;
