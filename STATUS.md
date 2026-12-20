@@ -1,3 +1,14 @@
+# LED Dimmer 2001 · Rev. 0.5 · 0.2.7
+
+Nur für die Platinenrevision 0.5 (BTS7020). Für Rev. 0.6.1 gilt die separate 0.3.x-Reihe.
+
+- Gemeinsame NMEA2000-Bibliothek f7cd7b1. Bei blockiertem Sender bleiben aktuelle Kanal- und Messwerte vorgemerkt. Antworten und Updates behalten ihre Reihenfolge.
+- Mit der Entwicklungsvariante am gemischten Bus geprüft. Dimmer auf Bank 0, CAN Relay 2002 auf Bank 1 und GX-Treiber 1.15. Die Zuordnung vor dem Schalten prüfen.
+- App 0.2.7, Bootloader 1.2.6. Das CAN- oder BLE-Update ersetzt nur die Anwendung. Bei älteren Bootloadern die Hinweise in docs/PIN.md beachten. Nach Migration des EEPROM-Formats kein Downgrade.
+- Standarddateien ohne UART, Entwicklungsvarianten mit -dev und UART. Die Freigabesperre der Leistungsausgänge bleibt aktiv. Vor dem Flashen Lasten trennen. Keine Freigabe für unbeaufsichtigten Lastbetrieb.
+
+[GitHub v0.2.7](https://github.com/djalex95/LED_DIMMER_FW/releases/tag/v0.2.7) · Release-Build und Debug-Build über den Tag-Workflow. Bootloader-Version 1.2.6 bleibt für Rev. 0.5 bestehen.
+
 # LED-Dimmer 2001 · Rev. 0.5 · App 0.2.7-dev · Bootloader 1.2.6
 
 - 20.12.2026 · Prüfstand 6497EE9F. NMEA2000-STM32 f7cd7b1 wie Relaiskarte 0.1.6-dev. Separater Rev.-0.5-Arbeitsbaum nmea-dev. Bisherige Buildoptionen mit UART und DIMMER_BRINGUP_LOCK beibehalten. 13 Hosttests bestanden. Für aktive Ausgänge ist nach Reset die bestehende Freigabe über UART oder BLE erforderlich.
