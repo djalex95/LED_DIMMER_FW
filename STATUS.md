@@ -3,6 +3,14 @@
 - 20.12.2026 · Prüfstand 6497EE9F. NMEA2000-STM32 f7cd7b1 wie Relaiskarte 0.1.6-dev. Separater Rev.-0.5-Arbeitsbaum nmea-dev. Bisherige Buildoptionen mit UART und DIMMER_BRINGUP_LOCK beibehalten. 13 Hosttests bestanden. Für aktive Ausgänge ist nach Reset die bestehende Freigabe über UART oder BLE erforderlich.
 - CAN-Update bei allein angeschlossenem Dimmer über PCAN von 0.2.6-dev auf 0.2.7-dev, 94880 Byte in 19,1 s. LDIMG SHA256 55b969b0e7592a9cc74466d8915476a5c8631f7e647b70d7609d20d186feb314. Bootloader 1.2.6 unverändert. Neustart und gültiges Image bestätigt, Adresse 40, Bank 0, alle vier Kanäle aus. Kein Release.
 
+### Cerbo-Trennung und 20 Schaltzyklen · 20.12.2026
+
+- Nur den Cerbo vom CAN getrennt. PCAN und beide Karten blieben am Bus. Dieser Aufbau prüft den Verlust des Cerbo, keinen vollständigen Ausfall der gegenseitigen CAN-Bestätigung. Ein separater SWD-Leseversuch vor dem Test lief in ein Timeout.
+- Dimmer CH1 mit Test-LED bei 27 % und Relais K1 ein. Bei abgezogenem Cerbo nur Adressen 40 und 41 sichtbar. Zwölf Abfragen beider Banken bestätigten unverändert je Kanal 1 ein. Dimmer UART 125 mA, TEC/REC 0, kein Bus-off. Anwender meldete beim Trennen und Wiederverbinden keine Auffälligkeiten. Nach Wiederanschluss zeigte D-Bus beide Zustände korrekt. Über CAN ausgeschaltet, Dimmer neu gestartet und Ausgangssperre bestätigt.
+- Relais K1 bis K4 gemeinsam 20 Zyklen lastfrei, 1 s ein und 1 s aus, 40,02 s Gesamtdauer. Zweimal pro Phase PGN 127501 auf beiden Banken abgefragt. 80 von 80 Zustandspaaren korrekt, Bank 1 im Wechsel 0x55 und 0x00, Bank 0 blieb 0x00. Keine Auffälligkeiten laut Anwender. Keine elektrische Kontaktmessung. Alle acht Ausgänge anschließend auch laut Cerbo aus.
+- Beim ersten Abmelden der Geräte startete der gemeinsame Cerbo-Treiber automatisch neu. Fehler in der Behandlung privater D-Bus-Verbindungen isoliert nachgestellt. Details im STATUS.md von dbus-n2k-dimmer.
+- Nach Treiberkorrektur bei ausgeschalteten Ausgängen wiederholt. Beide Karten blieben bei zwölf Prüfungen aus. Der Cerbo meldete beide Geräte ab und nach Wiederanschluss ohne Prozesswechsel wieder an.
+
 ### Gemeinsamer CAN-Prüfstand · 20.12.2026 · 250 kbit/s
 
 - PCAN-USB, Dimmer Rev. 0.5 (6497EE9F, App 0.2.7-dev, Adresse 40, Bank 0), Relaiskarte Rev. 0.21 (843A6195, App 0.1.6-dev, Adresse 41, Bank 1) und Venus OS mit dbus-n2k-dimmer 1.15-dev. Beide Apps mit NMEA2000-STM32 f7cd7b1. Getrennte D-Bus-Dienste, je vier Kanäle. Dimmer Typ 2 und Relais Typ 1. In sieben Sekunden pro Karte 28 Kanalberichte, vom Dimmer zusätzlich 28 Messwerte.
