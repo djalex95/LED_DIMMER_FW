@@ -2,7 +2,7 @@
 
 Die Windows-Station wird im eigenständigen Repository Campertronic-Production gepflegt. Dieses Projekt liefert das revisionsgebundene Dimmerpaket für Boardcode 2001.
 
-[SWD-Produktion für Rev. 0.6.1](docs/PRODUKTION_REV061.md) mit Bootloader 1.3.0 und Firmware 0.3.0 ist für Erstmuster vorbereitet. Reale Prüfung offen.
+[SWD-Produktion für Rev. 0.6.1](docs/PRODUKTION_REV061.md) mit Bootloader 1.3.5 und Firmware 0.3.6 ist für Erstmuster vorbereitet. Reale Prüfung offen.
 
 Der [Diagnosebuild](docs/REV061_PROBE.md) (rev061_probe) hält die Ausgänge aus. Die [Entwicklungsfirmware](docs/REV061_APP.md) (rev061_app) kann nach BLE-Freigabe reale Ausgänge schalten. Beide Programme sind eigenständige SWD-Builds für die neue [CubeMX2-Konfiguration](LED_Dimmer.ioc2). Für Rev. 0.5 den Branch nmea-dev verwenden.
 

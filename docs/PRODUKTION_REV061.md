@@ -1,6 +1,6 @@
 # LED-Dimmer Rev. 0.6.1 über SWD programmieren
 
-**Erstmuster, keine Serienfreigabe.** Firmware 0.3.0 und Bootloader 1.3.0. Die Software ist am PC getestet. Programmierung, Start und elektrische Funktion am Board sind noch offen.
+**Erstmuster, keine Serienfreigabe.** Firmware 0.3.6 und Bootloader 1.3.5. Die Software ist am PC getestet. Programmierung, Start und elektrische Funktion am Board sind noch offen.
 
 ## Arbeitsplatz
 
