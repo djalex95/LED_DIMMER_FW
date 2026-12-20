@@ -1,3 +1,15 @@
+# LED-Dimmer 2001 · Rev. 0.5 · App 0.2.7-dev · Bootloader 1.2.6
+
+- 20.12.2026 · Prüfstand 6497EE9F. NMEA2000-STM32 f7cd7b1 wie Relaiskarte 0.1.6-dev. Separater Rev.-0.5-Arbeitsbaum nmea-dev. Bisherige Buildoptionen mit UART und DIMMER_BRINGUP_LOCK beibehalten. 13 Hosttests bestanden. Für aktive Ausgänge ist nach Reset die bestehende Freigabe über UART oder BLE erforderlich.
+- CAN-Update bei allein angeschlossenem Dimmer über PCAN von 0.2.6-dev auf 0.2.7-dev, 94880 Byte in 19,1 s. LDIMG SHA256 55b969b0e7592a9cc74466d8915476a5c8631f7e647b70d7609d20d186feb314. Bootloader 1.2.6 unverändert. Neustart und gültiges Image bestätigt, Adresse 40, Bank 0, alle vier Kanäle aus. Kein Release.
+
+### Gemeinsamer CAN-Prüfstand · 20.12.2026 · 250 kbit/s
+
+- PCAN-USB, Dimmer Rev. 0.5 (6497EE9F, App 0.2.7-dev, Adresse 40, Bank 0), Relaiskarte Rev. 0.21 (843A6195, App 0.1.6-dev, Adresse 41, Bank 1) und Venus OS mit dbus-n2k-dimmer 1.15-dev. Beide Apps mit NMEA2000-STM32 f7cd7b1. Getrennte D-Bus-Dienste, je vier Kanäle. Dimmer Typ 2 und Relais Typ 1. In sieben Sekunden pro Karte 28 Kanalberichte, vom Dimmer zusätzlich 28 Messwerte.
+- PGN 127502 über PCAN auf Bank 1 nur K1 ein und aus. PGN 127501 beider Geräte und GX-D-Bus zeigten nur das Relais aktiv. Anschließend auf Bank 0 nur CH1 bei bisherigem Wert 27 % ein und aus. Bestätigung über CAN, D-Bus und COM9. Alle Relais blieben aus. Keine elektrische Kontaktmessung. CH1 war über unlock 1 temporär freigegeben. Nach normalem Dimmer-Neustart Sperre erneut aktiv, beide Banken aus. Keine Änderung an Kanalparametern oder Startoptionen.
+- An Dimmer CH1 war laut Anwender eine kleine Test-LED angeschlossen. UART meldete bei 27 % 127 mA, Spitze 160 mA, aus wieder 0 mA. Keine externe Strommessung.
+- SW4 auf Relaiskarte bestückt. Beim Einschalten gedrückt gehalten und beim HB-Doppelblinken losgelassen. Über PGN 126996 an Adresse 41 erst CAN Relay Bootloader 0.1.0, nach 29 s zwischen den Stichproben wieder CAN Relay 0.1.6-dev. Keine Updatekommandos. Alle 22 Statusabfragen beim Dimmer während des Bootloader-Zeitfensters zeigten Bank 0 aus. Abschluss über CAN und Cerbo bestätigt, beide Geräte verbunden und alle acht Kanäle aus.
+
 # LED-Dimmer 2001 · Rev. 0.5 · App 0.2.6 · Bootloader 1.2.6
 
 Prerelease für den Prüfstand. Elektrischer Test von K1 und K2 sowie abschließender BLE-Updatetest offen.
